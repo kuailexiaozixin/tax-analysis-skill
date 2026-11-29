@@ -1,7 +1,7 @@
 ---
 name: tax-analysis-skill
 description: "税务问题分析引擎：先判定问题类型与缺失前提，再从上位法逐层向下检索到行政法规、地方口径与实务案例，多源聚合后按规范层级、时效与角色给每条依据定级（三根轴各判各的，不折算成分数），最后输出带限制条件的分析结论。适用于一切涉及税与费的问题——某个税怎么算、能不能享受优惠、该按什么税目归类、怎么办理、多久之内办、有什么风险、两个方案选哪个，以及法规原文的条款填空与选项判断、政策与案例检索。回答前一律实时联网核查，不使用训练数据中的政策记忆。"
-version: "3.62.52"
+version: "3.62.53"
 ---
 
 # 税务问题分析引擎 (Tax Analysis Engine)
@@ -51,14 +51,11 @@ python scripts/tax_aggregator.py "<关键词>" --size 10          # 六源聚合
 python tests/run_all.py                                        # 离线门禁，几秒出结果
 ```
 
-逐源命令与参数见 `references/commands.md`：NPC 那一路的 `--exact`／`--status`／`--sort`／
-`--from`+`--to`／`--scope`，chinatax 与 fgk 共用的那七组收窄维度开关（另有 `--order` 与
-`--all-labels`），fgk 的 `--body`／`--pages`／`--assoc`，以及 `--cache`。这三站的参数在站点上
-到底怎么走、为什么回 0 条，属站点层细节，判据在 `search_source/chinatax/`、`search_source/npc-flk/`、
-`search_source/fgk/` 的 `SKILL.md` 与 `NOTE.md`。缓存落点认 `TAX_CACHE_DIR`，测试侧必须在**导入 scripts
-之前**把它设进临时目录（`tax_detail._detail_cache` 是模块级、导入那一刻定型）；文号缓存不许自证、NPC
-下载只认白名单且取不到地址分三档成因、离线守卫不许拿「异常有没有冒泡」当判据——三件成因逐条在
-`references/source_defects.md`「由代码保证的源缺陷」。
+逐源命令与全部参数见 `references/commands.md`（NPC 的 `--exact`／`--scope`，chinatax 与 fgk
+共用的七组收窄维度开关，fgk 的 `--body`／`--pages`；缓存落点与测试侧设 `TAX_CACHE_DIR` 的时点也在
+那一节）；这三站在站点上到底怎么走、为什么回 0 条，属站点层细节，判据在各目录的 `SKILL.md` 与
+`NOTE.md`。已由代码保证的行为（文号缓存不许自证、NPC 下载只认白名单、离线守卫不许拿「异常有没有
+冒泡」当判据）逐条在 `references/source_defects.md`「由代码保证的源缺陷」，**别在本文档里手写一遍**。
 
 ---
 
@@ -134,8 +131,8 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
 
 该问哪几根轴、该有哪些依据逐项登记在 `data/evidence_requirements.json`；`python scripts/tax_coverage.py <题型>
  --question "<用户原话>"` 把要件、前提轴、展开算式各判成 已满足／缺／不适用／待核，缺的那几项直接回吐
-`CONTEXT_AXES` 里现成的追问句；要件名逐字取自 `QUESTION_TYPES[题型]["needs"]`，对不上时 `tax_coverage.load()`
-报错而不是少判一项。
+`CONTEXT_AXES` 里现成的追问句。判据细则与「清单本身对不上时报错而不是少判一项」那条自检，在
+`references/evidence_grading.md`「收口判据与覆盖率」。
 
 **缺轴的处置是收取证范围，不是把每一类都取一遍**：时点没给就先按观察时点现行有效那一版取，
 并写明换一个时点这条结论要重看；范围按题面点名项收，收窄排在发检索之前。
@@ -160,10 +157,10 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
 
 ## ③ 层级下挖：从上位法一路向下（必做）
 
-**越上层的法律条文越严谨精炼也越晦涩。** 一部法律只给原则和要件，能落到用户情形上的口径在下层的实施条例、
-公告、办税指南与实务案例里；每层的具体命令、翻页与缓存参数、NPC 串行闸在 `references/commands.md`，L1/L2 那
-三站自己的取数机制——翻页基准为什么两站相反、收窄给越界值为什么回 0 条、清单层与正文层为什么各装一半——在
-`search_source/chinatax/`、`search_source/npc-flk/` 与 `search_source/fgk/`。
+**越上层的法律条文越严谨精炼也越晦涩**：一部法律只给原则和要件，能落到用户情形上的口径在下层的实施条例、
+公告、办税指南与实务案例里。命令、翻页与缓存参数、NPC 串行闸在 `references/commands.md`；那三站「翻页基准为什么
+两站相反、收窄越界为什么回 0 条、清单层与正文层为什么各装一半」在 `search_source/chinatax/`、
+`search_source/npc-flk/` 与 `search_source/fgk/`。
 
 【⑦ 第 2 条正文】**禁止只查上位法就作答**：必须完成 ③ 的 L1→L3 逐层下挖，资格认定、
 计算标准、风险定性、争议类问题必须走到 L4。
@@ -192,11 +189,12 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
 连续两次 TLS 握手失败后本会话内不再对它发请求（`tax_http.TLS_STREAK_LIMIT`）；限流记录按 `tests/probe_rate_limit.py` 的三字段契约记进 `references/source_defects.md`「限流记录的实测台账」。
 
 四层不在 L1–L4 之内，每层的成因、命令与边界全在 `references/out_of_library_layers.md` 对应小节，这里只留判据：
-- **用户点名了某一份文件**：先按标题把这一份本身捞出排最前（`tax_terms.title_identity`），不同名不得
-  拿同域文件顶位；没定位时按 `cited_state` 分三档说清成因，那是三句不同的话、不得压成一句。
-- **专业口径缺口**（`tax_analyze.accounting_gap` 认出「税法借用会计结果」；审计/内控/评估/证券口径按
-  题面直接判）：规范逐条原文走 `search_source/maodocs/`，实务答疑与处罚案例走 `search_source/chenyiwei-bbs/`，
-  自律规则走 `search_source/szse-lawrules/`。
+- **用户点名了某一份文件**：先按标题把这一份本身捞出排最前，不同名不得拿同域文件顶位；定位结果分
+  四档成因（`cited_state`），那是四句不同的话、不得压成一句。取值口径与命令在
+  `references/out_of_library_layers.md`「用户点名了某一份文件」。
+- **专业口径缺口**（税法借用会计结果；审计/内控/评估/证券口径按题面直接判）：规范逐条原文走
+  `search_source/maodocs/`，实务答疑与处罚案例走 `search_source/chenyiwei-bbs/`，自律规则走
+  `search_source/szse-lawrules/`。
   【⑦ 第 21 条正文】**禁止用训练数据里的准则记忆补专业口径缺口**：准则与业务规则都在修订，
   接口 `docNo`、URL 里的 t 编号、页面「现行有效」标注都不跟着修订走；缺口只能靠那三个子技能
   实时取，引原文只引「规范名＋条款号」。
@@ -205,10 +203,10 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
 - **立法过程文件**：判据只看题面用词（`tax_analyze.LEGISLATIVE_STAGES`），不占主依据，草案标明是转述。
 - **研发费用加计扣除／高企认定**：另读 `subskills/R&D-Expenses/`——算分、归集与三套口径隔离的领域
   手册，**不是检索源**；它引的政策原文仍回 ③ 取、进 ⑧ 定级。
-- **法院判决与复议决定**：司法这一层本仓库未接入，两站的墙 2026-11-25 量过、记在
-  `search_source/rmfyalk/` 与 `search_source/wenshu/`。要的是司法裁判口径而库里只有查处通报时，
-  答案必须写明这一层缺失（`tax_cases.LIMITATIONS` 那句），**不得**拿通报冒充判决，也不得把
-  接口的 `code=401`／`code=9` 说成"库里没有这份文书"（判据 `tax_http.require_court_ok`）。
+- **法院判决与复议决定**：这一层本仓库未接入，两站的墙记在 `search_source/rmfyalk/` 与
+  `search_source/wenshu/`。要司法裁判口径而库里只有查处通报时，答案必须写明这一层缺失
+  （`tax_cases.LIMITATIONS`），**不得**拿通报冒充判决，也不得把接口的 `code=401`／`code=9`
+  说成"库里没有这份文书"（判据 `tax_http.require_court_ok`）。
 
 ---
 
@@ -243,26 +241,23 @@ python scripts/tax_aggregator.py "<关键词>" --sources npc,chinatax --size 10 
   都不得据标题推测条文内容，也不得把 `dynamic` 或 `error` 写成「这份文件没有正文」。
 - **「这份文件里没有那张表」要说全**：`media_only` 的正文本来就是视频/图片（给 `media_urls`），
   `body_in_attachment` 为真时给附件名与直链——这一格只回答「带没带附件」，要与 `body_status` 一起看。
-- **"这一轮 0 条"与"这一轮没取到"分两枚键，一律认键不认文本**：`_zero_hit`＝请求跑成、答案 0 条
-  （可以并存一句 `_error` 说明成因），`_fetch_failed`＝请求层面没取到；判据收在
-  `tax_http.is_fetch_failure`，六个源与检索层四个消费面同读它；文号核对那一层判的是「能不能据此说库里没有
-  这份文件」，有意不同尺，不许顺手统一（理由钉在该函数注释与台账 3.62.27）。`_empty_reason`（翻页越界 vs 这一轮没取到
-  清单）与 `_partial_error`（清单取到、逐枚没取全，缺的那几篇单独补读）都不等于「库里没有这份文件」。
-  逐源出口形状与两处真缺陷见 `references/source_defects.md`「由代码保证的源缺陷」。
+- **"这一轮 0 条"与"这一轮没取到"分两枚键，一律认键不认文本**：`_zero_hit`＝请求跑成、答案 0 条，
+  `_fetch_failed`＝请求层面没取到；判据收在 `tax_http.is_fetch_failure`，六个源与检索层四个消费面同读它。
+  文号核对那一层判的是「能不能据此说库里没有这份文件」，有意不同尺、不许顺手统一（理由钉在该函数注释
+  与台账）。`_empty_reason` 与 `_partial_error` 也都不等于「库里没有这份文件」；逐源出口形状、这四枚键
+  的准确成因与两处真缺陷，见 `references/source_defects.md`「由代码保证的源缺陷」。
 - **临时脚本一律落成 `.py` 文件再执行，跑完删**：heredoc 内嵌 Python 时串里的反斜杠被 shell 折叠掉
-  一层，带转义的正则与 Windows 路径因此改坏且不报错——脚本跑得成，产出却是错的。探针的锁、预算与
-  记账纪律在 `references/commands.md`「临时脚本与探针的纪律」。
+  一层，带转义的正则与 Windows 路径因此改坏且不报错——脚本跑得成，产出却是错的。探针的锁、预算与记账
+  纪律同在 `references/commands.md`。
 
 ---
 
 ## ⑥ 输出格式模板
 
-模板按 ① 的类型变，**不要所有题都用同一段结构**。九种输出形态（分析六段式、
-逐条比对式、填空式、规则陈述式、资格判定条件矩阵式、计算式、依据不足时、风险自检专用、
-稽查模拟问询式）的完整模板在 `references/output_templates.md`——每格取什么值、缺格时
-怎么写、哪一格由脚本判哪一格由 Agent 判，都以那一份为准，本节不重述。本节只留两样：
-做错没人拦得住的禁忌，和四条模块线的触发条件与命令。取舍用的就是 ⑩ 那条准——已由代码
-保证的行为不在这儿手写一遍。
+模板按 ① 的类型变，**不要所有题都用同一段结构**。九种输出形态（分析六段式、逐条比对式、填空式、
+规则陈述式、资格判定条件矩阵式、计算式、依据不足时、风险自检专用、稽查模拟问询式）的完整模板在
+`references/output_templates.md`：每格取什么值、缺格怎么写、哪一格由脚本判，都以那一份为准，本节不重述。
+本节只留做错没人拦得住的禁忌，和四条模块线的触发条件与命令。
 共同要求：结论 + 主依据（含文号）+ 其余法定依据 + 执行口径与实务认定 + 限制条件/适用边界分层，附实时时间戳、观察时点与免责声明。
 `option_judge` 必须逐条判完每个选项，漏一条比答错更严重——少判的那一条不会报错。立法理由、易混点、救济与期限
 三段是**必查项不是可选项**：取到要照原文标出处，取不到写明「未取到」与已经查过的层，不得整段删，也不得用
@@ -278,18 +273,19 @@ python scripts/tax_aggregator.py "<关键词>" --sources npc,chinatax --size 10 
 tax_cases.py "<主题>" --element <争议要素>`）。类案是**支持层不是法定依据**：它**不占 L1–L4 位次**、
 不参与 `pick_primary` 排队，强度上限是「官方处理口径」不是「司法裁判口径」；旧案结论按其发生时的
 政策作出，用于本题前要按目标年度重验。
-四条模块线在本节只报触发条件、命令与落点，每格取什么值、缺格怎么写都在 `references/output_templates.md` 对应式里：
+四条模块线在本节只报触发条件、命令与落点，每格取什么值、缺格怎么写都在
+`references/output_templates.md` 对应式里（各线的状态值域与缺格留痕都在那边，代码也会校验）：
 - **稽查模拟**（对手视角：检查人员会怎么问、对方要哪份材料）：`python scripts/tax_inspect.py --list` 看检查域
   再取问询单元；已有的回答必须用 `--answers` 传进去，一致性核对只取 `一致/矛盾/缺一边/未取数` 四值，做成单边
   写成「一致」脚本不会纠正。落点「稽查模拟问询式」；这一层不预测稽查结果（⑦ 第 11 条）。
 - **内控生成**（缺口已盘出、要的是以后不再缺）：`python scripts/tax_control.py --diagnosis gaps.json`
   收上一轮整个输出；一条缺口与假设都不给时拒生成（`tax_control.NeedsDiagnosis`），只要通用模板须
   用 `--assume` 写明假设。落点是六段式的「制度与流程」条件块，不新增输出形态：九格含保存期限，
-  缺任一格 `tax_control.validate` 载入时报错；覆盖底线也在载入时判，那两张注册表要一起扩。
+  缺任一格或破了覆盖底线，`tax_control.validate` 载入时就报错（那两张注册表要一起扩）。
 - **账套巡检**（账上有结构化行）：先 `python scripts/tax_ledger.py --pending` 取参数工作清单
   交 ③。参数没检回、或检回没给来源的整条不执行记『待核』；判不动的三种成因各有各的动作，
-  都不写成「通过」，也不许借邻近档顶位（⑦ 第 26 条）。落点「风险自检专用输出」账套巡检
-  条件块，八格与状态值域以那一节为准，不新增第 10 种形态。
+  都不写成「通过」，也不许借邻近档顶位（⑦ 第 26 条）。落点「风险自检专用输出」的账套巡检条件块，
+  八格与状态值域以那一节为准，不新增第 10 种形态。
 - **多合同受理**（一次交来几份合同，或判「合同写的与实际做的是否同一件事」）：先 `python scripts/
   tax_intake.py --blank` 出九维度 × 要素 × 五件套那张表，抽取的每条都要带『文件／位置／摘录』三格出处；
   合同链只到候选，`--confirm <边代号>` 才转已确认、替代边按要素落位，没有『整份失效』判定；对账按
@@ -376,40 +372,35 @@ tax_cases.py "<主题>" --element <争议要素>`）。类案是**支持层不�
 | 时效 | 观察时点上还在不在效 | `judge_validity` | **唯一带后果的一根**：已废止只用于说明沿革，尚未生效不得用于当期 |
 | 与本题的对应关系 | 标题或正文里有没有本题的主题词 | `on_topic_of` → True / False / None | **不能**。False 与 None 各换一句提醒，不剔除 |
 
-`LEGAL_RANK` 只装《立法法》确立的那几档，分值是序号不是权重，逐档数值在 `references/evidence_grading.md`
-「规范层级表」。技术性口径（`technical`）与实务解读（`interpretation`）是**材料形态不是规范层级**，
-不在那张表里，走下面的角色照常进答案并参与论证。
+`LEGAL_RANK` 只装《立法法》确立的那几档，分值是序号不是权重（逐档数值在
+`references/evidence_grading.md`「规范层级表」）；技术性口径（`technical`）与实务解读（`interpretation`）是
+**材料形态不是规范层级**，不在那张表里，走下面的角色照常进答案。
 
-**角色分层（`role_of`）说这条材料在这道题里干什么活**，五档：`direct` 本题的直接规定、`superior` 上位
-依据与授权、`practice` 执行口径与实务认定、`history` 政策沿革、`unmatched` 待核对线索；判据按先后走，
-次序在 `references/evidence_grading.md`「角色分层与主依据挑选」。标准配置是 `direct` + `superior` +
-`practice` 三层都有货；缺哪层就写明缺哪层，不得拿层级高但没规定这件事的文件顶位。
+**角色分层（`role_of`）说这条材料在这道题里干什么活**：`direct` 本题的直接规定、`superior` 上位依据与授权、
+`practice` 执行口径与实务认定、`history` 政策沿革、`unmatched` 待核对线索。标准配置是前三层都有货；缺哪层
+就写明缺哪层，**不得拿层级高但没规定这件事的文件顶位**。实务层名单只有一份（`tax_evidence.PRACTICE_MARKS`）
+——两处各列一份会漏出相反的错。
 
-实务层材料的名单只有一份（`tax_evidence.PRACTICE_MARKS`）：官方答复那一批 `rank_of` 归 `technical`、
-`role_of` 落 `practice`；两处各列一份名单会漏出相反的错，改前实测反例在「角色分层与主依据挑选」。
+**主依据由 `pick_primary` 挑**：唯一出局的是立法过程件（它不是已公布的条文，这是事实层面的处置不是降权）；
+宪法不得直接援引、因此永不占头条（仍进上位依据那一层）；提醒只能用来源写下的那句、不许自己编原因
+（⑦ 第 16 条）。`_order_key` 的出牌顺序、官方答复那一批落在哪一档、`medium` 的出处，全在
+`references/evidence_grading.md`「角色分层与主依据挑选」「宪法不得直接援引」「提醒清单」。
 
-**主依据（`pick_primary`）唯一出局的是立法过程件**（人大网草案、审议与征求意见公告，`legislative_process`）
-——它不是已公布的条文，这是事实层面的处置不是降权。其余按 `_order_key` 排：能不能直接援引 → 角色 →
-时效 → 规范层级 → 主题对应；宪法（`NOT_DIRECTLY_QUOTABLE`）因此永不占头条，仍进上位依据那一层；
-`_reliability` 不参与排队，提醒用来源写下的那句、不许自己编原因（⑦ 第 16 条）。出牌顺序与 `medium`
-出处在 `references/evidence_grading.md`「宪法不得直接援引」「提醒清单」。
-
-**执行口径要落到一份现行有效的法定文件上（`check_practice_citations`）**：税屋、公众号与官方答复那条
-材料本身读不出它援引的公告是否早已废止，这一层把文号拿回税务总局法规库查存在与时效，结果写进
-`official_status`（九种取值）；取值分界、四种「本轮没查成」的名字与补发文机关前缀的理由，在
+**执行口径要落到一份现行有效的法定文件上**：税屋、公众号与官方答复本身读不出它援引的公告是否早已废止，
+`check_practice_citations` 把文号拿回税务总局法规库查存在与时效，结果写进 `official_status`；九种取值里哪几种
+是「本轮没查成」而不是「已废止」、为什么补发文机关前缀，在
 `references/evidence_grading.md`「实务材料援引的文号回库核对」。
 
-时效判定是引用前必做的一步，八条判据的次序与边界在 `references/evidence_grading.md`「时效判定八条」，
-这里只留四条会做错答案的：观察时点必须显式 `--at` 传入；「已修改」仍在效但须按修改后的版本引；
-**「部分失效/部分废止」含子串「失效」，按整串枚举判为仍在效、不得压成 repealed**；**清单层读不出
-执行期限、正文层读得出**（`expiry_of` 取止日、`period_start_of` 取起日，**两端都要与观察时点比过**，
-只比止期会把「三天后才开始」判成「在期内」）。越界不改时效档位、只出一条提醒。`tax_answer.py --answer` 会自动定级并分层输出。
+时效判定是引用前必做的一步，八条判据的次序与边界全在 `references/evidence_grading.md`「时效判定八条」。
+会做错答案的三处：观察时点必须显式 `--at` 传入；**「部分失效/部分废止」按整串枚举判为仍在效、不得压成
+repealed**；**期限两端都要与观察时点比过**（只比止期会把「三天后才开始」判成「在期内」）。越界不改档位、
+只出提醒。`tax_answer.py --answer` 会自动定级并分层输出。
 
-**定级后即收口分流（进 ⑥ 前的最后一道闸）**：本轮取到至少一条角色为 `direct` 或 `superior`、且未废止
-的法定文件（`tax_answer.compose` 里叫 `statutory`）才进正常六段式；取不到输出 `evidence_gap`，转
-`references/output_templates.md`「依据不足时」，只给检索方向、不给数额性结论——这一闸与 ④「六源全空」
-是两种不同的空手。`scripts/tax_coverage.py` 判的是「少了哪一类」不是「够不够格」：**没传清单是待核、
-传了空清单是缺**，覆盖率不参与收口。两条判据在 `references/evidence_grading.md`「收口判据与覆盖率」。
+**定级后即收口分流（进 ⑥ 前的最后一道闸）**：取到至少一条 `direct` 或 `superior` 且未废止的法定文件
+才进正常六段式；取不到输出 `evidence_gap`，转 `references/output_templates.md`「依据不足时」，只给检索
+方向、不给数额性结论——这一闸与 ④「六源全空」是两种不同的空手。`scripts/tax_coverage.py` 判的是「少了
+哪一类」不是「够不够格」，**没传清单是待核、传了空清单是缺**，覆盖率不参与收口。两条判据的细则与代码
+里那一格的名字，在 `references/evidence_grading.md`「收口判据与覆盖率」。
 
 ---
 
@@ -421,14 +412,14 @@ tax_cases.py "<主题>" --element <争议要素>`）。类案是**支持层不�
 - `"npc"`（有本体法）：按 `parent_law` 做标题精确检索。
 - `"sta"`（转让定价、税收协定、税收优惠等，没有本体法）：依据在总局规范性文件里，**必须改查 `tax_fgk.py`**，
   检索词用条目自带的 `search_term`——分类名当检索词多半取不到东西。
-- `"overseas"`（全球最低税/支柱二）：中国两个官方库都没有对应文件，按 `sta` 查是 0 条、按 `npc` 查取回标题含
-  "企业"二字的无关法律；要查的是关掉文件类标签的总局全站层（`tax_web_search.py "支柱二" --all-labels`），
-  专题 `note` 的实测原话照抄进答案；相邻专题各按自己的词另查，踩空边界在 `references/tax_categories.md`「容易踩空的地方」。
+- `"overseas"`（全球最低税/支柱二）：两个官方库都没有对应文件（按 `sta` 查 0 条、按 `npc` 查带回无关法律），
+  要查关掉文件类标签的总局全站层（`tax_web_search.py "支柱二" --all-labels`），专题 `note` 的实测原话照抄进答案。
+  相邻专题各按自己的词另查；**容易踩空的地方**（消费税没有立法、`个税` 被子串误命中之类）全在
+  `references/tax_categories.md`。
 
 三项各几条随表变，别抄数字：`python tests/probe_routing.py --stats` 报 `authority`
 分布，往表里加词前后各跑一次 diff 改判条数。
-完整映射表、各专题的检索词、容易踩空的边界（消费税没有立法、车购税不在车船税法里、`个税` 会被子串误命中、
-跨税种通用词收进某税种会抢走别处整题）全在 `references/tax_categories.md`。
+完整映射表与各专题的检索词同在 `references/tax_categories.md`。
 要点：归不出税种时检索词就是用户原话、NPC 按字面匹配标题，`_routed` 会写明这次改查
 了什么或"未能归类到税种"，这一句必须读出来。
 
@@ -436,10 +427,9 @@ tax_cases.py "<主题>" --element <争议要素>`）。类案是**支持层不�
 
 ## ⑩ 源缺陷：已由代码保证的，与仍是边界的
 
-每个已知源缺陷「由哪段代码在拦、由哪条用例在盯」的登记表、「量过之后决定不改的三件事」（垃圾词计数行、点名
-文件判型分、「解读」进词表）与「仍然是边界」的那几件事，全在 `references/source_defects.md`「由代码保证的源缺陷」；
-取数层的重试次数、每一次请求落在 `_attempts` 里的形状，与每条限流记录的最近实测日期与方法，记在同一张表的
-「限流记录的实测台账」一节。**改代码前先查那张表，别把已由代码保证的行为又手写一遍。**
+每个已知源缺陷「由哪段代码在拦、由哪条用例在盯」的登记表、量过之后决定不改的三件事、仍然是边界的那几件事，
+全在 `references/source_defects.md`「由代码保证的源缺陷」；重试次数与每条限流记录的最近实测日期和方法在同一张表
+「限流记录的实测台账」。**改代码前先查那张表，别把已由代码保证的行为又手写一遍。**
 
 ---
 
@@ -453,21 +443,21 @@ tax_cases.py "<主题>" --element <争议要素>`）。类案是**支持层不�
 | 搜狗站内搜索（源键 `sogou`） | 省局子站、地方文件、全网补充 | ⭐⭐⭐ | 实时／30 分钟元数据缓存 | `m.sogou.com` 手机端单页；保护与失败分诊见 `search_source/sogou/` |
 | 税屋 shui5.cn | 实务解读、专栏、答疑。**正文可取，但要凭据**：没放行 cookie 时首页、文章页、`robots.txt` 与一个不存在的路径回同一份挑战页，HTTP 都是 200 | ⭐⭐⭐ | 实时 | 两条检索通道 + 本机浏览器过一次 WAF 后连读；机制见 `search_source/shui5/` |
 | 中国税网 ctaxnews.com.cn（子技能 ctaxnews） | 中国税务报社站：政策转载、解读、税案通报、地方税收法规。**登载件不是法定依据**，被它登的那份文件才是 | 实务解读 ⭐⭐⭐ | 实时 | 开放 JSON `GET /xy/Search.do`（源键 `ctax`），`scripts/tax_ctax.py` 直连无凭据；④ 默认名单第 6 源，聚合回题录与摘要，正文单发 `tax_ctax.py --read`。值域与一稿多发见 `search_source/ctaxnews/` |
-| 中国税务报网络报（数字报，`scripts/tax_paper.py`） | 中国税务报当日版面全文，逐日可回溯。与上一行同社不同站、模板不共用：可比 29 枚同稿仅 6 枚 | 实务报道 ⭐⭐⭐；登载的文件仍回 L2 取 | 当天出版（周四／周六／周日整站不发）；本地六小时缓存 | 版面页/文章页直连；**站内检索接口不可用**，关键词靠逐日扫版面。**不进 ④ 默认名单**：同稿两副标题按标题去重会错并成一条、`total` 恒为 `null`、一次扫描是八版面乘几十篇文章页的成本。独立口 `POST /api/paper`；四档 `_status` 见 `search_source/netpaper/` |
-| 微信公众号 (元宝搜索) | 实务解读、申报实操 | ⭐⭐ | 实时 | 元宝主路 `POST so.qq.com/searchweb/api/search/next-page`（`sp.tab=weixin_vertical`＋`x-original-uri` 两枚缺一不可；3.62.49 起，`GET so.qq.com/isearch?tab=weixin_article` 只作第三档兜底且是 SSR 骨架页），三档阶梯取数，结果直连 `mp.weixin.qq.com/s`；垂直档 `hasMore=false` 只出一页，`size` 只在这批里截，相对日期标 `date_approx=True`；`--time-filter` 在垂直档由本地按发布日筛（站点 `sp.timeFilter` 该档不执行，3.62.50）；判空先看 `timings.search`（十几毫秒＝通道短接，报 `_fetch_failed` 不报站内没货）；`tax_wechat.yuanbao_gate`（`tax_http.SerialGate`／锁 `tax-engine-yuanbao.lock`／超时 180 秒）＋ 闸内 `YUANBAO_MIN_INTERVAL=1.5` 秒（盘上 `tax-engine-yuanbao-pace.json` 跨进程记账）；聚合键 `wechat`，单条 `source=微信公众号`、`source_label=实务解读`；通道形状与契约见 `search_source/wechat/` |
+| 中国税务报网络报（数字报，`scripts/tax_paper.py`） | 中国税务报当日版面全文，逐日可回溯；与上一行同社不同站、模板不共用 | 实务报道 ⭐⭐⭐；登载的文件仍回 L2 取 | 当天出版（休息日整站不发）；本地六小时缓存 | 版面页/文章页直连，独立口 `POST /api/paper`；**没有可用的站内检索**，关键词靠逐日扫版面，**不进 ④ 默认名单**。四档 `_status` 与不进名单的三条理由见 `search_source/netpaper/` |
+| 微信公众号 (元宝搜索) | 实务解读、申报实操 | ⭐⭐ | 实时 | 元宝开放接口三档阶梯取数（主路要两枚头缺一不可），结果直连 `mp.weixin.qq.com`；聚合键 `wechat`。垂直档只出一页、相对日期标 `date_approx`、时间筛选由本地补做，通道形状与串行闸／闸内间隔的取值全在 `search_source/wechat/` |
 | 会计视野论坛（子技能 chenyiwei-bbs） | 陈版主实务答疑、监管处罚案例、准则衍生问答，附企业会计准则原文。**答会计口径，不是税收规定** | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 按批进库、间隔不固定，取「最近」时窗口可整段为空 | 公开 REST API 直连无 key；见 `search_source/chenyiwei-bbs/` |
 | 审计文库 MaoDocs（子技能 maodocs） | docs.maoyanqing.com 规范原文全文：企业/政府/小企业会计准则、审计准则、内控规范、资产评估准则、证监会适用指引。**答专业口径原文，不是税收规定** | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 实时（sitemap lastmod 到 2026-09-28） | 纯标准库直连静态站；见 `search_source/maodocs/` |
 | 深交所法律规则（子技能 szse-lawrules） | www.szse.cn/www/lawrules 目录：法律/行政法规/司法解释/证监会规章·指引·规范性文件/废止公告 + 十一类自律规则。**答证券交易场所口径与原文定位** | 专业口径 ⭐⭐⭐；税收依据 无 | 实时（当日枚举 724 条入索引：8 枚 static 通道求和 602 + 快照 122；11 枚 browser 通道 2026-11-26 实测共 155 条，未入索引） | 先 `build` 建索引再离线 `query`；见 `search_source/szse-lawrules/` |
 | 减免税政策代码目录（子技能 tax-preference） | 总局《减免税政策代码目录》xlsx：现行有效/已失效两栏、8 位减免性质代码、文号、优惠条款。**税收优惠的权威封闭枚举**，六源关键词召回给不出 | 税收依据 ⭐⭐⭐⭐（带文号，回 ⑧ 定级） | 官方每月定期更新（2015 年第 73 号公告） | 先 `sync` 重建索引再离线 `query`；四条边界见 `references/out_of_library_layers.md`「优惠封闭枚举：这一层不是专业口径，是税收依据本体」 |
-| 政策文件库清单（`scripts/tax_gov_list.py`） | **与 chinatax 那行同站、不同接口**（getFileListByCodeId 按栏目爬全）：七个栏目的**封闭分页清单**，每条自带发文字号·效力等级·官方「时效性」状态·成文日期·税费类型·官方 url；也是 ⑧ 时效字段的来源（五种取值；「财税文件」「其他文件」两栏官方恒不录时效） | 税收依据 ⭐⭐⭐⭐（带官方 url，回 ⑧ 定级） | 集合 diff（`tax_sync.ListSynchronizer`） | `sync` 建索引、`lookup`/`stats` 离线查；用在 ③ L2 的「整栏横截面」，**不在 ④ 六源聚合里**；边界记在 `references/source_defects.md`「由代码保证的源缺陷」 |
+| 政策文件库清单（`scripts/tax_gov_list.py`） | **与 chinatax 那行同站、不同接口**（按栏目爬全）：七个栏目的**封闭分页清单**，每条自带发文字号·效力等级·官方「时效性」状态·成文日期·税费类型·官方 url；也是 ⑧ 时效字段的来源 | 税收依据 ⭐⭐⭐⭐（带官方 url，回 ⑧ 定级） | 集合 diff | `sync` 建索引、`lookup`／`stats` 离线查；用在 ③ L2 的「整栏横截面」，**不在 ④ 六源聚合里**；时效取值有五种、其中两栏官方恒不录，边界记在 `references/source_defects.md`「由代码保证的源缺陷」 |
 
 ---
 
 ## ⑫ 使用网页可视化界面
 
-网页（`frontend/index.html`，由 `scripts/tax_server.py` 托管）是同一套后端的可视化层，与命令行共用六源、同源
-同权威度，**不构成绕过工作流的理由**，走网页路径也不豁免 ⑦ 任何一条。启动方式、各接口的字段路径与
-`*_note`／`*_error` 怎么读、高级筛选栏在哪几条数据源分支上生效、日期那一维的两种口径、空结果的四种成因，全在
+网页（`frontend/index.html`，由 `scripts/tax_server.py` 托管）是同一套后端的可视化层，与命令行共用六源、
+同源同权威度，**不构成绕过工作流的理由**，走网页路径也不豁免 ⑦ 任何一条。启动方式、各接口的字段路径、
+`*_note`／`*_error` 怎么读、高级筛选栏的生效范围、日期那一维的两种口径与空结果的四种成因，全在
 `references/web_interface.md`；数字报不在六源里，走独立口 `POST /api/paper`。
 
 ---

@@ -44,6 +44,14 @@
 - 版面页里的检索表单指向 `https://180.76.243.174:8081/servlet/SearchServlet.do`（POST，字段 `contentKey` + hidden `op=single`/`siteID`/`sort=date`）。**这枚接口五种打法全灭**：https（verify  True/False 都试）、根路径、GET 参数四路全是 `SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1032)'))`；http 明文回 502、0 字节。不是证书配对问题，是 TLS 被直接掐断。2026-11-26 复打五路，仍是同一组读数。
 - 当天版面页 19 枚 `<script src>` 全抓下来逐枚看过，唯一接口线索是 `common.js` 里的 `https://sso.ctaxnews.net.cn:9080/SSOv2/`——那是登录口，不是检索（2026-11-26 复量该址 200／14,385 字节）。版面页里另外那枚 `/amuc/api/read/ifAccess` 是下载权限判定，不是检索。**没有版面清单 API，按日期扫版面是唯一通路。**
 - 因此 `search_paper` 的成本是「天数 × 版面数」再加命中的文章页；`fetch_edition` 有六小时缓存，全绿与 `no-issue` 都落缓存，**partial 不落**（半张版面钉六小时等于把一次抖动固化成六小时的错读数）。
+- **`_status` 是四档不是一档**（`tax_paper.fetch_edition`）：`""`＝全绿；
+  `no-issue：<日期> 当天没出报（版面页 404）`＝404 是**出版日历**不是失败，周四／周六／周日
+  整站不发，读成失败会天天误报；`partial｜N 篇取到、M 篇没取到：…`＝版面到了个别文章页失手，
+  lost 逐枚点名；`failed｜…`＝日期形状不认（只收两式）或版面页本身没取到。
+  `search_paper` 出口里的 `partial｜…` 是把逐日这些档拼起来的，`total` 恒为 `null`
+  （没有站内计数，报数会把"扫了几天"当成"库里共几条"）。
+- **这一源没有可用的站内检索**：关键词只能靠逐日扫版面。接口复活判据见第五节末行；
+  通了之后 `search_paper` 应先问站内、扫版面退为兜底。
 
 ## 四、与第六源的重叠裁定（为什么不进聚合）
 

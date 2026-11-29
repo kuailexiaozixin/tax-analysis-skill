@@ -464,6 +464,11 @@ python scripts/tax_detail.py --info <bbbs_id> --no-cache   # 本次强制现拉
 （`search` / `fgk` / `detail` / `sogou` / `shui5`）。NPC／fgk／详情各自的 `--cache-stats`、
 `--cache-clear` 只作用于自己那一份；搜狗 CLI 没有这两个开关，跨命名空间清理算越界缺陷。
 
+落点目录认 `TAX_CACHE_DIR`（未设时是 `~/.cache/tax-analysis-skill`）。
+**测试侧必须在导入 scripts 之前**把它设进临时目录：`tax_detail._detail_cache` 这类模块级
+缓存在导入那一刻就按当时的环境变量定型，导入后再改无效——写测试时先设 `TAX_CACHE_DIR`
+再 import（`tests/conftest.py` 与 `tests/test_source_defects.py` 头部都为此各留了一行）。
+
 ## 命令一览
 
 ```bash

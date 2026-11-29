@@ -1351,13 +1351,20 @@ def test_browser_detection():
 
 
 def test_shui5_batch_read():
-    """批量取正文：WAF 只过一次，多篇都要拿到内容。"""
+    """批量取正文：WAF 只过一次，多篇都要拿到内容。
+
+    3.62.51 起标题要一并交给 read_articles：搜狗索引的回链有时落在栏目分页清单页
+    （2026-11-29 实测「研发费用加计扣除」三枚回链全是清单页，见
+    search_source/shui5/NOTE.md「缺陷登记」），只有拿着检索标题才能在清单行里
+    回查出真正的文章地址。生产那两路（search_shui5 / search_many）都传了。
+    """
     print("[Test] shui5 batch body read (one WAF pass)")
     import tax_shui5 as S5
     found = S5.search_shui5("研发费用加计扣除", size=3, read_body=False)
     assert found.get("results"), f"检索本身失败：{found.get('_error')}"
     urls = [r["url"] for r in found["results"]]
-    rows = S5.read_articles(urls, read_interval=1.0)
+    titles = [r.get("title", "") for r in found["results"]]
+    rows = S5.read_articles(urls, read_interval=1.0, titles=titles)
     assert len(rows) == len(urls), "返回条数应与请求一致"
     ok = [r for r in rows if r.get("content") and not r.get("_error")]
     assert ok, "应有取到正文的：\n  " + "\n  ".join(

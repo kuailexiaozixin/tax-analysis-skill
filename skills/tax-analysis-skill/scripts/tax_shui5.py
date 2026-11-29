@@ -76,6 +76,7 @@ import argparse
 import json
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -325,23 +326,74 @@ def _browser_session(cookies: dict) -> requests.Session:
     return s
 
 
-def _pass_waf(warm_url: str = "") -> tuple[requests.Session | None, str]:
-    """过一次 WAF，交回可直接连读的会话与这次是怎么过的。
+# 放行凭据的进程内复用。过一次 WAF 要启浏览器把挑战链跑完（实测 6.7~14 秒），
+# 而拿到手的凭据剩余寿命约 60 分钟（`search_source/shui5/NOTE.md`「WAF 与凭据」）。
+# 同一进程里第二枚词、第二趟取数不该再启一次浏览器——`tax_answer.gather` 轮内每枚
+# 词各付一次预热，聚合层连着发几趟就是把它乘以趟数。
+# 留的是 **cookie**，不是会话：每次交出一份新装的会话，调用方照旧自己 close——
+# 关掉的是自己那层外壳，凭据还在进程里。`search_many` 早已是「一份会话喂完整批词」
+# 的先例（见它的 L936 注释），这一档只是把那一次预热延伸到跨调用、跨源。
+_RELEASE_COOKIE = "acw_sc__v2"
+# 40 分钟：贴着实测寿命（约 60 分钟）用会在后半程撞回挑战页，留出余量。
+_WAF_REUSE_SECONDS = 2400.0
+_waf_lock = threading.Lock()
+_waf_cache: dict = {"cookies": None, "how": "", "at": 0.0}
 
-    Returns:
-        (会话, 说明)。浏览器不可用时会话为 None，说明里带失败原因；
-        调用方据此退回纯 HTTP 那条路（多数会被拦）。
+
+def _drop_waf_cache() -> None:
+    """作废进程内留着的凭据：撞回挑战页时调用，下一位调用者就该重新过一次。
+
+    只清缓存，不动已经发出去的会话——它们带着同一份失效凭据，那一轮该报
+    「会话凭据失效」还是报（不伪装成站点没有内容），但不该一直拖着这份。
+    """
+    with _waf_lock:
+        _waf_cache["cookies"] = None
+        _waf_cache["how"] = ""
+        _waf_cache["at"] = 0.0
+
+
+def _harvest_waf(warm_url: str = "") -> tuple[dict | None, str]:
+    """启一次浏览器把挑战链跑完，交回放行 cookie 与这次是怎么过的。
+
+    浏览器不可用时 cookie 为 None、说明里带失败原因（与旧 `_pass_waf` 同一出路）。
     """
     try:
         from tax_browser import BrowserSession
         b = BrowserSession(warm_url=warm_url or SHUI5_BASE)
         b.warm()
-        s = _browser_session(b.cookies_for(SHUI5_SITE))
+        cookies = b.cookies_for(SHUI5_SITE)
         how = f"浏览器 {b.channel} 过 WAF 后用 HTTP 连读"
         b.close()
-        return s, how
+        return cookies, how
     except Exception as e:                              # 没装浏览器/启动失败
         return None, f"无浏览器，改纯 HTTP 直连（{str(e).splitlines()[0][:70]}）"
+
+
+def _pass_waf(warm_url: str = "") -> tuple[requests.Session | None, str]:
+    """要一份可直接连读的会话：先吃进程内已过的凭据，没有才启浏览器过一次。
+
+    锁盖住整次预热：并发时第二枚该等，而不是同时开两个浏览器打同一个站。
+
+    Returns:
+        (会话, 说明)。浏览器不可用时会话为 None，说明里带失败原因；
+        调用方据此退回纯 HTTP 那条路（多数会被拦）。复用命中时说明里带上
+        第一次是怎么过的，并写明没再启浏览器——`_how` 要如实反映这一轮花了什么。
+    """
+    with _waf_lock:
+        cached = _waf_cache["cookies"]
+        if cached and time.monotonic() - _waf_cache["at"] < _WAF_REUSE_SECONDS:
+            return (_browser_session(dict(cached)),
+                    _waf_cache["how"] + "（复用进程内已过的凭据，未再启浏览器）")
+        cookies, how = _harvest_waf(warm_url)
+        if cookies is None:
+            return None, how
+        # 只留真拿到放行凭据的那一份。浏览器起来了但站点没发挑战时 cookie 里
+        # 可能根本没有它，那份缓存 40 分钟就是 40 分钟全部撞墙。
+        if _RELEASE_COOKIE in cookies:
+            _waf_cache["cookies"] = dict(cookies)
+            _waf_cache["how"] = how
+            _waf_cache["at"] = time.monotonic()
+        return _browser_session(cookies), how
 
 
 def _read_page(session: requests.Session, url: str) -> tuple[str, str]:
@@ -391,7 +443,8 @@ def _own_pages(html: str, article_id: str) -> set:
 
 def fetch_shui5(url: str, session: requests.Session | None = None,
                 page_interval: float = READ_INTERVAL,
-                max_pages: int = MAX_CONTINUATION_PAGES) -> dict:
+                max_pages: int = MAX_CONTINUATION_PAGES,
+                title: str = "", _followed: bool = False) -> dict:
     """
     取一篇文章正文，长文按本篇 pagebreak 给的续页读到末页。
 
@@ -401,12 +454,16 @@ def fetch_shui5(url: str, session: requests.Session | None = None,
                  传空则自建一个并自行解挑战。
         page_interval: 续页之间的间隔秒数，站点对高频请求敏感
         max_pages: 单篇最多读几页
+        title: 检索行上的标题。回链偶尔落在栏目清单页而不是文章页
+               （2026-11-29 实测，见 search_source/shui5/NOTE.md「缺陷登记」），
+               给了标题就允许在清单行里按标题回查真正的文章地址。
 
     Returns:
         {"url","title"?,"date"?,"summary"?,"content"?,"pages",
          "_pages_error"?,"_error"?}
         pages 是实际读到的页数；某一页取不到时正文停在已读部分，
         原因写在 _pages_error，不静默当成一整篇没有。
+        经清单行回查拿到正文时另带 resolved_from（那一页清单的地址）。
     """
     own = session is None
     if own:
@@ -417,6 +474,29 @@ def fetch_shui5(url: str, session: requests.Session | None = None,
             return {"url": url, "_error": err}
         art = _parse_article(page, url)
         if art.get("_error"):
+            if art["_error"] == "未匹配到 arcContent 正文容器":
+                rows = _search_rows(page)
+                if rows:
+                    # 这一页不是文章、是栏目分页清单：行里有真文章地址。
+                    # 只跟一跳——第二跳还是清单就如实报，不连环追（防环）。
+                    if _followed:
+                        return {"url": url, "_error":
+                                "清单行回查到的地址仍是栏目清单页（页内 %d 行）"
+                                % len(rows)}
+                    hit = _match_listing_row(rows, title)
+                    if hit and hit.get("url") and hit["url"] != url:
+                        got = fetch_shui5(hit["url"], session=session,
+                                          page_interval=page_interval,
+                                          max_pages=max_pages, title=title,
+                                          _followed=True)
+                        if not got.get("_error"):
+                            got["resolved_from"] = url
+                        return got
+                    why = ("按标题没能定位到文章行" if title
+                           else "这一路只给了地址，清单行无从比对")
+                    return {"url": url,
+                            "_error": "回链落在栏目清单页（页内 %d 行），%s"
+                                      % (len(rows), why)}
             return art
 
         aid = _article_id(url)
@@ -502,6 +582,36 @@ def _search_rows(page: str) -> list:
             column=_to_text(p4.group(1)) if p4 else "",
         ))
     return rows
+
+
+def _norm_title(t: str) -> str:
+    """行标题与检索标题共用的比对形：剥站点后缀、去空白。
+
+    搜狗会把标题从尾部截断（实测截在标语中段），截完再剥后缀就只剩前缀，
+    所以比对认「一方是另一方前缀」，不认全等。
+    """
+    return re.sub(r"\s+", "", _strip_site_suffix(t or ""))
+
+
+def _match_listing_row(rows: list, want: str):
+    """在栏目清单行里按标题找那篇文章；找不到回 None。
+
+    等值与前缀都算命中（截断形态）；纯包含只作兜底——清单里同词标题成串，
+    包含会误抓半句摘要式的行。
+    """
+    w = _norm_title(want)
+    if not w:
+        return None
+    fallback = None
+    for r in rows:
+        g = _norm_title(r.get("title", ""))
+        if not g:
+            continue
+        if g == w or g.startswith(w) or w.startswith(g):
+            return r
+        if w in g or g in w:
+            fallback = fallback or r
+    return fallback
 
 
 def search_native(keyword: str, size: int = 5, session: requests.Session | None = None,
@@ -591,8 +701,23 @@ def search_native(keyword: str, size: int = 5, session: requests.Session | None 
                          verify=False, allow_redirects=True)
         page = r.content.decode("utf-8", errors="replace")
         if _is_waf_page(page):
-            return {"results": [], "total": None, "_fetch_failed": True,
-                    "_status": "没走成：WAF 挑战未通过（会话凭据失效）"}
+            # 撞回挑战页＝手上这份凭据已经不作数了。先作废进程内那份，
+            # 否则接下来 40 分钟每一轮都拿同一份过期凭据去撞（复用把一次失败
+            # 变成一批失败，这是复用必须还的债）。自己过的这一轮重试一次；
+            # 借来的会话不由本函数重过——那是出借方的决定，只报本轮失败。
+            _drop_waf_cache()
+            if own:
+                session.close()
+                session, how = _pass_waf()
+                if session is None:
+                    return {"results": [], "total": None, "_fetch_failed": True,
+                            "_status": f"没走成：凭据失效后重过一次也没成（{how}）"}
+                r = session.post(SEARCH_FORM, data=data, timeout=TIMEOUT_READ,
+                                 verify=False, allow_redirects=True)
+                page = r.content.decode("utf-8", errors="replace")
+            if _is_waf_page(page):
+                return {"results": [], "total": None, "_fetch_failed": True,
+                        "_status": "没走成：WAF 挑战未通过（会话凭据失效）"}
         if RATE_LIMIT_MARK in page:
             time.sleep(gap)
             r = session.post(SEARCH_FORM, data=data, timeout=TIMEOUT_READ,
@@ -795,7 +920,8 @@ def search_shui5(keyword: str, size: int = 5, read_body: bool = False,
     partial = ""
     if read_body and results:
         # 一次过 WAF、连读全部，不逐篇重启浏览器
-        arts = read_articles([r["url"] for r in results], session=session)
+        arts = read_articles([r["url"] for r in results], session=session,
+                             titles=[r.get("title", "") for r in results])
         _attach_bodies(results, arts)
         how = arts[-1].get("_how", "") if arts else ""
         partial = _partial_note(results)
@@ -875,6 +1001,8 @@ def _attach_bodies(rows: list, arts: list) -> None:
             row["_error"] = art["_error"]
         if art.get("_pages_error"):
             row["_pages_error"] = art["_pages_error"]
+        if art.get("resolved_from"):
+            row["resolved_from"] = art["resolved_from"]
 
 
 def search_many(keywords: list, size: int = 5, read_body: bool = True,
@@ -950,7 +1078,8 @@ def search_many(keywords: list, size: int = 5, read_body: bool = True,
                 by_url[url] = row
                 rows.append(row)
         if read_body and rows:
-            arts = read_articles([r["url"] for r in rows], session=session)
+            arts = read_articles([r["url"] for r in rows], session=session,
+                                 titles=[r.get("title", "") for r in rows])
             _attach_bodies(rows, arts)
             if not how:
                 how = arts[-1].get("_how", "") if arts else ""
@@ -1396,7 +1525,8 @@ def list_tag(tag: str, pages: int = 1, session: requests.Session | None = None,
 
 
 def read_articles(urls: list, read_interval: float = READ_INTERVAL,
-                  session: requests.Session | None = None) -> list:
+                  session: requests.Session | None = None,
+                  titles: list | None = None) -> list:
     """
     连续取多篇正文，WAF 只过一次。
 
@@ -1410,6 +1540,8 @@ def read_articles(urls: list, read_interval: float = READ_INTERVAL,
         session: 本轮已经过好的 WAF 会话。给了就沿用、也不关它——关由借出方负责，
             多词一轮发时同一份会话还要交给后面的词（见 search_many）。
             不给则自己过一次并在结束时关掉。
+        titles: 与 urls 对齐的检索标题（可缺）。回链落在栏目清单页时，
+            凭标题在那一页的行里回查真正的文章地址（见 fetch_shui5）。
 
     Returns:
         与 urls 等长的 dict 列表，每项含 url/content/title/date/summary/pages，
@@ -1427,7 +1559,9 @@ def read_articles(urls: list, read_interval: float = READ_INTERVAL,
     out = []
     try:
         for i, u in enumerate(urls):
-            out.append(fetch_shui5(u, session=session, page_interval=read_interval))
+            t = titles[i] if titles is not None and i < len(titles) else ""
+            out.append(fetch_shui5(u, session=session,
+                                   page_interval=read_interval, title=t))
             if i < len(urls) - 1:
                 time.sleep(read_interval)
     finally:

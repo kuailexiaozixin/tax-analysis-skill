@@ -376,7 +376,7 @@ class TestPartialRoundLoss(unittest.TestCase):
         try:
             SH.sogou_search = lambda q, site=None, size=5: {"results": rows, "total": 3,
                                                             "searched_at": "2026-11-24"}
-            SH.read_articles = lambda urls, session=None: arts
+            SH.read_articles = lambda urls, session=None, titles=None: arts
             SH.time.sleep = lambda s: None
             r = SH.search_shui5("增值税", size=3, read_body=True)
         finally:
@@ -395,7 +395,7 @@ class TestPartialRoundLoss(unittest.TestCase):
         try:
             SH.sogou_search = lambda q, site=None, size=5: {"results": rows, "total": 1,
                                                             "searched_at": "2026-11-24"}
-            SH.read_articles = lambda urls, session=None: arts
+            SH.read_articles = lambda urls, session=None, titles=None: arts
             r = SH.search_shui5("增值税", size=1, read_body=True)
         finally:
             SH.sogou_search, SH.read_articles = old_sg, old_read
@@ -428,7 +428,7 @@ class TestPartialRoundLoss(unittest.TestCase):
 
             try:
                 SH.search_shui5 = fake_one
-                SH.read_articles = lambda urls, session=None: arts
+                SH.read_articles = lambda urls, session=None, titles=None: arts
                 r = SH.search_many([self.TITLES[0], self.TITLES[1]], size=1)
             finally:
                 SH.search_shui5, SH.read_articles = old_one, old_many
@@ -3431,6 +3431,314 @@ class TestShui5NativeSearch(unittest.TestCase):
         self.assertIn("这一词站内共 3 条", r["_status"])
 
 
+class TestShui5WafReuse(unittest.TestCase):
+    """3.62.51：过一次 WAF 的凭据留在进程里，后面的调用不再启浏览器。
+
+    量过的账：一次预热 6.7~14 秒，凭据剩余寿命约 60 分钟（NOTE「WAF 与凭据」），
+    拿到凭据后单枚检索 0.5~2 秒。`tax_answer.gather` 轮内每枚词各付一次预热，
+    聚合层连着发几趟就是把它乘以趟数——这一档把这笔钱省掉，同时把复用必须还的
+    两笔债钉住：撞回挑战页必须作废缓存（否则一份过期凭据拖垮 40 分钟），
+    没拿到放行凭据的那次不许留档（浏览器起来了不等于站点放行了）。
+    """
+
+    RELEASE = "acw_sc__v2"
+    VA = "a" * 40
+    VB = "b" * 40
+
+    def setUp(self):
+        SH._drop_waf_cache()
+        self.addCleanup(SH._drop_waf_cache)
+        self.addCleanup(mock.patch.stopall)
+        import tax_browser as B
+        self.browsers = []
+        self.cookies = {self.RELEASE: self.VA}
+        outer = self
+
+        class _FakeBrowser:
+            def __init__(self, warm_url=""):
+                self.warm_url = warm_url
+                self.channel = "edge"
+                self.closed = 0
+                outer.browsers.append(self)
+
+            def warm(self):
+                return True
+
+            def cookies_for(self, domain):
+                return dict(outer.cookies)
+
+            def close(self):
+                self.closed += 1
+
+        mock.patch.object(B, "BrowserSession", _FakeBrowser).start()
+        self._B = B
+
+    def _harvests(self, results):
+        """按次序给 `_harvest_waf` 喂 harvest 结果，并记下每回被要了什么 warm_url。"""
+        seen = []
+        it = iter(results)
+
+        def fake(warm_url=""):
+            seen.append(warm_url)
+            return next(it)
+        mock.patch.object(SH, "_harvest_waf", fake).start()
+        return seen
+
+    def _native_session(self, posts, landing):
+        """够 search_native 用的桩会话：post 逐发照单回页，close 记账。"""
+
+        class S:
+            def __init__(self):
+                self.closed = 0
+                self.posts = []
+
+            def post(self, url, **kwargs):
+                self.posts.append(url)
+                return _Resp(posts.pop(0), url=landing)
+
+            def close(self):
+                self.closed += 1
+
+        return S()
+
+    CHALLENGE = '<textarea id="renderData">{"arg1":"%s"}</textarea>' % ("A" * 40)
+    LANDING = SH.SEARCH_RESULT + "?page=0&searchid=9"
+
+    @staticmethod
+    def _ok_page():
+        """结果页现场拼（`_xwt2_row` 定义在本类之后，类体里引用不到）。"""
+        return ("<div>2条关于 留抵退税 的搜索结果</div>"
+                + _xwt2_row(1) + _xwt2_row(2))
+
+    def test_the_second_call_reuses_the_harvested_credentials(self):
+        s1, h1 = SH._pass_waf()
+        s2, h2 = SH._pass_waf()
+        self.addCleanup(s1.close)
+        self.addCleanup(s2.close)
+        self.assertEqual(1, len(self.browsers),
+                         "第二份会话又启了一次浏览器：%s" % self.browsers)
+        self.assertNotIn("复用", h1)
+        self.assertIn("复用进程内已过的凭据", h2)
+        self.assertIsNot(s1, s2, "复用凭据不等于共用会话——两把钥匙不该拧同一把锁")
+        self.assertEqual(self.VA, s2.cookies.get(self.RELEASE))
+
+    def test_closing_a_session_keeps_the_credentials(self):
+        s1, _ = SH._pass_waf()
+        s1.close()
+        s2, h2 = SH._pass_waf()
+        s2.close()
+        self.assertEqual(1, len(self.browsers),
+                         "关掉自己那层外壳不该把进程里的凭据一并带走")
+        self.assertIn("复用", h2)
+
+    def test_a_harvest_without_the_release_cookie_is_not_cached(self):
+        self.cookies = {"acw_tc": "x"}
+        s1, _ = SH._pass_waf()
+        s1.close()
+        s2, _ = SH._pass_waf()
+        s2.close()
+        self.assertEqual(2, len(self.browsers),
+                         "浏览器起来了但没拿到放行凭据，留档就是 40 分钟全部撞墙")
+
+    def test_an_expired_cache_pays_for_a_new_pass(self):
+        SH._pass_waf()[0].close()
+        SH._waf_cache["at"] -= SH._WAF_REUSE_SECONDS + 1
+        SH._pass_waf()[0].close()
+        self.assertEqual(2, len(self.browsers))
+
+    def test_concurrent_callers_harvest_once(self):
+        calls = []
+        real = SH._harvest_waf
+
+        def slow(warm_url=""):
+            calls.append(warm_url)
+            time.sleep(0.3)
+            return real(warm_url)
+
+        mock.patch.object(SH, "_harvest_waf", slow).start()
+        sessions = []
+        threads = [threading.Thread(
+            target=lambda: sessions.append(SH._pass_waf()[0])) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(5)
+        for s in sessions:
+            s.close()
+        self.assertEqual(1, len(calls),
+                         "锁没盖住预热门：并发时开了 %d 个浏览器打同一个站" % len(calls))
+
+    def test_a_dead_credential_is_dropped_then_reharvested(self):
+        seen = self._harvests([({self.RELEASE: self.VA}, "第一次"),
+                              ({self.RELEASE: self.VB}, "第二次")])
+        made = []
+        pages = [self.CHALLENGE, self._ok_page()]   # 跨会话共用一条页队
+
+        def build(cookies):
+            s = self._native_session(pages, self.LANDING)
+            made.append((s, dict(cookies)))
+            return s
+
+        mock.patch.object(SH, "_browser_session", build).start()
+        r = SH.search_native("留抵退税", size=2)
+        self.assertEqual(2, len(seen), "撞回挑战页后该重过一次：%s" % seen)
+        self.assertEqual(2, len(r["results"]), r.get("_status"))
+        self.assertEqual(1, made[0][0].closed, "作废的旧会话要关掉")
+        self.assertEqual(self.VB, SH._waf_cache["cookies"][self.RELEASE],
+                         "重过拿到新凭据，进程里留的该是新的")
+        made[1][0].close()
+
+    def test_a_borrowed_dead_session_is_not_reharvested_here(self):
+        seen = self._harvests([({self.RELEASE: self.VA}, "第一次")])
+        SH._pass_waf()[0].close()          # 先让进程里有凭据可作废
+        self.assertEqual(1, len(seen), "填缓存该只 harvest 一次：%s" % seen)
+        borrowed = self._native_session([self.CHALLENGE], self.LANDING)
+        r = SH.search_native("留抵退税", size=2, session=borrowed)
+        self.assertEqual(1, len(seen),
+                         "会话是借来的，重过一次该由出借方决定，这里只报本轮失败")
+        self.assertIn("会话凭据失效", r["_status"])
+        self.assertIsNone(SH._waf_cache["cookies"],
+                          "手上这份都撞墙了，进程里那份同源的必须作废")
+        self.assertEqual(0, borrowed.closed, "借来的会话不由被调方关")
+
+
+class TestShui5ListingBacklink(unittest.TestCase):
+    """搜狗回链落在栏目清单页时按标题回查文章行（3.62.51 同日第二枚）。
+
+    2026-11-29 实测（`.tmp-inspect/tm58listing.json`）：/article/<拼音栏目>/<n>_<m>.html
+    这类回链取回来是栏目分页清单（页内 31 行 xwt2），没有 arcContent 容器；
+    清单行本身带真文章地址。旧实现到这里只报「未匹配到 arcContent 正文容器」，
+    读者会当成站点没了正文，实际是地址形状不对。
+    """
+
+    LIST = "https://www.shui5.cn/article/NianDuCaiShuiFaGui/108_50.html"
+    LIST2 = "https://www.shui5.cn/article/ShuiShouYouHui/194_9.html"
+    A1 = "https://www.shui5.cn/article/42/1.html"
+    A2 = "https://www.shui5.cn/article/42/2.html"
+
+    @staticmethod
+    def _listing(pairs):
+        return ("<div>31条关于 研发费用加计扣除 的搜索结果</div>" + "".join(
+            '<div class="xwt2"><div class="xwt2_a">'
+            '<a href="%s" title="%s">可见</a></div>'
+            '<div class="xwt2_c"><p class="p1">摘要</p></div>'
+            '<p class="p3">2026-08-10</p>'
+            '<p class="p4"><a href="/e/action/ListInfo/?classid=9">栏目</a></p></div>'
+            % (u, t) for t, u in pairs))
+
+    def _get(self, pages, url=None, **kw):
+        sess = _ReadSession(pages)
+        art = SH.fetch_shui5(url or self.LIST, session=sess, page_interval=0, **kw)
+        return art, sess
+
+    def test_the_article_row_behind_the_listing_is_followed(self):
+        pages = {self.LIST: _Resp(self._listing(
+                     [("研发费用加计扣除:企业创新的\"加油站\"", self.A1),
+                      ("深度解析研发费加计扣除", self.A2)])),
+                 self.A2: _Resp(_article_page("第二篇正文"))}
+        art, sess = self._get(pages, title="深度解析研发费加计扣除")
+        self.assertEqual("第二篇正文", art.get("content"), art)
+        self.assertEqual(self.A2, art["url"], "回查后要落在文章地址上")
+        self.assertEqual(self.LIST, art["resolved_from"])
+        self.assertEqual([self.LIST, self.A2], sess.requested)
+
+    def test_a_truncated_search_title_still_finds_its_row(self):
+        """搜狗实测把标题截在标语中段；行上是全标题——前缀关系必须认。"""
+        pages = {self.LIST: _Resp(self._listing(
+                     [("国资发财评规[2024]20号 国务院国有资产监督管理委员会关于印发"
+                       "《中央企业资产评估管理办法》的通知", self.A1),
+                      ("别的文章", self.A2)])),
+                 self.A1: _Resp(_article_page("目标正文"))}
+        art, _ = self._get(pages, title="国资发财评规[2024]20号 国务院国有资产监督管理委员会"
+                                      "关于印发《中央企业资产评估管理办法_税 屋——第一时间传递财")
+        self.assertEqual("目标正文", art.get("content"), art)
+
+    def test_a_prefix_match_outranks_a_row_that_merely_contains_the_words(self):
+        """搜狗那侧标题被截断时，前缀关系要压过纯包含。
+
+        干扰行先出现且「包含」检索词（但不以它为前缀）：留前缀判据的实现走到
+        真文章那行就返回；把前缀判据摘掉只剩等值，就退回兜底、点在这枚干扰行上。
+        """
+        pages = {self.LIST: _Resp(self._listing(
+                     [("关于%s的若干补充说明" % ("研发费用加计扣除政策指引"), self.A1),
+                      ("%s（2026 年修订版）" % ("研发费用加计扣除政策指引"), self.A2)])),
+                 self.A1: _Resp(_article_page("干扰行正文")),
+                 self.A2: _Resp(_article_page("真文章正文"))}
+        art, _ = self._get(pages, title="%s" % ("研发费用加计扣除政策指引"))
+        self.assertEqual("真文章正文", art.get("content"), art)
+        self.assertEqual(self.A2, art["url"], "点在了只含检索词的那一行上")
+
+    def test_a_listing_without_a_title_match_says_so_not_container_miss(self):
+        pages = {self.LIST: _Resp(self._listing([("无关文章", self.A1)]))}
+        art, sess = self._get(pages, title="这篇根本不在页上")
+        self.assertNotIn("content", art)
+        self.assertIn("栏目清单页", art["_error"], art["_error"])
+        self.assertIn("按标题没能定位", art["_error"])
+        self.assertEqual([self.LIST], sess.requested, "没匹配到行就不该瞎点第一行")
+
+    def test_a_listing_read_without_a_title_blames_the_missing_title(self):
+        pages = {self.LIST: _Resp(self._listing([("无关文章", self.A1)]))}
+        art, _ = self._get(pages)
+        self.assertIn("栏目清单页", art["_error"])
+        self.assertIn("只给了地址", art["_error"])
+
+    def test_a_page_that_is_neither_article_nor_listing_keeps_the_old_error(self):
+        """删稿页没有 xwt2 行：容器未命中的原句一字不动，两成因不能并。"""
+        art, _ = self._get({self.LIST: _Resp("<html><body>页面不存在</body></html>")},
+                           title="任意标题")
+        self.assertEqual("未匹配到 arcContent 正文容器", art["_error"])
+
+    def test_the_second_hop_is_not_followed_again(self):
+        """行地址还是清单页：如实报「回查到的仍是清单页」，不连环追。"""
+        pages = {self.LIST: _Resp(self._listing([("目标文", self.LIST2)])),
+                 self.LIST2: _Resp(self._listing([("目标文", self.A1)]))}
+        art, sess = self._get(pages, title="目标文")
+        self.assertIn("仍是栏目清单页", art["_error"], art["_error"])
+        self.assertEqual([self.LIST, self.LIST2], sess.requested)
+
+    def test_search_shui5_hands_the_row_titles_to_the_reader(self):
+        seen = []
+
+        def fake_fetch(url, session=None, page_interval=None, title=""):
+            seen.append((url, title))
+            return {"url": url, "content": "正文", "pages": 1}
+
+        with mock.patch.object(SH, "sogou_search", return_value={
+                "results": [{"title": "深度解析研发费加计扣除_税 屋——第一时间传递财税政策法规!",
+                             "url": self.LIST, "date": "", "snippet": ""}],
+                "searched_at": "x", "_from_cache": False}), \
+             mock.patch.object(SH, "fetch_shui5", side_effect=fake_fetch), \
+             mock.patch.object(SH.time, "sleep", lambda s: None):
+            got = SH.search_shui5("研发费用加计扣除", size=1, read_body=True)
+        self.assertEqual([(self.LIST, "深度解析研发费加计扣除")], seen,
+                         "检索行标题没传下去：回链是清单页时就没法按标题回查")
+
+    def test_search_many_hands_the_row_titles_to_the_reader(self):
+        seen = []
+
+        def fake_fetch(url, session=None, page_interval=None, title=""):
+            seen.append(title)
+            return {"url": url, "content": "正文", "pages": 1}
+
+        with mock.patch.object(SH, "_pass_waf",
+                               return_value=(mock.MagicMock(), "打桩过 WAF")), \
+             mock.patch.object(SH, "sogou_search", return_value={
+                "results": [{"title": "多词一枚_税 屋——第一时间传递财税政策法规!",
+                             "url": self.A1, "date": "", "snippet": ""}],
+                "searched_at": "x", "_from_cache": False}), \
+             mock.patch.object(SH, "fetch_shui5", side_effect=fake_fetch), \
+             mock.patch.object(SH.time, "sleep", lambda s: None):
+            SH.search_many(["多词一枚"], size=1, read_body=True, channel="sogou")
+        self.assertEqual(["多词一枚"], seen,
+                         "多词那一路同样得把标题交给读正文那一步")
+
+    def test_attach_bodies_propagates_resolved_from(self):
+        rows = [{"url": self.LIST, "title": "x", "date": "", "summary": ""}]
+        SH._attach_bodies(rows, [{"url": self.A1, "content": "正文", "pages": 1,
+                                  "resolved_from": self.LIST}])
+        self.assertEqual(self.LIST, rows[0]["resolved_from"])
+
+
 class TestSogouWebSearch(unittest.TestCase):
     """搜狗那一路的解析与失败分流：反爬、零结果、结构改版不能混成"0 条"。"""
 
@@ -6156,7 +6464,7 @@ class _Shui5BatchOffline(unittest.TestCase):
                              "column": "实务解读"} for u in urls],
                 "total": len(urls), "_status": f"命中 {len(urls)} 条"}
 
-    def _fetch(self, url, session=None, page_interval=None):
+    def _fetch(self, url, session=None, page_interval=None, title=""):
         self.fetch_calls.append((url, session))
         return {"url": url, "content": "正文-" + url.rsplit("/", 1)[-1],
                 "title": "", "date": "", "pages": 1}

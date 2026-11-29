@@ -2,6 +2,8 @@
 """搜狗手机端单页检索：site 限定、直链解析与整页元数据缓存。"""
 
 import argparse
+import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -114,6 +116,30 @@ def _write_state(state: dict) -> None:
             pass
 
 
+# 一次「检索轮」的计费标记。装可变 dict 而不是 bool：ContextVar 在子作用域 set 的值
+# 父作用域看不见，而一次聚合的几枚 worker 线程要共享同一枚标记（把 context 显式带进
+# 线程池的写法见 `tax_aggregator.aggregate_search`）。None＝不在轮内，逐枚扣，旧行为。
+_round_state: contextvars.ContextVar = contextvars.ContextVar(
+    "sogou_round_state", default=None)
+
+
+@contextlib.contextmanager
+def sogou_round():
+    """把一批搜狗查询圈成一轮：轮内第一枚扣一次预算，之后的只等间隔不再重复扣。
+
+    为什么要这一层：一次聚合要替三四个站点各发一枚 site: 查询，那是「查同一件事」
+    的三四枚请求，旧记法按三四次算——实测一次聚合在闸门外等 9.95 秒，两次聚合就把
+    `BUDGET_MAX` 4 次耗光，第二次聚合直接报「预算已用尽」而不是去取数。
+    轮内每枚请求照样过闸、照样逐枚等 `SEARCH_MIN_GAP`：省的是自我节流的预算计数，
+    不是对站点的请求间隔。熔断与预算耗尽两支判据一字未动。
+    """
+    token = _round_state.set({"charged": False})
+    try:
+        yield
+    finally:
+        _round_state.reset(token)
+
+
 def _reserve_slot() -> None:
     """在闸内调用：查熔断与预算，按共享时间戳等间隔，再把本次请求记进预算。"""
     now = time.time()
@@ -137,9 +163,17 @@ def _reserve_slot() -> None:
         time.sleep(min(wait, SEARCH_MIN_GAP))
 
     now = time.time()
-    recent.append(now)
-    state["recent"] = recent
-    state["last_request_at"] = now
+    mark = _round_state.get()
+    if mark is not None and mark.get("charged"):
+        # 同一轮的第二枚起：不再往预算窗口里记一次，只刷新最后请求时刻，
+        # 否则下一枚的 3 秒间隔会从头算（间隔是站点级保护，轮内也得一枚一枚等）。
+        state["last_request_at"] = now
+    else:
+        recent.append(now)
+        state["recent"] = recent
+        state["last_request_at"] = now
+        if mark is not None:
+            mark["charged"] = True
     if blocked_until and blocked_until <= now:
         state["blocked_until"] = 0.0
     _write_state(state)

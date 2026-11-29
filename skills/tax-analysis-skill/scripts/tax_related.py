@@ -16,13 +16,14 @@ Flask 的 /api/web-related/<bbbs_id> 与三个适配器的 web_related 共用这
 """
 from __future__ import annotations
 
+import contextvars
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from tax_shui5 import search_shui5
 import tax_http as H
-from tax_sogou import sogou_search
+from tax_sogou import sogou_round, sogou_search
 from tax_wechat import search_wechat
 
 BLOCKED_DOMAINS = [
@@ -183,9 +184,16 @@ def collect_related(law_title: str, keyword: str = "", *,
     short_title = law_title.replace("中华人民共和国", "").strip()
     search_query = f"{short_title} {keyword}" if keyword else short_title
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        future_practice = pool.submit(fetch_practice, search_query, practice_n)
-        future_web = pool.submit(fetch_web, search_query, web_n)
+    with sogou_round(), ThreadPoolExecutor(max_workers=2) as pool:
+        # 两路共享同一轮：web 路打搜狗时轮内预算只扣一次（理由见 `tax_sogou.sogou_round`）。
+        # 每枚任务单独拷 context——一枚 Context 不能被两个线程同时进入（RuntimeError）。
+        # 拷贝必须发生在提交方这一侧：新线程自带的 context 是空的，把 `copy_context()`
+        # 写进 worker 要执行的函数里，拷到的就是那份空的，轮标记根本传不进去。
+        def submit(fn, *args, **kwargs):
+            return pool.submit(contextvars.copy_context().run, fn, *args, **kwargs)
+
+        future_practice = submit(fetch_practice, search_query, practice_n)
+        future_web = submit(fetch_web, search_query, web_n)
         try:
             web_items, web_error = future_web.result(timeout=20)
         except Exception:

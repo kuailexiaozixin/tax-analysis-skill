@@ -73,7 +73,9 @@ Usage:
 """
 
 import argparse
+import hashlib
 import json
+import os
 import re
 import sys
 import threading
@@ -87,6 +89,7 @@ import urllib3
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import tax_cache  # noqa: E402
 from tax_sogou import sogou_search
 from tax_terms import doc_numbers
 
@@ -98,6 +101,13 @@ JINA_READER = "https://r.jina.ai/"
 # 一次检索后逐篇取正文，搜狗与税屋都对高频请求敏感
 READ_INTERVAL = 2.0
 TIMEOUT_READ = 30
+
+# 站内清单缓存（3.62.52）。TTL 给 600 秒而不是搜狗那一路的 1800 秒：这一路每次
+# 命中省下的是「过一次 WAF + 逐页翻」，而税屋是每日更新的实务站，10 分钟内同一枚
+# 词、同一组限定的清单不会变——再长就要开始读到陈旧清单了。`TAX_SHUI5_CACHE=0` 可关。
+LIST_CACHE_TTL = 600.0
+_list_cache = tax_cache.CacheManager(
+    enabled=os.getenv("TAX_SHUI5_CACHE", "1") != "0", namespace="shui5")
 
 # 站内原生检索（帝国 CMS）。表单字段是结果页自己带出来的，2026-10-18 实测照抄可用。
 # 站点认的入参只有四个：keyboard、classid（多值只用逗号形态）、starttime+endtime
@@ -614,6 +624,58 @@ def _match_listing_row(rows: list, want: str):
     return fallback
 
 
+def _list_cache_key(keyword: str, classid, date_from: str, date_to: str,
+                    match: str, fetch_all: bool, size: int) -> str:
+    """站内清单的缓存键：词 + 全部服务端限定 + 这一轮要几条。
+
+    键必须含 size——搜狗那一路的键不含 size（`sogou/NOTE.md` 第三节记着「size 只截
+    输出」），因为它是整页取回再截；这一路不是：size 决定翻页翻到几页就停，
+    size=5 与 size=30 取回的是两份不同的东西。拿搜狗那枚键照抄，就会把首轮只取 5 条
+    的清单在下一轮 size=30 时当成"站内只有这些"交出去——那是红线⑦那种假话。
+    fetch_all 档的条数由站点总数与页上限定，不受 size 约束，所以那一档 size 归一成
+    "all"，同一枚取全请求跨 size 也能命中。
+    """
+    raw = "|".join(["shui5-native-list", str(keyword), str(classid or ""),
+                    str(date_from or ""), str(date_to or ""), str(match),
+                    "all" if fetch_all else str(int(size))])
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _list_replay(hit: dict) -> dict | None:
+    """读侧判据：命中项必须本身就是一份完整清单，否则当没命中。
+
+    与写侧同一判据（`_list_remember`），不赌写侧永远正确——这条守卫是 3.62.31 那轮
+    在法规库缓存上立的（`source_defects.md` 里那条：写侧改了、盘上还留着旧版本写的
+    失败存档，读侧不判就直接回放残缺）。
+    """
+    if not isinstance(hit, dict) or not isinstance(hit.get("results"), list):
+        return None
+    if "_error" in hit or hit.get("_fetch_failed"):
+        return None
+    out = dict(hit)
+    out["_from_cache"] = True
+    out["results"] = [dict(x) for x in out["results"]]
+    when = out.pop("cached_at", "")
+    status = out.get("_status", "")
+    out["_status"] = (f"{status}｜清单取自本地缓存"
+                      + (f"（{when} 取回）" if when else ""))
+    return out
+
+
+def _list_remember(key: str, out: dict) -> None:
+    """写侧只存「跑成了且完整」的那一轮：断供（写 `_error`）与取数失败一律不落盘。
+
+    半截清单钉在盘上十分钟，之后每一轮都回放同一份残缺、连重试的机会都没有——
+    这正是 `tax_fgk.py` 那两枚键拦住的事故，不能在新面上重犯。
+    """
+    if "_error" in out or out.get("_fetch_failed"):
+        return
+    stored = dict(out)
+    stored.pop("_from_cache", None)
+    stored["cached_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    _list_cache.set(key, stored)
+
+
 def search_native(keyword: str, size: int = 5, session: requests.Session | None = None,
                   gap: float = SEARCH_MIN_GAP, classid: str | int | None = None,
                   date_from: str = "", date_to: str = "", match: str = "broad",
@@ -672,6 +734,14 @@ def search_native(keyword: str, size: int = 5, session: requests.Session | None 
         不当成命中与否的判据。行的日期是税屋自己的发布日期，不是文件的成文或废止日期。
     """
     own = session is None
+    key = _list_cache_key(keyword, classid, date_from, date_to, match, fetch_all, size)
+    hit = _list_cache.get(key, max_age=LIST_CACHE_TTL)
+    if hit is not None:
+        # 读侧还要再过一道判据（`_list_replay`）：盘上那份也许是旧版本写的失败存档。
+        # 判不过就当没命中，往下走真请求——宁可不省这几秒。
+        replayed = _list_replay(hit)
+        if replayed is not None:
+            return replayed
     if own:
         session, how = _pass_waf()
         if session is None:
@@ -735,6 +805,9 @@ def search_native(keyword: str, size: int = 5, session: requests.Session | None 
                               "（站内确实没有 / 这一档参数站点不接受）"}
             if note:
                 out["_filter_note"] = note
+            # 0 条也值得存档：这是一轮跑成了的检索、答案就是 0，两种成因在这一刻
+            # 都不会因为重试而变（参数不接受是站点形态，站内没有是事实）。
+            _list_remember(key, out)
             return out
 
         m = _SEARCHID_RE.search(r.url)
@@ -801,6 +874,7 @@ def search_native(keyword: str, size: int = 5, session: requests.Session | None 
             out["_error"] = dropout
         if note:
             out["_filter_note"] = note
+        _list_remember(key, out)
         return out
     except requests.RequestException as e:
         # 3.62.26：这一支原来只有 _status，聚合层与 _rows_and_error 都看不见——
@@ -899,6 +973,10 @@ def search_shui5(keyword: str, size: int = 5, read_body: bool = False,
         results = nat["results"]
         used = "站内" if results else ""
         note = nat.get("_filter_note", "")
+        # 3.62.52：站内这一腿从本地清单缓存回放时也要交出去，否则读者以为
+        # 这一轮真打了站点。auto 腿先取搜狗的标记，站内腿接手结果就覆盖它。
+        if nat.get("_from_cache"):
+            from_cache = True
         # 站内那一路判出断供时必须原样接出去：包装层只把"两路都没取到"写成 _error，
         # 断供恰恰发生在取到了半截的时候（results 非空），不接就成了无痕丢数。
         nat_error = nat.get("_error", "")

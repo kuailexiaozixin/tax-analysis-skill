@@ -33,6 +33,7 @@ Usage:
 """
 
 import argparse
+import contextvars
 import json
 import re
 import sys
@@ -47,7 +48,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from tax_search import search_tax, check_iso_date, DATE_FLOOR, DATE_CEIL
 import tax_http as H
 from tax_web_search import search_chinatax, build_filters, label_scope_text
-from tax_sogou import sogou_search
+from tax_sogou import sogou_search, sogou_round
 from tax_shui5 import search_shui5
 from tax_wechat import search_wechat
 from tax_ctax import search_ctax
@@ -347,39 +348,51 @@ def aggregate_search(keyword: str, *,
     results = {}
     errors = {}
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with sogou_round(), ThreadPoolExecutor(max_workers=6) as pool:
+        # 一次聚合＝一轮：搜狗预算在这六枚里只扣一次（理由见 `tax_sogou.sogou_round`）。
+        # 每枚任务单独拷一份 context——一枚 Context 不能被两个线程同时进入，会直接
+        # RuntimeError；拷出来的那份里 `sogou_round_state` 指的是同一个 dict，
+        # 所以「本轮已经扣过」这件事仍然六枚共享。
+        #
+        # 拷贝必须发生在提交方这一侧：`ThreadPoolExecutor` 不给 worker 线程传 context
+        # （新线程拿到的是空 context），所以把 `copy_context()` 写进 worker 要执行的
+        # 函数体里，拷到的就是那份空的——轮标记传不进线程，记账静默退回逐枚扣，
+        # 表面上一切正常。这枚 `submit` 在调用方栈里求值拷贝，只把 `ctx.run` 交给池。
+        def submit(fn, *args, **kwargs):
+            return pool.submit(contextvars.copy_context().run, fn, *args, **kwargs)
+
         futures = {}
 
         if "npc" in sources:
             # sort 要传到 NPC 这一路：不传的话取回的窗口是按接口自己那套序排的，
             # 后面只在窗口内按日期重排，"最新"的那批根本没能进窗口。
-            futures["npc"] = pool.submit(
+            futures["npc"] = submit(
                 search_tax, keyword, scope=scope, status=status, size=size,
                 search_type=1 if exact else 2, sort=sort,
                 date_from=date_from, date_to=date_to,
             )
         if "chinatax" in sources:
-            futures["chinatax"] = pool.submit(
+            futures["chinatax"] = submit(
                 search_chinatax, keyword, size=size, filters=date_filters,
                 file_only=file_only
             )
         if "sogou" in sources:
             # 全网检索，再由调用方按需收窄站点；此处不带 site:
-            futures["sogou"] = pool.submit(
+            futures["sogou"] = submit(
                 sogou_search, keyword, site="", size=size
             )
         if "shui5" in sources:
-            futures["shui5"] = pool.submit(
+            futures["shui5"] = submit(
                 search_shui5, keyword, min(size, 5)
             )
         if "wechat" in sources:
-            futures["wechat"] = pool.submit(
+            futures["wechat"] = submit(
                 search_wechat, keyword, min(size, 5)
             )
         if "ctax" in sources:
             # 服务端收 startDate/endDate（发布日期），所以日期直接下推，不靠本地补筛；
             # match 用 title 以外的默认全文，size 给的是合并后的篇数。
-            futures["ctax"] = pool.submit(
+            futures["ctax"] = submit(
                 search_ctax, keyword, size=min(size, 5),
                 date_from=date_from, date_to=date_to,
             )

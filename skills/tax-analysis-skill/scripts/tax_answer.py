@@ -24,10 +24,13 @@ Usage:
 """
 
 import argparse
+import contextvars
 import json
 import re
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as RoundTimeout
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -128,6 +131,13 @@ ROUND_FETCH = {
     "option_judge": {"npc": 20, "fgk": 8, "shui5": 3, "wechat": 3},
     "default": {"npc": 20, "fgk": 8, "shui5": 3, "wechat": 3},
 }
+
+# 轮内并发后，一枚源卡住不能让整轮跟着挂：这一枚是等结果的上限。旧串行版连这枚
+# 上限都没有（谁卡住整条链就卡住），所以它只保证「把这一枚记成取数失败」——超时
+# 后已启动的线程仍要收尾（`ThreadPoolExecutor` 的既有行为），不是硬中止。
+# 给 90 秒：最慢的一路是税屋读正文（WAF 复用后每篇 0.2 秒级，但首次过 WAF 要十几秒），
+# 比它自己的 `TIMEOUT_READ * 篇数` 宽一档，别把正常的慢说成失败。
+ROUND_TIMEOUT = 90.0
 
 
 def build_plan(question: str) -> dict:
@@ -935,23 +945,57 @@ def gather(question: str, at: str = "", read_body: bool = True,
         got_this_round, failed_this_round = 0, []
         # 一轮内各源默认用自己的词；立法过程轮用 term_key 指定草案词，让
         # 税屋/公众号这一趟按"法名+草案"搜，而不是按主题短词搜（后者取回现行规定）。
+        #
+        # 一轮之内各源并发（3.62.52）：主路轮里最多三枚源，串行时是 4~10 秒乘以三。
+        # 轮与轮之间不并——下一轮的检索词要看上一轮取回了什么，这是有意的顺序。
+        # 每枚任务单独拷一份 context 进去（同一枚 Context 不能被两个线程同时进入），
+        # 拷出来的那份共享同一轮标记：一次并发里的两枚搜狗查询合起来只扣一次预算。
+        tasks = []
         for src in rnd["sources"]:
             fn = _FETCHERS[src]
             kw = terms.get(rnd.get("term_key") or src, question)
-            try:
-                if src == "shui5" and not read_body:
-                    r = S5.search_shui5(kw, size=1, read_body=False)
-                    rows, err, partial = _rows_and_error(r)
-                else:
-                    size = sizes.get(src, 8)
-                    if max_per_round is not None:
-                        size = min(size, max_per_round)
-                    rows, err, partial = fn(kw, size)
-            except Exception as e:                      # 单源失败不中断整轮
-                errors.append(f"第{rnd['round']}轮 {src} 失败："
-                              f"{str(e).splitlines()[0][:110]}")
+            if src == "shui5" and not read_body:
+                size = 1
+
+                def job(kw=kw):
+                    # 这一支不读正文、只要一枚标题：绕开 _FETCHERS 那张表的
+                    # read_body=True，它取回来的是整篇正文（一次 4~6 秒）。
+                    return _rows_and_error(S5.search_shui5(kw, size=1, read_body=False))
+            else:
+                size = sizes.get(src, 8)
+                if max_per_round is not None:
+                    size = min(size, max_per_round)
+
+                def job(kw=kw, fn=fn, size=size):
+                    return fn(kw, size)
+            tasks.append((src, job))
+
+        with SG.sogou_round(), ThreadPoolExecutor(
+                max_workers=max(1, len(tasks))) as pool:
+            pending = {src: pool.submit(contextvars.copy_context().run, job)
+                       for src, job in tasks}
+            raw = {}
+            for src, future in pending.items():
+                try:
+                    raw[src] = ("ok", future.result(timeout=ROUND_TIMEOUT))
+                except RoundTimeout:
+                    # `concurrent.futures` 抛的这枚异常 `str()` 是空的（3.11 起
+                    # 它就是内建 TimeoutError），落进下面那支会得到一句没有原因的
+                    # 「失败：」。超时本身就是要说的事实，给它写清楚。
+                    raw[src] = ("exc", "超过 %.0f 秒没返回（本轮不等其他源）"
+                                % ROUND_TIMEOUT)
+                except Exception as e:
+                    raw[src] = ("exc", str(e).splitlines()[0][:110])
+
+        # 入账严格按 rnd["sources"] 原序：errors/partial_notes/evidence 的顺序
+        # 不能随线程调度变（同一 URL 谁先进 evidence 是个有后果的问题）。
+        for src, _job in tasks:
+            kind, payload = raw.get(src, ("exc", "没有跑"))
+            if kind == "exc":                      # 单源失败不中断整轮
+                errors.append(f"第{rnd['round']}轮 {src} 失败：{payload}")
                 failed_this_round.append(src)
                 continue
+            rows, err, partial = payload
             if err:
                 # 取数失败和被判空是两件事，这里必须留名：下游 rounds_done 的
                 # found=0 只有配上这一条才不读成"库里没有"（见 ⑤）。本轮目标要

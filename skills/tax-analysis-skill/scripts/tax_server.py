@@ -20,7 +20,7 @@ from tax_analyze import legislative_stage, legislative_note
 from tax_detail import fetch_detail, download_bytes, SXX_MAP, _parse_docx_from_bytes
 from tax_web_search import search_chinatax, build_filters
 from tax_fgk import search_fgk
-from tax_sogou import sogou_search
+from tax_sogou import sogou_round, sogou_search
 from tax_shui5 import search_shui5
 import tax_related
 from tax_aggregator import aggregate_search, DEFAULT_SOURCES
@@ -415,18 +415,22 @@ def search_interpretations(law_title: str, keyword: str = "",
     seen_urls = set()
     blocked = []
 
-    for site, q_text in search_plan:
-        try:
-            items, why = _search_one_source(site, q_text, 100)
-            if why:
-                blocked.append(why)
-            for item in items:
-                if isinstance(item, dict) and item.get("url"):
-                    if item["url"] not in seen_urls:
-                        seen_urls.add(item["url"])
-                        all_results.append(item)
-        except Exception as exc:
-            blocked.append(f"{site}: {tax_http.short_reason(exc)}")
+    with sogou_round():
+        # 一次解读检索＝按站点连发 3 枚 site: 查询，查的是同一件事：轮内只扣一次
+        # 预算（旧记法 3 枚就把 `BUDGET_MAX` 4 次吃到只剩 1，第二次检索直接报
+        # 「预算已用尽」）。逐枚的 3 秒间隔照旧一枚一次。
+        for site, q_text in search_plan:
+            try:
+                items, why = _search_one_source(site, q_text, 100)
+                if why:
+                    blocked.append(why)
+                for item in items:
+                    if isinstance(item, dict) and item.get("url"):
+                        if item["url"] not in seen_urls:
+                            seen_urls.add(item["url"])
+                            all_results.append(item)
+            except Exception as exc:
+                blocked.append(f"{site}: {tax_http.short_reason(exc)}")
 
     result = {
         "law_title": law_title,

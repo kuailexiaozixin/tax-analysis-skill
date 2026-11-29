@@ -19,6 +19,7 @@
 
 import ast
 import contextlib
+import contextvars
 import io
 import builtins
 import json
@@ -67,6 +68,22 @@ import tax_web_search as WS   # noqa: E402
 from tax_web_search import FGK_MARKER  # noqa: E402
 
 HTML = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+
+# 3.62.52 起站内清单有缓存（`tax_shui5._list_cache`，生产默认开）。本套件必须整模块关掉它：
+# 这一层测的是 HTTP 形状与归因——同一检索词加同一限定在多个用例里反复出现（「留抵退税」
+# size=5 就有四枚用例打它），缓存会把前一枚写盘的条目回放给后一枚，post 根本没发出去，
+# 于是限流支、WAF 支、翻页断供支全部量不到（首跑就是这样红了 8 枚）。关缓存不是绕开缺陷，
+# 是别让缓存这层替被测代码答題。缓存本身由 TestShui5ListCache 拿 enabled 实例单独测；
+# 这与上面那行 TAX_CACHE_DIR 是同一思路——挡的是"以后新用例忘了设"。
+_REAL_LIST_CACHE = SH._list_cache
+
+
+def setUpModule() -> None:
+    SH._list_cache = tax_cache.CacheManager(enabled=False, namespace="shui5")
+
+
+def tearDownModule() -> None:
+    SH._list_cache = _REAL_LIST_CACHE
 
 
 def _fgk_hit(n: int, page_tag: str) -> list:
@@ -3739,6 +3756,222 @@ class TestShui5ListingBacklink(unittest.TestCase):
         self.assertEqual(self.LIST, rows[0]["resolved_from"])
 
 
+class TestShui5ListCache(unittest.TestCase):
+    """3.62.52：站内清单缓存——命中不启浏览器、键含 size、残缺不落盘。
+
+    省下的钱：一次 WAF 预热 12~14 秒、翻页每页再等 2 秒（`.tmp-inspect/tm54waf2.json`：
+    首枚 13.56 秒、复用后同词 1.43/1.28 秒）。缓存省的是"同一轮里第二遍"，
+    所以判据重点在**什么不该被记住**：断供的半截清单、取数失败的那一轮——
+    这两档一旦钉在盘上十分钟，后面每一轮都回放同一份残缺，连重试的机会都没有
+    （`tax_fgk.py` 那两枚键拦住的就是这起事故）。0 条不同：那是跑成了的检索。
+    键里必须有 size：这一路的 size 决定翻几页就停，与搜狗"整页取回再截"不是一回事。
+    """
+
+    LANDING = SH.SEARCH_RESULT + "?page=0&searchid=77"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.cache = tax_cache.CacheManager(enabled=True, namespace="shui5")
+        self.cache.dir = Path(tmp.name)
+        self.addCleanup(mock.patch.stopall)
+
+    @staticmethod
+    def _page(n, total):
+        """`_xwt2_row` 定义在本类之后，类体里引用不到，页在方法里现拼。"""
+        return ("<div>%d条关于 留抵退税 的搜索结果</div>%s"
+                % (total, "".join(_xwt2_row(i) for i in range(1, n + 1))))
+
+    def _session(self, posts, gets=None, landing=None):
+        """够 search_native 用的桩会话：post 逐发照单回页，get 按 URL 取，close 记账。"""
+
+        class S:
+            def __init__(self):
+                self.posts = list(posts)
+                self.gets = gets or {}
+                self.post_urls = []
+                self.get_urls = []
+                self.closed = 0
+
+            def post(self, url, **kwargs):
+                self.post_urls.append(url)
+                return _Resp(self.posts.pop(0), url=landing or TestShui5ListCache.LANDING)
+
+            def get(self, url, **kwargs):
+                self.get_urls.append(url)
+                return _Resp(self.gets[url])
+
+            def close(self):
+                self.closed += 1
+
+        return S()
+
+    def test_a_cache_hit_never_wakes_a_browser(self):
+        made = []
+
+        def fake_pass(warm_url=""):
+            made.append(warm_url)
+            return self._session([self._page(2, 2)]), "打桩过 WAF"
+
+        mock.patch.object(SH, "_pass_waf", fake_pass).start()
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            first = SH.search_native("留抵退税", size=2, gap=0)
+            second = SH.search_native("留抵退税", size=2, gap=0)
+        self.assertEqual(1, len(made), "第二份清单又过一次 WAF：缓存根本没接住")
+        self.assertFalse(first.get("_from_cache"))
+        self.assertTrue(second["_from_cache"])
+        self.assertIn("清单取自本地缓存", second["_status"])
+        self.assertEqual([x["title"] for x in first["results"]],
+                         [x["title"] for x in second["results"]])
+
+    def test_a_smaller_size_from_the_same_word_is_not_a_hit(self):
+        s = self._session([self._page(5, 5), self._page(2, 2)])
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            five = SH.search_native("留抵退税", size=5, session=s, gap=0)
+            two = SH.search_native("留抵退税", size=2, session=s, gap=0)
+            again = SH.search_native("留抵退税", size=5, session=s, gap=0)
+        self.assertEqual(2, len(s.post_urls),
+                         "size 不同取回的不是同一份清单（这一路的 size 决定翻几页）")
+        self.assertEqual(5, len(five["results"]))
+        self.assertFalse(two.get("_from_cache"), "把 size=5 的清单顶给 size=2 也是错的")
+        self.assertTrue(again["_from_cache"])
+        self.assertEqual(5, again["total"])
+
+    def test_every_server_side_qualifier_changes_the_key(self):
+        base = SH._list_cache_key("留抵退税", None, "", "", "broad", False, 5)
+        for kw in ({"classid": 152}, {"classid": "152,12673"},
+                   {"date_from": "2026-01-01"}, {"date_to": "2026-06-30"},
+                   {"match": "title"}, {"keyword": "增值税"}, {"size": 30}):
+            args = {"keyword": "留抵退税", "classid": None, "date_from": "",
+                    "date_to": "", "match": "broad", "fetch_all": False, "size": 5}
+            args.update(kw)
+            self.assertNotEqual(base, SH._list_cache_key(**args),
+                                "限定 %s 没进键：换限定会读到上一档的清单" % kw)
+        self.assertEqual(SH._list_cache_key("留抵退税", 152, "", "", "broad", False, 5),
+                         SH._list_cache_key("留抵退税", "152", "", "", "broad", False, 5),
+                         "栏目号写 int 还是写字符串是同一档，别把同一份清单存两遍")
+
+    def test_fetch_all_ignores_size_because_the_page_limit_comes_from_the_site(self):
+        a = SH._list_cache_key("留抵退税", None, "", "", "broad", True, 5)
+        b = SH._list_cache_key("留抵退税", None, "", "", "broad", True, 30)
+        self.assertEqual(a, b,
+                         "取全那一档的条数由站点总数定，size 不参与——跨 size 该命中同一份")
+        self.assertNotEqual(a, SH._list_cache_key("留抵退税", None, "", "", "broad", False, 5))
+
+    def test_a_dropout_list_is_not_written_to_disk(self):
+        empty = {SH.SEARCH_RESULT + "?page=1&searchid=77": ""}
+        s = self._session([self._page(30, 60), self._page(30, 60)], empty)
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            first = SH.search_native("留抵退税", size=60, session=s, gap=0)
+            again = SH.search_native("留抵退税", size=60, session=s, gap=0)
+        self.assertIn("断供", first["_error"], first.get("_error"))
+        self.assertEqual(2, len(s.post_urls),
+                         "半截清单钉在盘上＝之后每轮都回放同一份残缺，连重试的机会都没有")
+        self.assertFalse(again.get("_from_cache"))
+
+    def test_a_failed_round_is_not_written(self):
+        # 落点里没有 searchid：这一轮确实打到了站点，但手里没有可用清单
+        s = self._session([self._page(2, 2), self._page(2, 2)], landing=SH.SEARCH_RESULT)
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            first = SH.search_native("留抵退税", size=2, session=s, gap=0)
+            again = SH.search_native("留抵退税", size=2, session=s, gap=0)
+        self.assertTrue(first["_fetch_failed"])
+        self.assertTrue(again["_fetch_failed"])
+        self.assertFalse(again.get("_from_cache"), "失败的那一轮不该进缓存")
+        self.assertEqual(2, len(s.post_urls))
+
+    def test_an_honest_zero_is_written_and_replayed(self):
+        s = self._session(["<div>%s</div>" % SH.NO_RESULT_MARK])
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            first = SH.search_native("留抵退税", size=2, session=s, gap=0)
+            second = SH.search_native("留抵退税", size=2, session=s, gap=0)
+        self.assertTrue(first["_zero_hit"])
+        self.assertFalse(first.get("_from_cache"))
+        self.assertTrue(second["_zero_hit"], "回放要把 0 条这层语义一并带回来")
+        self.assertTrue(second["_from_cache"])
+        self.assertEqual(1, len(s.post_urls),
+                         "0 条是跑成了的检索，两种成因都不会因重试而变，值得记住")
+
+    def test_a_failed_archive_left_on_disk_is_not_replayed(self):
+        """读侧自己再过一道判据：盘上那份也许是旧版本写下的失败存档。"""
+        key = SH._list_cache_key("留抵退税", None, "", "", "broad", False, 2)
+        self.cache.set(key, {"results": [], "total": None, "_fetch_failed": True,
+                             "_status": "旧版本写下的失败存档"})
+        s = self._session([self._page(2, 2)])
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            got = SH.search_native("留抵退税", size=2, session=s, gap=0)
+            again = SH.search_native("留抵退税", size=2, session=s, gap=0)
+        self.assertEqual(1, len(s.post_urls), "判不过就当没命中，往下走真请求")
+        self.assertEqual(2, len(got["results"]))
+        self.assertFalse(got.get("_from_cache"))
+        self.assertTrue(again["_from_cache"], "跑成的那一轮该把坏存档顶掉")
+
+    def test_a_replay_hands_out_copies_and_carries_no_bookkeeping(self):
+        s = self._session([self._page(2, 2)])
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            SH.search_native("留抵退税", size=2, session=s, gap=0)
+            second = SH.search_native("留抵退税", size=2, session=s, gap=0)
+        self.assertNotIn("cached_at", second, "记账字段不外泄给调用方")
+        second["results"][0]["title"] = "被调用方改花了"
+        with mock.patch.object(SH, "_list_cache", self.cache):
+            third = SH.search_native("留抵退税", size=2, session=s, gap=0)
+        self.assertEqual("标题1", third["results"][0]["title"],
+                         "回放出的是缓存里那批对象，调用方改一笔就把盘上的档案改花了")
+
+    def test_the_replay_does_not_hand_back_the_objects_it_was_given(self):
+        """回放的行必须是副本。今天 `get()` 每轮现读盘、换回来的是新建的
+        对象树，这行拷不拷从缓存路径上看不出差别（注入证伪第一轮就是绿的）；
+        缓存层一旦加进程内 LRU，那份对象就是两拨调用方共享的。判据直接钉
+        在 `_list_replay` 这枚纯函数上，不绕缓存后端。
+        """
+        rows = [{"url": "https://www.shui5.cn/article/2d/8312.html", "title": "标题1"}]
+        hit = {"results": rows, "total": 1, "_status": "命中 1 条",
+               "cached_at": "2026-11-30 01:00:00"}
+        out = SH._list_replay(hit)
+        self.assertTrue(out["_from_cache"])
+        self.assertNotIn("cached_at", out, "记账字段不该外泄给调用方")
+        self.assertIn("清单取自本地缓存（2026-11-30 01:00:00 取回）", out["_status"])
+        out["results"][0]["title"] = "被调用方改花了"
+        self.assertEqual("标题1", rows[0]["title"],
+                         "交回的是缓存里那批对象，调用方改一笔就把共享的那份改了")
+
+    def test_a_disabled_manager_neither_writes_nor_reads(self):
+        """`TAX_SHUI5_CACHE=0` 关掉的是这两件事，不是让检索跟着变。"""
+        off = tax_cache.CacheManager(enabled=False, namespace="shui5")
+        s = self._session([self._page(2, 2), self._page(2, 2)])
+        with mock.patch.object(SH, "_list_cache", off):
+            SH.search_native("留抵退税", size=2, session=s, gap=0)
+            again = SH.search_native("留抵退税", size=2, session=s, gap=0)
+        self.assertEqual(2, len(s.post_urls), "关了缓存就该每轮真打站点")
+        self.assertFalse(again.get("_from_cache"))
+
+    def test_the_wrapper_hands_the_cache_flag_to_the_caller(self):
+        blocked = {"results": [], "total": 0, "_error": "搜狗没走成（打桩）",
+                   "_fetch_failed": True}
+        s = self._session([self._page(2, 2), self._page(2, 2)])
+        mock.patch.object(SH, "_pass_waf", lambda warm_url="": (s, "打桩过 WAF")).start()
+        with mock.patch.object(SH, "sogou_search", return_value=blocked), \
+             mock.patch.object(SH, "_list_cache", self.cache):
+            first = SH.search_shui5("留抵退税", size=2)
+            second = SH.search_shui5("留抵退税", size=2)
+        self.assertFalse(first["_from_cache"])
+        self.assertTrue(second["_from_cache"],
+                        "顶层不报这一枚，读者以为这一轮真打了站点")
+        self.assertIn("清单取自本地缓存", second["_channels"]["站内"])
+
+    def test_the_switch_and_ttl_are_named_where_they_are_documented(self):
+        """开关改名或 TTL 改了而 NOTE 没跟上，这条要报红（判定值不许漂）。"""
+        src = (ROOT / "scripts" / "tax_shui5.py").read_text(encoding="utf-8")
+        self.assertIn('os.getenv("TAX_SHUI5_CACHE", "1") != "0"', src,
+                      "税屋清单缓存的开关不在这形上了")
+        m = re.search(r"LIST_CACHE_TTL = ([\d.]+)", src)
+        self.assertTrue(m, "TTL 常量不在了")
+        self.assertEqual("600.0", m.group(1))
+        note = (ROOT / "search_source" / "shui5" / "NOTE.md").read_text(encoding="utf-8")
+        self.assertIn("TAX_SHUI5_CACHE", note, "代码认的开关名与 NOTE 记的不是同一串")
+        self.assertIn("600", note, "NOTE 里没写 TTL")
+
+
 class TestSogouWebSearch(unittest.TestCase):
     """搜狗那一路的解析与失败分流：反爬、零结果、结构改版不能混成"0 条"。"""
 
@@ -4143,6 +4376,308 @@ class TestSogouWebSearch(unittest.TestCase):
             again = SOG.sogou_search("增值税", site="shui5.cn")
         self.assertFalse(again["_from_cache"])
         self.assertTrue(again["_blocked"], "失败结果不能靠缓存翻成成功或零结果")
+
+
+# ── 3.62.52 ③搜狗预算的轮次共享与 ④主路轮内并发 ─────────────────────────────
+class TestSogouRoundBudget(unittest.TestCase):
+    """一次"检索轮"（一次聚合、一次解读检索）里的多枚搜狗查询合起来只扣一次预算。
+
+    旧记法逐枚扣：一次解读检索替三个站点各发一枚 site: 查询，就是三次"预算支出"，
+    两次检索就把 10 分钟窗口的 4 次耗光——第二次直接报"预算已用尽"而不是去取数。
+    这里钉的是记账规则本身（`_reserve_slot` 直接调）：公开入口会不会走到它，
+    由既有 `test_budget_full_refuses_before_any_request` 那枚钉着，不重复造桩。
+    轮标记要能穿过线程池这一层，另用两枚端到端用例钉在生产入口上。
+    """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for name, value in (("_STATE_PATH", Path(tmp.name) / "state.json"),
+                            ("_cache", tax_cache.CacheManager(enabled=False)),
+                            ("SEARCH_MIN_GAP", 0)):
+            patcher = mock.patch.object(SOG, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _recent(self):
+        return SOG._read_state().get("recent") or []
+
+    def test_one_round_charges_the_budget_once(self):
+        with SOG.sogou_round():
+            SOG._reserve_slot()
+            SOG._reserve_slot()
+            SOG._reserve_slot()
+        self.assertEqual(1, len(self._recent()),
+                         "同一轮里的第二枚及以后不该再往预算窗口记一次")
+
+    def test_each_round_charges_its_own_coin(self):
+        with SOG.sogou_round():
+            SOG._reserve_slot()
+        with SOG.sogou_round():
+            SOG._reserve_slot()
+        self.assertEqual(2, len(self._recent()),
+                         "两轮是两笔支出：跨轮不共享令牌")
+
+    def test_no_round_still_charges_every_request(self):
+        SOG._reserve_slot()
+        SOG._reserve_slot()
+        self.assertEqual(2, len(self._recent()),
+                         "不在轮内时记账规则与旧版一字不差（默认行为没被改动）")
+
+    def test_a_round_marker_does_not_leak_out_after_the_round(self):
+        with SOG.sogou_round():
+            SOG._reserve_slot()
+        SOG._reserve_slot()
+        self.assertEqual(2, len(self._recent()),
+                         "出了轮就该恢复逐枚扣——reset 没做就会让整进程只扣一次")
+
+    def test_second_request_in_a_round_still_respects_the_gap(self):
+        sleeps = []
+        with mock.patch.object(SOG.time, "sleep", side_effect=sleeps.append), \
+             mock.patch.object(SOG, "SEARCH_MIN_GAP", 3.0):
+            SOG._write_state({"last_request_at": time.time()})
+            with SOG.sogou_round():
+                SOG._reserve_slot()
+                SOG._reserve_slot()
+        self.assertTrue(any(s > 0 for s in sleeps),
+                        "轮内第二枚照样等 SEARCH_MIN_GAP：省预算不免对站点的间隔")
+
+    def test_the_breaker_still_refuses_inside_a_round(self):
+        SOG._trip_breaker()
+        with mock.patch.object(SOG, "SEARCH_MIN_GAP", 0):
+            with SOG.sogou_round():
+                with self.assertRaises(SOG._Unavailable) as caught:
+                    SOG._reserve_slot()
+        self.assertTrue(caught.exception.blocked)
+        self.assertIn("熔断中", str(caught.exception))
+
+    def test_an_exhausted_budget_still_refuses_inside_a_round(self):
+        now = time.time()
+        SOG._write_state({"recent": [now] * SOG.BUDGET_MAX, "last_request_at": now})
+        with SOG.sogou_round():
+            with self.assertRaises(SOG._Unavailable) as caught:
+                SOG._reserve_slot()
+        self.assertIn("预算已用尽", str(caught.exception))
+
+    def test_the_marker_is_shared_across_two_pool_workers(self):
+        """一枚 Context 不能进两个线程，所以每枚任务单独拷——拷出来的必须指同一份标记。
+
+        这枚测的是机制形状：`contextvars.copy_context().run` 写在**提交侧**。
+        写进 worker 要执行的函数体里，拷到的就是新线程自带的那份空 context，
+        轮标记传不进去，记账静默退回逐枚扣——表面全绿，没人会发现。
+        """
+        from concurrent.futures import ThreadPoolExecutor
+
+        seen = []
+
+        def work():
+            # 生产里 `_reserve_slot` 恒在 `_sogou_gate` 内调用（见 `_get`）：
+            # 读盘-改-写盘必须整体串行，否则两枚 worker 各自读到同一份旧盘，
+            # 后写的那一枚把前一枚的记账顶掉。桩要照生产的形状，不自创一种。
+            with SOG._sogou_gate:
+                SOG._reserve_slot()
+            seen.append(SOG._round_state.get())
+
+        with SOG.sogou_round():
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(contextvars.copy_context().run, work)
+                           for _ in range(2)]
+                for f in futures:
+                    f.result()
+        self.assertEqual(2, len(seen))
+        self.assertIsNotNone(seen[0], "线程池 worker 里读不到轮标记")
+        self.assertIs(seen[0], seen[1], "两枚 worker 拿到的是两份标记，不是同一轮")
+        self.assertEqual(1, len(self._recent()),
+                         "同一轮的两枚跨线程请求合起来只该扣一次")
+
+    def test_aggregation_carries_the_round_into_its_worker(self):
+        """聚合层的 submit 包装必须把轮标记带进线程池（拷贝写在提交侧）。"""
+        from concurrent.futures import ThreadPoolExecutor  # noqa: F401  (聚合层用它)
+
+        marks = []
+
+        def fake_sogou(keyword, site="", size=10):
+            mark = SOG._round_state.get()
+            marks.append(mark)
+            if mark is not None:
+                SOG._reserve_slot()
+                SOG._reserve_slot()
+            return {"total": 1, "results": []}
+
+        with mock.patch.object(AGG, "search_tax", return_value={"total": 1, "results": []}), \
+             mock.patch.object(AGG, "search_chinatax", return_value={"total": 1, "results": []}), \
+             mock.patch.object(AGG, "search_shui5", return_value={"total": 0, "results": []}), \
+             mock.patch.object(AGG, "search_wechat", return_value={"total": 0, "results": []}), \
+             mock.patch.object(AGG, "search_ctax", return_value={"total": 1, "results": []}), \
+             mock.patch.object(AGG, "sogou_search", side_effect=fake_sogou):
+            AGG.aggregate_search("测试词", size=5, sources=["npc", "sogou", "shui5"])
+        self.assertEqual(1, len(marks), "聚合层该走一次搜狗腿")
+        self.assertIsNotNone(
+            marks[0],
+            "聚合 worker 读不到轮标记：`copy_context()` 必须写在提交侧，"
+            "写进 worker 函数体里拷到的就是新线程那份空 context")
+        self.assertEqual(1, len(self._recent()),
+                         "轮标记没共享到 worker：两枚请求各自扣了预算")
+
+    def test_related_lane_carries_the_round_into_its_worker(self):
+        """相关检索那两路并发同样要带上轮标记（同一枚错形在两个文件里都出现过）。"""
+        marks = []
+
+        def fake_web(query, n=8):
+            marks.append(SOG._round_state.get())
+            return [], ""
+
+        with mock.patch.object(REL, "search_practice_sources", return_value=([], "")):
+            REL.collect_related("增值税暂行条例", web_fetch=fake_web)
+        self.assertEqual(1, len(marks), "相关检索该走一次全网腿")
+        self.assertIsNotNone(
+            marks[0],
+            "related 的并发 worker 读不到轮标记：拷贝写在提交侧才传得进去")
+
+
+class TestGatherRoundParallel(unittest.TestCase):
+    """④主路 gather 的轮内并发：轮间仍串行、入账顺序不随调度变、一枚坏不拖死一轮。"""
+
+    # 这一型的第 1 轮真有两枚源（全网 + 税屋），第 2/3 轮是法规库——轮形状实测于
+    # `build_plan`，不是为测试编出来的（见 dbg52shapes 的读数）。
+    MULTI = "支柱二对跨国企业有什么影响"
+    SOLO = "增值税小规模纳税人月销售额10万，应纳增值税多少"
+    NAMES = ("npc", "fgk", "whole_site", "shui5", "wechat", "legis")
+
+    def setUp(self):
+        self.lock = threading.Lock()
+
+    def _stubs(self, make_row):
+        def build():
+            def fn(term, size):
+                return make_row(term, size), "", ""
+            return fn
+        return {s: build() for s in self.NAMES}
+
+    def test_rounds_stay_sequential(self):
+        order = []
+
+        def make(src):
+            def fn(term, size):
+                with self.lock:
+                    order.append(src)
+                return [{"title": src, "url": "http://x/" + src}], "", ""
+            return fn
+        with mock.patch.dict(ANS._FETCHERS, {s: make(s) for s in self.NAMES}):
+            g = ANS.gather(self.SOLO, at="2026-09-29")
+        self.assertEqual(["npc", "fgk", "shui5"], order,
+                         "轮与轮之间必须串行：下一轮的检索词要看上一轮取回了什么")
+        self.assertEqual([1, 2, 3], [r["round"] for r in g["rounds_done"]])
+
+    def test_rows_land_in_source_order_not_completion_order(self):
+        """两枚源抢同一条 URL 时，入账的必须是 `rnd["sources"]` 里排前面的那一枚。"""
+        def whole_site(term, size):
+            time.sleep(0.3)
+            return [{"title": "全网那一枚", "url": "http://x/shared"}], "", ""
+
+        def shui5(term, size):
+            return [{"title": "税屋那一枚", "url": "http://x/shared"}], "", ""
+
+        fetchers = {s: (lambda term, size: ([{"title": s, "url": "http://x/" + s}], "", ""))
+                    for s in self.NAMES}
+        fetchers["whole_site"] = whole_site
+        fetchers["shui5"] = shui5
+        with mock.patch.dict(ANS._FETCHERS, fetchers):
+            g = ANS.gather(self.MULTI, at="2026-09-29")
+        shared = [row for row in g["evidence"] if row["url"] == "http://x/shared"]
+        self.assertEqual(1, len(shared), "同一条 URL 只能进一次台账")
+        self.assertEqual("全网那一枚", shared[0]["title"],
+                         "入账顺序随线程调度变了：先跑完的那枚抢了位，"
+                         "同一 URL 谁进证据池就成了偶然")
+
+    def test_sources_in_one_round_run_concurrently(self):
+        active, peak = [0], [0]
+
+        def make(name, hold):
+            def fn(term, size):
+                with self.lock:
+                    active[0] += 1
+                    peak[0] = max(peak[0], active[0])
+                time.sleep(hold)
+                with self.lock:
+                    active[0] -= 1
+                return [{"title": name, "url": "http://x/" + name}], "", ""
+            return fn
+        fetchers = {s: make(s, 0.05) for s in self.NAMES}
+        fetchers["whole_site"] = make("whole_site", 0.3)
+        fetchers["shui5"] = make("shui5", 0.3)
+        t0 = time.monotonic()
+        with mock.patch.dict(ANS._FETCHERS, fetchers):
+            g = ANS.gather(self.MULTI, at="2026-09-29")
+        took = time.monotonic() - t0
+        self.assertEqual(2, peak[0], "第 1 轮两枚源没有同时在跑")
+        self.assertLess(took, 0.55,
+                        "两枚 0.3 秒的源串行就是 0.6 秒：轮内并发没生效")
+        self.assertEqual([], g["errors"])
+
+    def test_one_slow_source_does_not_hold_the_others(self):
+        """同一轮里一枚卡顿，别的源该在这段时间内就交回结果。"""
+        done = {}
+
+        def make(name, hold):
+            def fn(term, size):
+                time.sleep(hold)
+                done[name] = time.monotonic()
+                return [{"title": name, "url": "http://x/" + name}], "", ""
+            return fn
+        fetchers = {s: make(s, 0.02) for s in self.NAMES}
+        fetchers["shui5"] = make("shui5", 1.0)
+        with mock.patch.dict(ANS._FETCHERS, fetchers):
+            ANS.gather(self.MULTI, at="2026-09-29")
+        self.assertLess(done["whole_site"], done["shui5"],
+                        "全网那一枚被同轮的慢源排到了后面")
+
+    def test_the_legis_lane_sees_the_round_marker(self):
+        """主路开的那一轮必须传到 worker 里：立法轮三枚源并发打搜狗。
+
+        聚合层与 related 各有一枚同形用例——这一枚盯的是 `gather` 自己那句
+        `SG.sogou_round()`。它一旦被摘掉，搜狗腿退回逐枚扣，而所有桩都量不到
+        这件事（预算在盘上，不在返回值里）。
+        """
+        marks = []
+
+        def legis(term, size):
+            marks.append(ANS.SG._round_state.get())
+            return [{"title": "草案", "url": "http://x/legis"}], "", ""
+
+        fetchers = {s: (lambda t, n: ([], "", "")) for s in self.NAMES}
+        fetchers["legis"] = legis
+        # read_body=False 时 shui5 腿不走 _FETCHERS，而是直调 `S5.search_shui5`
+        # （它自己又开搜狗腿＝真网请求）。这里必须连它一起桩掉。
+        with mock.patch.dict(ANS._FETCHERS, fetchers), \
+                mock.patch.object(ANS.S5, "search_shui5",
+                                  return_value={"results": [], "total": None,
+                                                "_status": "没走（测试桩）"}):
+            ANS.gather("税收征收管理法修订草案改了什么", at="2026-09-29",
+                       read_body=False)
+        self.assertEqual(1, len(marks), "这道题没走到立法轮，用例形同空转")
+        self.assertIsNotNone(
+            marks[0],
+            "gather 的并发 worker 读不到轮标记：要么轮没开，要么拷贝没写在提交侧")
+
+    def test_timeout_marks_the_source_failed_without_killing_the_round(self):
+        def make(name, hold):
+            def fn(term, size):
+                time.sleep(hold)
+                return [{"title": name, "url": "http://x/" + name}], "", ""
+            return fn
+        fetchers = {s: make(s, 0.02) for s in self.NAMES}
+        fetchers["whole_site"] = make("whole_site", 1.0)
+        with mock.patch.dict(ANS._FETCHERS, fetchers), \
+             mock.patch.object(ANS, "ROUND_TIMEOUT", 0.1):
+            g = ANS.gather(self.MULTI, at="2026-09-29")
+        self.assertTrue(any("第1轮 whole_site 失败" in e and "秒没返回" in e
+                            for e in g["errors"]),
+                        "超时的一枚要按取数失败上报并带上原因（`concurrent.futures` "
+                        "那枚异常 str() 是空的，落进通用支就成了一句没有原因的失败）")
+        self.assertIn("whole_site", g["rounds_done"][0]["failed"])
+        self.assertTrue(any(row["url"].endswith("/shui5") for row in g["evidence"]),
+                        "别的源照常入账：一枚超时不拖死整轮")
 
 
 class TestSogouMobileDataIsland(unittest.TestCase):

@@ -26,6 +26,8 @@
 - 跨进程串行闸 `tax_http.SerialGate`（锁文件 `tax-analysis-sogou-web.lock`，超时 `TAX_SOGOU_WEB_LOCK_TIMEOUT` 默认 180 秒）。闸只保证同一时刻一个请求，保证不了"别发太快"，所以另加最小间隔。
 - 状态文件 `tax-analysis-sogou-web-state.json` 存 `last_request_at` / `recent` / `blocked_until`。**写不进去就继续跑**——状态盘只影响保护强度，不能因为它就中断检索。
 - 三道保护（`_reserve_slot`，全在闸内判）：熔断期内直接抛 `_Unavailable(blocked=True)`；10 分钟窗口内满 4 次抛"预算已用尽，本轮没有发请求"；不足 `SEARCH_MIN_GAP` 3 秒就补足等待。抛出的话都写明白是"没发请求"，不是"发了没查到"。
+- **3.62.52 起第二道按「检索轮」计，不按单发计**（`sogou_round()`）：一次聚合要替 chinatax／mof／www.gov.cn 各发一枚 `site:` 查询，问的是同一件事，旧记法按三次算——实测两次聚合就把 10 分钟窗口的 4 次吃光，第二次聚合直接报「预算已用尽」而不是去取数（`.tmp-inspect\tm60round.json`：一轮三枚连跑两轮，六枚请求只扣 2 次；改前同样六枚要扣 6 次）。轮内每枚请求**照样过闸、照样逐枚等那 3 秒**：省的是自我节流的预算计数，不是对站点的请求间隔。熔断那一道与「预算满」那一道判据一字未动——轮内打到第 5 次仍然报「预算已用尽」，轮内撞反爬照样进冷却。
+- 轮标记走 `contextvars`，四个入口各开一轮：`tax_aggregator.aggregate_search`（六源并发）、`tax_answer.gather`（轮内多源并发）、`tax_related.collect_related`（两路并发）、`tax_server` 那枚按站点串行的解读检索循环。**交给线程池的任务必须在提交方那一侧拷 context**（`pool.submit(contextvars.copy_context().run, fn, ...)`）——新线程自带的 context 是空的，把 `copy_context()` 写进 worker 要执行的函数里，拷到的就是那份空的，轮标记传不进去、记账静默退回逐枚扣，表面全绿。这一形有专门用例量着（`TestSogouRoundBudget` 八枚，含两枚端到端 + 一枚两 worker 共享同一标记；注入证伪里「把拷贝写回 worker 体内」两枚打红）。
 - 熔断时长 `BLOCK_SECONDS` 600 秒，取 max 不缩短（多条请求先后触发时以最后那次为准）。
 - 整页结果元数据缓存 30 分钟（`CACHE_TTL=1800`，`TAX_SOGOU=0` 可关）；键不含 size，size 只截输出。
 

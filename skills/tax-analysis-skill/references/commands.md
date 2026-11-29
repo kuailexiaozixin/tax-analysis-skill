@@ -454,13 +454,14 @@ python scripts/tax_detail.py --info <bbbs_id> --no-cache   # 本次强制现拉
    （实测：NPC 详情接口返回的 `content` 树只有章 / 节标题，条文只在 DOCX / PDF 里，
    所以详情缓存里也没有正文；`tests/test_detail_cache.py` 有一条用例守着这个契约。）
 2. **TTL 按源分别定**：NPC 5 分钟，总局法规库目录与详情元数据 1 小时，搜狗整页元数据
-   30 分钟。缓存都落在 `~/.cache/tax-analysis-skill`。
-3. **命中缓存会留痕**：NPC／fgk／详情的 CLI 打缓存标记，搜狗 JSON 带 `_from_cache`。
+   30 分钟，税屋站内清单 10 分钟。缓存都落在 `~/.cache/tax-analysis-skill`。
+3. **命中缓存会留痕**：NPC／fgk／详情的 CLI 打缓存标记，搜狗与税屋的 JSON 带 `_from_cache`。
    **别拿 `fetched_at`／`searched_at` 当"刚查过"的证据**——命中复用的是原取数时刻；
-   NPC／fgk／详情按各自清缓存开关现拉；搜狗到期后再查，`TAX_SOGOU_CACHE=0` 可关闭缓存，不能绕过保护。
+   NPC／fgk／详情按各自清缓存开关现拉；搜狗与税屋站内清单到期后再查，`TAX_SOGOU_CACHE=0`／
+   `TAX_SHUI5_CACHE=0` 只关缓存、不绕过闸与预算；税屋落盘的是清单，不含 WAF 凭据。
 
 缓存由 `scripts/tax_cache.py` 提供（唯一实现），靠 `_ns` 分命名空间
-（`search` / `fgk` / `detail` / `sogou`）。NPC／fgk／详情各自的 `--cache-stats`、
+（`search` / `fgk` / `detail` / `sogou` / `shui5`）。NPC／fgk／详情各自的 `--cache-stats`、
 `--cache-clear` 只作用于自己那一份；搜狗 CLI 没有这两个开关，跨命名空间清理算越界缺陷。
 
 ## 命令一览

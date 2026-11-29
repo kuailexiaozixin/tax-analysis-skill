@@ -20,14 +20,22 @@ D:\\DeepSeek Harness WorkSpace\\.tmp-inspect\\netpaper-probe23{,b..o}.txt）：
 实测**全不存在**；数字报稿 8589 字节里 `founder-content` 与 `newsdetatext` 都在、
 没有 `<article>`。
 
-取数通路唯一：按日期扫版面。页面自带检索表单
+检索通路没有：页面自带检索表单
 `<form action="https://180.76.243.174:8081/servlet/SearchServlet.do" method="POST">`
 （字段 contentKey / op=single / siteID=1 / sort=date），本机直打五种打法全灭：
 https 无论 verify 与否都是 `SSLError(SSLEOFError(8, '[SSL: UNEXPECTED_EOF_WHILE_READING]'))`，
-http 明文回 502/0 字节——不是证书配对问题，是 TLS 直接掐断。版面页 19 枚
-`<script src>` 全抓过逐一读过，唯一接口线索是 SSO 登录口
-（`https://sso.ctaxnews.net.cn:9080/SSOv2/`），**没有版面清单/检索 API**。
-所以本层不做站内检索，只按日期扫版面再本地比文。
+http 明文回 502/0 字节——不是证书配对问题，是 TLS 直接掐断；2026-11-30 复量死法
+进一步恶化成 **TCP 层不通**（`TimeoutError: timed out`／浏览器侧
+`net::ERR_CONNECTION_TIMED_OUT`）。版面页的脚本全抓过逐一读过（静态 19 枚 +
+运行时插进来的 `foundermbduba.min.js` 等），唯一接口线索仍是 SSO 登录口
+（`https://sso.ctaxnews.net.cn:9080/SSOv2/`）。所以本层不做站内检索，
+只按日期扫版面再本地比文。
+
+**但「哪天出报」有清单**（3.62.54 改口，此前这里写的是「没有版面清单 API」——错）：
+`GET /paper/pc/layout/YYYYMM/period.xml` 回当月全部期次。它是版面页运行时的一枚
+XHR，**不在版面 HTML 里**，所以历轮按静态 `<script src>` 取证的路数扫不到它。
+`days_with_issue` 因此改走这枚 xml：整月一枚请求，替掉旧写法的逐日一发
+（30 天窗口 30 发 → 1～2 发）。xml 拿不到时退回逐日扫，不把优化变成新的单点。
 
 地址形状（注意都有日段，缺日段实测 404；GitHub 上 blueadark/tax2.0 那条硬编
 `/paper/pc/layout/202604/node_03.html` 少了日段，是一枚坏线索，别照抄）：
@@ -70,6 +78,16 @@ PAPER_BASE = "https://www.ctaxnews.net.cn"
 PAPER_SITE = "ctaxnews.net.cn"
 LAYOUT_URL = PAPER_BASE + "/paper/pc/layout/{yyyymm}/{dd}/node_{nn}.html"
 CON_URL = PAPER_BASE + "/paper/pc/con/{yyyymm}/{dd}/content_{aid}.html"
+# 当月期次清单：版面页运行时的一枚 XHR，静态 HTML 里看不见它（3.62.54 实测）。
+PERIOD_URL = PAPER_BASE + "/paper/pc/layout/{yyyymm}/period.xml"
+_PERIOD_DATE_RE = re.compile(r"<period_date>\s*(\d{4}-\d{2}-\d{2})\s*</period_date>")
+
+
+def _parse_iso(s: str):
+    try:
+        return datetime.date(int(s[:4]), int(s[5:7]), int(s[8:10]))
+    except ValueError:
+        return None
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -347,7 +365,9 @@ def search_paper(keyword: str, days: int = 10, size: int = 6, *,
     就传 `tuple(range(1, 9))`（代价是一天八次版面页 + 当天全部文章页）。
     命中判据是"关键词出现在标题或正文里"，`in` 字面匹配（站点没有分词接口可借）。
     交回 {query, results, total(恒 None), _status, _note, _days_scanned,
-    _no_issue_days, _failed_days, _editions}。
+    _no_issue_days, _days_by_listing, _failed_days, _editions}。
+    `_days_by_listing`＝靠期次清单判为没出报、**一次请求都没发**的那些天；
+    它与 `_days_scanned` 有交集时说明那天是扫出来 404 的，两件事必须分开记。
     """
     kw = (keyword or "").strip()
     eds = tuple(int(x) for x in (editions or (6,)))
@@ -364,9 +384,21 @@ def search_paper(keyword: str, days: int = 10, size: int = 6, *,
 
     results, scanned, noissue, failed = [], [], [], []
     seen = set()
+    # 期次清单读得到时，清单没列的日子直接算「没出报」，不必一天发一发去撞 404
+    # （30 天窗口里 14 天是停刊日，旧写法每枚都白打一枪）。清单读不全时
+    # listing_ok=False，一天的请求都不省、照旧逐日打——宁可多发，不能少扫。
+    listed, listing_ok = _period_window(start, end)
+    wanted = set(listed) if listing_ok else None
+    skipped_by_listing = 0
     d = end
     while d >= start:
         iso = d.isoformat()
+        if wanted is not None and d not in wanted:
+            if iso not in noissue:
+                noissue.append(iso)
+                skipped_by_listing += 1
+            d -= datetime.timedelta(days=1)
+            continue
         scanned.append(iso)
         for ed in eds:
             page = fetch_edition(iso, edition=ed)
@@ -394,6 +426,11 @@ def search_paper(keyword: str, days: int = 10, size: int = 6, *,
         d -= datetime.timedelta(days=1)
 
     bits = ["扫了 %d 天 × %d 个版面，命中 %d 篇" % (len(scanned), len(eds), len(results))]
+    if skipped_by_listing:
+        # 「清单说没出报所以没扫」必须与「扫了才知没出报」分开报：前者一次请求没发，
+        # 混在一起会让调用方以为这一天真的被打过并回了 404。
+        bits.append("另有 %d 天按当月期次清单直接判为没出报（未发请求）"
+                    % skipped_by_listing)
     if noissue:
         bits.append("没出报 %d 天（%s）" % (len(noissue), "、".join(noissue[:5])))
     if failed:
@@ -407,17 +444,38 @@ def search_paper(keyword: str, days: int = 10, size: int = 6, *,
     return {"query": kw, "results": results, "total": None, "_status": status,
             "_note": "；".join(bits),
             "_days_scanned": scanned, "_no_issue_days": noissue,
+            "_days_by_listing": sorted(set(noissue) - set(scanned)),
             "_failed_days": failed, "_editions": list(eds)}
 
 
 def days_with_issue(date_from: str, date_to: str, edition: int = 1) -> list:
-    """日期窗内出报的日子（只打版面页，不读文章）——先问哪天有报再逐日读，省一半请求。"""
+    """日期窗内出报的日子——**优先读当月期次清单**，一枚请求顶过去整月逐日一发。
+
+    期次清单 `period.xml` 是版面页运行时发的一枚 XHR（静态 HTML 里找不到它），
+    2026-11-30 实测：202611 回 200／3,162 字节／16 枚 `<period>`，与逐日扫版面
+    得到的出报日完全吻合（15 天 + 之后出的 11-27）。所以先问清单，再按清单扫。
+
+    清单拿不到（网络失败、非 200、解析不出日期）时**退回逐日扫版面**，一条优化
+    不许变成新的单点；月份没有档案（未来月回 404）不算失败，那个月就是没有期次。
+    注意清单只列**已经出报**的日子：今天凌晨扫，今天的版面页 404、清单里也没有
+    今天——两件事一致，所以「清单不列」可以直接当「这天没报」用，反过来不行
+    （当天正在上版时清单可能已列而版面还没好，那种日子扫到 404 由 fetch_edition
+    的 no-issue 一档接住）。
+    """
     start = _to_date(date_from)
     end = _to_date(date_to) or start
     if not start:
         return []
     if start > end:
         start, end = end, start
+    got, complete = _period_window(start, end)
+    if complete:
+        return [d.isoformat() for d in got if start <= d <= end]
+    return _days_by_scan(start, end, edition)
+
+
+def _days_by_scan(start, end, edition: int = 1) -> list:
+    """旧路：逐日打版面页，404 与失败都不算出报。清单不可用时的兜底。"""
     out, d = [], start
     while d <= end:
         page = fetch_edition(d.isoformat(), edition=edition)
@@ -426,6 +484,62 @@ def days_with_issue(date_from: str, date_to: str, edition: int = 1) -> list:
             out.append(d.isoformat())
         d += datetime.timedelta(days=1)
     return out
+
+
+def _period_window(start, end):
+    """跨月的日期窗逐月取期次清单。交回 (日期列表, 每个月都问到了吗)。
+
+    第二枚是真判据：只要有一个月既没拿到清单也没确认「该月无档案」，整窗结果
+    就不能当全集用——调用方得退回逐日扫，否则缺一整月的日子会被读成那月没出报。
+    """
+    out, ym = [], start
+    while ym <= end:
+        month = "%04d%02d" % (ym.year, ym.month)
+        dates, ok = list_period_dates(month)
+        if not ok:
+            return out, False
+        out.extend(_parse_iso(d) for d in dates if _parse_iso(d))
+        ym = (datetime.date(ym.year + (ym.month == 12),
+                            (ym.month % 12) + 1, 1))
+    return sorted(set(out)), True
+
+
+def list_period_dates(yyyymm: str, *, use_cache: bool = True):
+    """某月的期次清单 -> (["2026-11-02", …], 取到了吗)。
+
+    第二枚 False 表示这枚清单这次没读成（网络失败/非 200/解析不出日期），
+    与 True + 空列表（该月确实无档案，回 404）是两件事：前者要退回逐日扫，
+    后者可以直接当「这个月没有报」。空列表只有确认无档案时才给。
+    """
+    ym = re.sub(r"\s+", "", str(yyyymm or ""))
+    if not re.fullmatch(r"\d{6}", ym):
+        return [], False
+    key = PAPER_CACHE._key("period", ym)
+    if use_cache and PAPER_CACHE.enabled:
+        hit = PAPER_CACHE.get(key, max_age=PAPER_CACHE_TTL)
+        if hit is not None:
+            return list(hit.get("dates") or []), True
+
+    url = PERIOD_URL.format(yyyymm=ym)
+    st, _f, body, err = _http_get(url)
+    if err:
+        return [], False
+    if st == 404:
+        # 分两种：未来/当月还没出的月份 404＝真的没有期次（空清单可信）；
+        # **过去的月份** 404 只能读成「档案读不到」——可能是站点撤了清单，
+        # 把有报的月份读成整月没出报就是拿缺席当证据（红线⑦），交回 False 兜底。
+        today = datetime.date.today()
+        has_past = (int(ym[:4]), int(ym[4:6])) < (today.year, today.month)
+        return [], (not has_past)
+    if st != 200 or not body:
+        return [], False
+    dates = sorted(set(_PERIOD_DATE_RE.findall(body)))
+    if not dates:
+        # 200 但一个日期都解不出来＝形状变了，不能读成「这月没出报」
+        return [], False
+    if PAPER_CACHE.enabled:
+        PAPER_CACHE.set(key, {"dates": dates})
+    return dates, True
 
 
 # ---------------------------------------------------------------- 人读 ----
@@ -471,6 +585,9 @@ def render(out: dict) -> str:
         ",".join(str(x) for x in out.get("_editions", []))))
     if out.get("_no_issue_days"):
         L.append("这些日子没出报：%s" % "、".join(out["_no_issue_days"]))
+    if out.get("_days_by_listing"):
+        L.append("（其中按当月期次清单直接判掉、未发请求：%s）"
+                 % "、".join(out["_days_by_listing"]))
     if out.get("_failed_days"):
         L.append("这些日子取数失败（失败与没有是两件事）：%s" % "、".join(out["_failed_days"]))
     for i, a in enumerate(rows, 1):

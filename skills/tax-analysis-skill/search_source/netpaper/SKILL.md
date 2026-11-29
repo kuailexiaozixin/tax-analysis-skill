@@ -11,7 +11,7 @@ description: 中国税务报网络报（数字报，www.ctaxnews.net.cn）按日
 
 1. **取整版**：`python scripts/tax_paper.py --date 2026-11-24 --edition 6`。交回那一版当天的全部文章（标题、地址、日期、正文）。
 2. **关键词扫版**：`python scripts/tax_paper.py "虚开" --days 10 --editions 6,7`。**这不是站内检索**——它逐日取版面、在本地比文，所以成本随天数与版面数线性涨；默认只扫第 6 版，要全报传 `--editions 1,2,3,4,5,6,7,8`。
-3. **先看哪些天出报**：`python scripts/tax_paper.py --list-days --from 2026-11-16 --to 2026-11-24`，只回真正有报的日子，省掉白扫。
+3. **先看哪些天出报**：`python scripts/tax_paper.py --list-days --from 2026-11-16 --to 2026-11-24`，只回真正有报的日子，省掉白扫（这一步现在读 `/paper/pc/layout/YYYYMM/period.xml` 一枚请求拿整月，清单读不到才退回逐日打版面）。
 4. **读到空命中时**：输出里固定带扫了哪几天、哪些天没出报、哪些天取数失败。**没命中不等于报上没有**，那三行读数决定这句"没有"值多少。
 
 ## 这一层负责什么、不负责什么

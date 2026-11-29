@@ -543,6 +543,153 @@ class TestSearch(unittest.TestCase):
         self.assertEqual((st, text, err), (404, "", ""))
 
 
+
+class TestPeriodListing(unittest.TestCase):
+    """3.62.54：出报日历改走当月期次清单（period.xml）。
+
+    钉的三件事：①清单读到时一天一发都不该发（旧写法 30 天窗口＝30 发）；
+    ②清单**读不到**时必须退回逐日扫，不能把「没读到清单」读成「整月没出报」；
+    ③`search_paper` 按清单跳过的日子要单独记账（一次请求都没发），
+      与「扫了才知道 404」混成一谈就是谎报取证过程。
+    """
+
+    PERIOD_2 = ('<?xml version="1.0" encoding="UTF-8"?>\n<periodlist>\n'
+                '  <period id="02"><paper_id>1</paper_id>'
+                '<period_date>2026-11-02</period_date></period>\n'
+                '  <period id="03"><paper_id>1</paper_id>'
+                '<period_date>2026-11-03</period_date></period>\n'
+                '</periodlist>')
+
+    def setUp(self):
+        self.old = (P.PAPER_CACHE, P._http_get, P._READ_INTERVAL)
+        P.PAPER_CACHE = _CacheStub()
+        P._READ_INTERVAL = 0
+
+    def tearDown(self):
+        P.PAPER_CACHE, P._http_get, P._READ_INTERVAL = self.old
+
+    def _route(self, period=None, layout=(200, LAYOUT, "")):
+        """按 URL 分派的桩：period.xml 与版面页分开给，逐枚记 URL。"""
+        calls = []
+
+        def fake_get(url, session=None, timeout=20):
+            # 契约是四元组 (status, final_url, text, err)。这里让 period 那一路
+            # 少写几列也能补齐 url，是为了别再栽一次「桩少一列就解包失败」——
+            # 补列集中在这一处，八枚用例里谁也不必记形状。
+            calls.append(url)
+            if url.endswith("period.xml"):
+                if period is None:
+                    return 200, url, self.PERIOD_2, ""
+                # 用例里按 (状态, 正文, 错误) 三枚写，这里补成契约的
+                # (status, final_url, text, err)——少补一列就会解包失败。
+                st, body, err = period
+                return st, url, body, err
+            if "/layout/" in url:
+                return layout[0], url, layout[1], layout[2]
+            return 200, url, ART_NORMAL, ""
+
+        P._http_get = fake_get
+        return calls
+
+    def test_the_listing_replaces_the_day_by_day_probe(self):
+        calls = self._route()
+        days = P.days_with_issue("2026-11-01", "2026-11-10")
+        self.assertEqual(days, ["2026-11-02", "2026-11-03"])
+        # 筛版面用 node_ 不用 /layout/——期次清单本身就挂在 /paper/pc/layout/ 下。
+        self.assertEqual([u for u in calls if "node_" in u], [])
+        self.assertEqual(len([u for u in calls if u.endswith("period.xml")]), 1)
+
+    def test_a_window_spanning_two_months_asks_each_month_once(self):
+        calls = self._route()
+        P.days_with_issue("2026-11-28", "2026-12-02")
+        months = sorted(u.split("/layout/")[1].split("/")[0]
+                        for u in calls if u.endswith("period.xml"))
+        self.assertEqual(months, ["202611", "202612"])
+
+    def test_an_unreadable_listing_falls_back_to_scanning_days(self):
+        # 清单这条路炸了（TLS 掐断那类），必须照旧逐日打版面，一天都不许少扫。
+        calls = self._route(period=(None, "", "连接被重置"))
+        days = P.days_with_issue("2026-11-01", "2026-11-04")
+        probed = [u for u in calls if "node_" in u]
+        self.assertEqual(len(probed), 4, "清单读不到却没退回逐日扫")
+        self.assertEqual(days, ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"])
+
+    def test_a_past_month_with_no_archive_is_not_read_as_a_month_without_papers(self):
+        # 200 是常态（实测 202512/202609/202610/202611 全 200）。过去的月份回 404
+        # 只能读成「档案读不到」，不能读成「那个月一枚报纸都没有」。
+        calls = self._route(period=(404, "", ""))
+        P.days_with_issue("2025-12-01", "2025-12-03")
+        self.assertEqual(len([u for u in calls if "node_" in u]), 3)
+
+    def test_a_month_after_today_with_no_archive_is_an_honest_empty_list(self):
+        # 未来的月份本来就没有期次，回 404 是可信的空清单，不必逐日去打三十一发。
+        calls = self._route(period=(404, "", ""))
+        days = P.days_with_issue("2099-01-01", "2099-01-05")
+        self.assertEqual(days, [])
+        self.assertEqual([u for u in calls if "node_" in u], [])
+
+    def test_a_200_body_without_any_date_is_not_an_empty_month(self):
+        # 形状变了（改名/换结构）时 200 + 解不出日期＝读不懂，交回兜底而不是「没报」。
+        calls = self._route(period=(200, "<periodlist/>", ""))
+        P.days_with_issue("2026-11-01", "2026-11-03")
+        self.assertEqual(len([u for u in calls if "node_" in u]), 3)
+
+    def test_search_paper_skips_days_the_listing_excludes_without_requesting(self):
+        calls = self._route(period=(200, ('<periodlist><period>'
+                                         '<period_date>2026-11-04</period_date>'
+                                         '</period></periodlist>'), ""))
+        out = P.search_paper("虚开", days=4, size=9, editions=(6,),
+                                    date_from="2026-11-01", date_to="2026-11-04")
+        probed = sorted(u.split("/layout/202611/")[1].split("/")[0]
+                        for u in calls if "/layout/202611/" in u and "period" not in u)
+        self.assertEqual(probed, ["04"], "清单外的日子仍被一天一发去打")
+        self.assertEqual(out["_days_scanned"], ["2026-11-04"])
+        self.assertEqual(out["_no_issue_days"],
+                         ["2026-11-03", "2026-11-02", "2026-11-01"])
+        self.assertEqual(out["_days_by_listing"],
+                         ["2026-11-01", "2026-11-02", "2026-11-03"])
+        self.assertIn("未发请求", out["_note"])
+
+    def test_search_paper_scans_every_day_when_the_listing_is_unreadable(self):
+        calls = self._route(period=(None, "", "超时"))
+        out = P.search_paper("虚开", days=2, size=9, editions=(6,),
+                                    date_from="2026-11-03", date_to="2026-11-04")
+        self.assertEqual(out["_days_scanned"], ["2026-11-04", "2026-11-03"])
+        self.assertEqual(out["_days_by_listing"], [])
+        self.assertNotIn("未发请求", out["_note"])
+
+    def test_a_listed_day_that_still_404s_is_not_double_counted(self):
+        # 清单列了 03/04，这两天都发了请求并回 404；01/02 是清单直接判掉的。
+        # 「按清单判掉、未发请求」那一格只许记后者——混进前者就等于谎报取证面。
+        calls = self._route(
+            period=(200, ('<periodlist>'
+                          '<period><period_date>2026-11-03</period_date></period>'
+                          '<period><period_date>2026-11-04</period_date></period>'
+                          '</periodlist>'), ""),
+            layout=(404, "", ""))
+        out = P.search_paper("虚开", days=4, size=9, editions=(6,),
+                             date_from="2026-11-01", date_to="2026-11-04")
+        self.assertEqual(out["_days_scanned"], ["2026-11-04", "2026-11-03"])
+        self.assertEqual(out["_days_by_listing"], ["2026-11-01", "2026-11-02"])
+        self.assertEqual(sorted(u.split("/layout/202611/")[1].split("/")[0]
+                                for u in calls if "node_" in u), ["03", "04"])
+
+    def test_the_listing_is_cached_so_a_second_round_sends_nothing(self):
+        calls = self._route()
+        P.days_with_issue("2026-11-01", "2026-11-10")
+        first = len(calls)
+        again = P.days_with_issue("2026-11-01", "2026-11-10")
+        self.assertEqual(len(calls), first, "期次清单没走缓存，第二趟又打了一次")
+        self.assertEqual(again, ["2026-11-02", "2026-11-03"])
+
+    def test_the_documented_path_is_the_one_the_code_reads(self):
+        # NOTE 里点名的那枚址与代码常量必须同名同形，漂了就报红。
+        code = (HERE.parent / "scripts" / "tax_paper.py").read_text(encoding="utf-8")
+        self.assertIn("period.xml", code)
+        note = (HERE.parent / "search_source" / "netpaper" / "NOTE.md").read_text(
+            encoding="utf-8")
+        self.assertIn("period.xml", note)
+
 class TestNoLiveCallInImport(unittest.TestCase):
     def test_listed_in_the_offline_gate(self):
         """写了用例却没进门禁，等于没写。新测试文件一律自带这条守卫。

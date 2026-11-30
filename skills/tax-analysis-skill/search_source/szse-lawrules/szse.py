@@ -15,20 +15,23 @@
      覆盖：法律 / 行政法规 / 司法解释 / 证监会规章 / 适用指引 / 规范性文件 /
      废止公告。这类是 build 的默认通道。
 
-  2. 运行时模板渲染（需浏览器）——交易所"本所业务规则"（rule/stock、rule/bond…）
+  2. 运行时模板渲染——交易所"本所业务规则"（rule/stock、rule/bond…）
      的页面只挂 _.each(data,…) 这套 EJS 模板：占位锚直接躺在
      <% if …%> 与 <%}else%> 两个分支里（2026-11-26 实测页内没有
-     <template> 标签），data 由前端二次拉取，直连只返回模板本身。
-     这类走母技能 scripts/tax_browser.py 的 BrowserSession.read_html()（引擎既有能力，
-     不新增依赖）。playwright 不在本机时 build 会跳过这些通道并在回显里写清原因。
+     <template> 标签），data 由前端二次拉取，直连抓 HTML 只返回模板本身。
+     2026-11-30 取证改口（推翻旧判「没有可另走的列表接口」）：前端二次拉取走的是
+     POST /api/search/content，栏目码就写死在通道页 HTML 的 currentMenuId:'…' 里，
+     标准库直连即可枚举 —— 优先走这条（_enumerate_api，每通道 2 发拿全量）。
+     浏览器路径（scripts/tax_browser.py 的 BrowserSession.read_html()）保留为接口
+     失效时的兜底（--browser）；两条都不通时该通道记 _skipped 并在回显里写清原因。
 
 另外：lawrules/index.html 落地页把"最新业务规则"122 条以内联 curTitle/curHref 混排
 SSR 出来，stdlib 可直接取，作为交易所自律规则的快照索引（--snapshot）。
 
 Usage:
   python szse.py categories
-  python szse.py build                 # 建 SSR 通道索引到 szse_index.json
-  python szse.py build --browser       # 额外用浏览器补"本所业务规则"通道（需 playwright）
+  python szse.py build                 # 建 SSR 通道 + 本所业务规则（走 /api/search/content 直连）
+  python szse.py build --browser       # 业务规则改走浏览器渲染（接口失效时的兜底路）
   python szse.py build --snapshot      # 额外把落地页最新规则并入索引
   python szse.py query 内幕交易        # 离线查索引
   python szse.py query 回购 --channel bond
@@ -51,6 +54,14 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
 TIMEOUT = 25
 PAGE_GAP = 0.4            # 翻页礼貌间隔
+# 2026-11-30 取证：本所业务规则那 11 枚通道的数据不是「只能渲染」，页面自己 POST
+# 这枚接口拿列表（articleList.min.js 里 curAjaxRequest(pathObj.search_path +
+# globalArticleObj.url, queryParam)）；网关真址是 /owssearch/content。
+SEARCH_API = "http://www.szse.cn/api/search/content"
+_MENU_ID = re.compile(r"currentMenuId\s*:\s*'([^']+)'")
+# 接口把日期给成 epoch 毫秒。站点是境内站，按 UTC+8 折算成 YYYY-MM-DD——
+# 不取本机时区，否则换台机器同一份数据会折出前一天的日期。
+_CST_OFFSET = 8 * 3600
 HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX_PATH = os.path.join(HERE, "szse_index.json")
 
@@ -207,6 +218,97 @@ def _parse_rendered(page: str) -> list:
     return out
 
 
+def _post_json(url: str, pairs: dict, referer: str) -> dict:
+    """表单体 POST（站方用 jQuery 默认序列化，数组写成 k[]=v）。
+
+    2026-11-30 实测：**JSON 体直接 400**（`{"code":"400","path":"/owssearch/content"}`），
+    只有 `application/x-www-form-urlencoded` 收；`channelCode[]=单值`、
+    `channelCode=单值`、外加 `index=lawrules` 三种写法回的是同一组条目，
+    `scope=0` 加与不加也同序列（与浏览器实发 payload 逐条 id 对齐验证过）。
+    """
+    body = urllib.parse.urlencode(pairs, doseq=True).encode()
+    req = urllib.request.Request(
+        url, data=body, method="POST",
+        headers={"User-Agent": UA, "Content-Type":
+                 "application/x-www-form-urlencoded; charset=UTF-8",
+                 "Referer": referer, "X-Requested-With": "XMLHttpRequest",
+                 "Accept": "application/json, text/javascript, */*; q=0.01",
+                 "Accept-Language": "zh-CN,zh;q=0.9"})
+    with urllib.request.urlopen(req, timeout=TIMEOUT, context=_ctx()) as r:
+        return json.loads(r.read().decode("utf-8", errors="replace"))
+
+
+def _cst_date(ms) -> str:
+    """接口给的 epoch 毫秒折算成境内日期；不是数字就回空串（不猜）。"""
+    try:
+        return time.strftime("%Y-%m-%d",
+                             time.gmtime(int(ms) / 1000 + _CST_OFFSET))
+    except (TypeError, ValueError):
+        return ""
+
+
+def _menu_id(rel: str) -> str:
+    """通道页 HTML 里写死的栏目码（`currentMenuId:'szserulesStockTrade_news'`）。
+
+    这一发 GET 不能省：栏目码不在左侧导航的链接里，也不在 SSR 条目里，只有页面
+    自己的那段脚本知道。取不到就回空串，由调用方退回浏览器那条路。
+    """
+    page = _get_retry(_abs(rel), tries=2)
+    m = _MENU_ID.search(page or "")
+    return m.group(1) if m else ""
+
+
+def _enumerate_api(rel: str, max_pages: int, page_size: int = 100) -> list:
+    """本所业务规则走列表接口枚举（2026-11-30 取证后的首选路）。
+
+    为什么它比浏览器那条路对：接口回的是 `totalSize` + 分页参数，条目带
+    `chnlcode`/`navigation`（真栏目归属），而渲染页只有当前一屏、且**通道页混装
+    别栏条目**（旧实测：stock 13 条里只有 5 条真在 rule/stock/trade/ 下）。
+    11 枚通道各两发（一发取栏目码、一发拿列表）实测合计 166 条，浏览器路
+    2026-11-26 实测 155 条——接口更全，因为它不受"这一屏渲染了几条"限制。
+
+    返回条目形状与 _enumerate_browser 一致（title/date/url），另带 chnlcode 与
+    navigation 两枚归属字段（旧路给不出）。
+    """
+    referer = _abs(rel)
+    menu = _menu_id(rel)
+    if not menu:
+        raise RuntimeError("通道页里没读到 currentMenuId")
+    items, seen = [], set()
+    page, got_total = 1, None
+    while page <= max_pages:
+        j = _post_json(SEARCH_API + "?random=%s" % round(time.time() % 1, 16),
+                       {"keyword": "", "time": 0, "range": "title",
+                        "channelCode[]": [menu], "currentPage": page,
+                        "pageSize": page_size, "scope": 0}, referer)
+        rows = j.get("data") or []
+        if got_total is None:
+            try:
+                got_total = int(j.get("totalSize") or 0)
+            except (TypeError, ValueError):
+                got_total = None
+        new = 0
+        for it in rows:
+            href = _abs(it.get("docpuburl") or "")
+            if not href or href in seen:
+                continue
+            seen.add(href)
+            items.append({"title": (it.get("doctitle") or "").strip(),
+                          "date": _cst_date(it.get("docpubtime")),
+                          "url": href,
+                          "chnlcode": it.get("chnlcode") or "",
+                          "navigation": (it.get("navigation") or "").strip(),
+                          "_render": "api"})
+            new += 1
+        if not rows or new == 0:
+            break
+        if got_total is not None and len(items) >= got_total:
+            break
+        page += 1
+        time.sleep(PAGE_GAP)
+    return items
+
+
 def _browser_session():
     """惰性起母技能浏览器会话；playwright 缺失时抛 ImportError，由调用方分诊。"""
     scripts_dir = os.path.join(os.path.dirname(HERE), "..", "scripts")
@@ -259,13 +361,16 @@ def _enumerate_browser(rel: str, sess, max_pages: int) -> list:
 
 
 def build(use_browser: bool, snapshot: bool, max_pages: int, only: str) -> dict:
-    """建索引。SSR 通道恒建；本所业务规则通道在 --browser 时补建。"""
+    """建索引。SSR 通道恒建；本所业务规则通道默认走列表接口（render="api"），
+    `--browser` 才改走浏览器渲染。接口降级时自动接浏览器那条路——一条通道都
+    不该因为"换了条路"就静默从索引里消失（3.62.36 之前那次 build 就是这个样子）。"""
     index = {"source": BASE, "built_at": time.strftime("%Y-%m-%d %H:%M:%S"),
              "channels": {}}
     notes = []
     aliases = [only] if only else list(CATEGORIES)
     browser_sess = None
     browser_failed = False
+    api_failed = False
 
     for alias in aliases:
         cn, rel, kind = CATEGORIES[alias]
@@ -281,8 +386,27 @@ def build(use_browser: bool, snapshot: bool, max_pages: int, only: str) -> dict:
             except Exception as e:
                 notes.append(f"{alias} 建索引失败：{str(e).splitlines()[0][:80]}")
         elif kind == "browser":
-            if not use_browser:
-                continue
+            # 先走列表接口（--browser 显式要求时才优先浏览器）：2026-11-30 实测
+            # 接口比渲染页更全（166 vs 155 条）且带真栏目归属，还不起进程。
+            if not use_browser and not api_failed:
+                try:
+                    items = _enumerate_api(rel, max_pages)
+                    for it in items:
+                        it["channel"] = alias
+                        it["channel_cn"] = cn
+                    index["channels"][alias] = {"name": cn, "render": "api",
+                                                "count": len(items), "items": items}
+                    notes.append(f"{alias}({cn}) api {len(items)} 条")
+                    continue
+                except ImportError:
+                    raise
+                except Exception as e:
+                    # 一次接口不通不等于全站不通，但也不该逐通道重撞：同一次 build
+                    # 里只降级一次，之后直接走浏览器。
+                    api_failed = True
+                    notes.append(f"列表接口不通（{str(e).splitlines()[0][:60]}），"
+                                 f"本所业务规则通道改走浏览器")
+            # 走到这里要么是显式 --browser，要么是接口降级后的兜底。
             if browser_failed:
                 index["channels"][alias] = {"name": cn, "render": "browser",
                                             "count": 0, "items": [],

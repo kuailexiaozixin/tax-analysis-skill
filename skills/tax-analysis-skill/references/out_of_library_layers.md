@@ -124,13 +124,13 @@ python search_source/maodocs/maodocs.py fetch "https://docs.maoyanqing.com/accou
 szse-lawrules 三条命令（脚本在 `search_source/szse-lawrules/szse.py`；先 `build` 建索引，之后离线 `query`）：
 
 ```bash
-# 1) 建本地索引（默认只走标准库可枚举的七类通道，约 724 条；--snapshot 并入落地页快照）
+# 1) 建本地索引（SSR 七通道 + 业务规则十一通道走 /api/search/content，890 条含 --snapshot 的落地页快照）
 python search_source/szse-lawrules/szse.py build --snapshot
 # 2) 离线按关键词查，命中给"规则名+发布日期+原文链接+所属分类"
 python search_source/szse-lawrules/szse.py query 回购 --limit 10
 # 3) 取某一条原文（HTML 直连取正文；PDF/DOC 附件只回链接）
 python search_source/szse-lawrules/szse.py fetch "http://www.szse.cn/lawrules/rule/trade/current/t20260424_620190.html"
-# 需要"本所业务规则"（股票/债券/基金…）那一类时补浏览器渲染：python …szse.py build --browser --channel stock
+# 接口失效时的兜底路（需要本机有浏览器与 playwright）：python …szse.py build --browser --channel stock
 ```
 
 ## 优惠封闭枚举：这一层不是专业口径，是税收依据本体

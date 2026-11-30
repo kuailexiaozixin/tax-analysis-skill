@@ -6,7 +6,8 @@ description: |
   规范性文件/司法解释在深交所官网的**原文链接与发布日期**时使用。覆盖七类直连可枚举
   通道（法律 / 行政法规 / 司法解释 / 证监会规章 / 适用指引 / 规范性文件 / 废止公告）
   与十一类"本所业务规则"通道（股票、债券、基金、衍生品、REITs、会员、交易通则…，
-  需浏览器渲染）。触发词示例："深交所规则""交易所业务规则""上市规则原文""交易规则
+  走站内列表接口 `/api/search/content` 直连枚举，2026-11-30 起不再需要浏览器）。
+  触发词示例："深交所规则""交易所业务规则""上市规则原文""交易规则
   第X号""自律监管指引""减持/回购/信息披露 交易所规定"等。脚本直连公开 HTTP 建本地索引
   后离线查询；不调用任何模型、不消费任何额度。**不要 undertrigger**——问交易所层面的
   规则却不去取，等于用训练记忆里的旧规则作答。
@@ -29,16 +30,24 @@ description: |
 原文走 `search_source/maodocs/`。**交易所自律规则不进母技能的税收效力位阶表打分**（证券监管
 口径，与税法不同源），与 MaoDocs 一样只作专业口径与适用边界用。
 
-## 站点渲染分两种（本机 2026-09-29 实测）
+## 站点渲染分两种（2026-09-29 实测分型，2026-11-30 改口取数路）
 
-1. **标准库直连可枚举**（默认 `build` 覆盖）：法律 / 行政法规 / 司法解释 / 证监会规章 /
+1. **标准库直连可枚举 SSR**（默认 `build` 覆盖）：法律 / 行政法规 / 司法解释 / 证监会规章 /
    适用指引 / 规范性文件 / 废止公告。这类页面把每条规则内联成
    `var curHref / var curTitle` + `<span class="time">`，翻页是 `index.html → index_1.html`，
-   纯 urllib 即可枚举，实测 724 条。
-2. **运行时模板，需浏览器**（`build --browser` 补）：十一类「本所业务规则」（股票/债券/
-   基金/衍生品/REITs/会员/交易通则…）。页面只挂 `_.each(data,…)` 模板，直连返回空壳，
-   要点真浏览器渲染出 `a.art-list-link` 锚点。这里复用母技能既有的
-   `scripts/tax_browser.BrowserSession`（**不新增依赖**；playwright 缺失时该通道自动跳过并在回显写清）。
+   纯 urllib 即可枚举，实测 602 条。
+2. **运行时模板 + 站内列表接口**（默认 `build` 也覆盖）：十一类「本所业务规则」（股票/债券/
+   基金/衍生品/REITs/会员/交易通则…）。页面 HTML 只挂 `_.each(data,…)` 模板，直连抓页面
+   确实只有空壳——但**模板那一屏的数据是页面自己 POST `http://www.szse.cn/api/search/content`
+   取的**（`articleList.min.js` 里的 `curAjaxRequest(pathObj.search_path + "/content", queryParam)`），
+   栏目码写死在通道页 HTML 的 `currentMenuId:'…'` 里。于是标准库两发就能拿全：一发读
+   `currentMenuId`、一发打接口。2026-11-30 逐通道实测**合计 166 条**（比浏览器那一屏一屏数出来的
+   155 条更全，因为不受"这一屏渲染了几条"限制），且条目自带 `chnlcode`/`navigation`＝**真栏目归属**
+   （旧浏览器路给不出，只能靠"从哪个页面枚举来"，而通道页混装别栏条目）。
+   旧判「这类需浏览器渲染」「没有可另走的列表接口」已被这条推翻；`scripts/tax_browser.BrowserSession`
+   那条路保留为接口失效时的兜底（`--browser`），接口不通时 `build` 会自动降级过去并在回显写清。
+   两个实测形状别改：**表单体**（JSON 体直接 400，网关真址 `/owssearch/content`）、
+   **日期是 epoch 毫秒**（按 UTC+8 折算，不取本机时区，否则换台机器会折出前一天）。
 
 落地页 `lawrules/index.html` 还把「最新业务规则」约 122 条内联 SSR 出来，`build --snapshot`
 把它们并入索引，作为交易所自律规则的快照（不需要浏览器）。
@@ -57,13 +66,14 @@ python szse.py categories
 ### 2) 建索引
 
 ```bash
-python szse.py build                 # 只建标准库通道（快、无浏览器）
+python szse.py build                 # SSR 七通道 + 业务规则十一通道（全走列表接口，无浏览器）
 python szse.py build --snapshot      # 再并入落地页最新规则快照
-python szse.py build --browser       # 再补"本所业务规则"通道（需 playwright+浏览器）
+python szse.py build --browser       # 业务规则那十一通道改用浏览器渲染（接口失效时的兜底路）
 python szse.py build --browser --channel stock   # 只补一个业务规则通道
 ```
 
-回显 `total` 与逐通道条数；playwright 不可用时浏览器通道记 0 并写明原因，不影响其余。
+回显 `total` 与逐通道条数（业务规则那批 render 标 `api`，浏览器兜底时标 `browser`）；
+接口不通时自动降级走浏览器、浏览器也不可用则该通道记 0 并写明原因，不影响其余通道。
 
 ### 3) 离线查询
 
@@ -72,7 +82,8 @@ python szse.py query 内幕交易
 python szse.py query 回购 --channel snapshot --limit 10
 ```
 
-返回按发布日期倒序的 `results[]`（title/date/url/channel/channel_cn）。
+返回按发布日期倒序的 `results[]`（title/date/url/channel/channel_cn；走接口枚举来的
+业务规则条目另带 `chnlcode` 与 `navigation` 两枚真栏目归属）。
 
 ### 4) 取某一条正文
 

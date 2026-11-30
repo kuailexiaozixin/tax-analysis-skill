@@ -9,7 +9,7 @@
 `.tmp-inspect\probe40a-run.txt`；搜狗那一路另存三页离线复算，见「检索通道对照」末尾）。
 结构与 2026-10-18 那轮一致，唯一不可复现的是搜狗手机入口那一档（当日已定性为站点侧双重塌）。
 下面记的是最后一轮与前几轮一致的那些读数；之后按主题补轮——站内检索的过滤参数边界、
-栏目表重建（取数时刻记在 `data/shui5_columns.json` 的 `_built_at`）、标签翻页、附件链接、
+栏目表重建（取数时刻记在 `search_source/shui5/shui5_columns.json` 的 `_built_at`）、标签翻页、附件链接、
 检索表单参数白名单与两份提示页指纹（每一档各存了一份页面到本地）、「税屋提示」批注的覆盖率、
 文号括号形态与 `--find-doc` 阶梯、五种时效标记各自的站内总条数与首屏行数、
 带标记那 11 篇的正文读回（量 `repeal_note` 的长度、止期与句内依据文号）、
@@ -53,7 +53,7 @@
 一个不存在的路径、`/e/tags/` 根页、文章页五发**全是 23,682 字节 / HTTP 200 / `_is_waf_page`
 为真**（`arg1` 与 `renderData` 两枚字面都在），POST `/e/search/index.php` 那发 23,683 字节。
 ⇒ 挑战页这一档连「不存在的路径」与「标签根页」都算上，六个地址同一份，尺寸两轮未变。
-**生产判据 `_is_waf_page` 本来就只认那两枚字面、不认字节数**（`scripts/tax_shui5.py`），
+**生产判据 `_is_waf_page` 本来就只认那两枚字面、不认字节数**（`search_source/shui5/tax_shui5.py`），
 所以这一枚从来不是靠字节数判的；本轮补的是「哪些页面的尺寸能当指纹」这条分档，
 分档写在 `search_source/chinatax/NOTE.md` 的 jee2 那段与 `references/source_defects.md`。
 
@@ -95,7 +95,7 @@
 | 两条通道结果交集 | 站内首屏 30 篇、搜狗首屏 8 篇，按文章 ID 归一后**同一篇 2 篇**（1972、9403）、并集 36 篇 | 两路排序不同，是互补不是互为备份。2026-10-23 一轮探针读数；只比了这一个词的首屏，不当站点常数 | 比对由探针第 5 项完成，无需手工核 |
 
 **2026-11-26 复量：搜狗那一路当天取不出这一站的任何直链，第 4/5 项的旧读数（8 条、交集 2 篇）不可复现。**
-探针第 4 项「搜狗手机端 site:shui5.cn」报 0 条、`被反爬: False`、`错误: 搜狗返回了结果区，但没有解析出可用直链：页面结构可能改版`；第 5 项交集 0/0。同日另发两发存证页逐把量过（`site:shui5.cn 增值税` 与不带 site 的对照）：三页 178,778 / 156,364 / 283,176 字节、`vrwrap`/`data-url` 全零命中、`a.resultLink` 各 0 / 0 / 1 枚（唯一那枚指向 `baike.sogou.com`，被生产的域名判据正确拒掉），`./id=…/tc?…` 相对跳转址 44/44 全指 sogou 自家，外站直链只剩 React 推荐岛里的 8 枚且不跟 `site:` 走——**搜狗侧「站点无定制结果 + 页面改版」双重塌，不是解析漏**。读数与两档无结果形状的分界记在 `search_source/sogou/NOTE.md`；`channel="auto"` 当天实际只走站内那一路，归因句从「没走成」改成了「0 条」（`site-vr-none` 那一档现判真 0 条，见 `scripts/tax_sogou.py` 的 `_SITE_NONE_CLASS`）。
+探针第 4 项「搜狗手机端 site:shui5.cn」报 0 条、`被反爬: False`、`错误: 搜狗返回了结果区，但没有解析出可用直链：页面结构可能改版`；第 5 项交集 0/0。同日另发两发存证页逐把量过（`site:shui5.cn 增值税` 与不带 site 的对照）：三页 178,778 / 156,364 / 283,176 字节、`vrwrap`/`data-url` 全零命中、`a.resultLink` 各 0 / 0 / 1 枚（唯一那枚指向 `baike.sogou.com`，被生产的域名判据正确拒掉），`./id=…/tc?…` 相对跳转址 44/44 全指 sogou 自家，外站直链只剩 React 推荐岛里的 8 枚且不跟 `site:` 走——**搜狗侧「站点无定制结果 + 页面改版」双重塌，不是解析漏**。读数与两档无结果形状的分界记在 `search_source/sogou/NOTE.md`；`channel="auto"` 当天实际只走站内那一路，归因句从「没走成」改成了「0 条」（`site-vr-none` 那一档现判真 0 条，见 `search_source/sogou/tax_sogou.py` 的 `_SITE_NONE_CLASS`）。
 
 当前 `tax_sogou.sogou_search` 正常入口是 `m.sogou.com/web/searchList.jsp`：
 `HTMLParser` 读 `vrResult`，直链取 `h3` 内 `resultLink` 的 `url` 参数，日期只读 `citeurl` 引用行，
@@ -235,7 +235,7 @@
 | 目录名与栏目的归属**不能按目录名读** | `ShanXiShengCaiShuiFaGui`（classid 175）这一栏的行内栏目名是**陕西省法规**，`category_181`（label 山西）才是**山西省法规**，两个目录的文章链接集合重合 0 条——目录名的拼音串看着像山西，实际不是。判据只认行里的 `column` 字段：`tax_shui5.resolve_column` 的文档串就写这条 |
 | 父栏混子栏 | `DiFangCaiShuiFaGui`（145，地方法规）一页页面里读到 20 个不同的 `column` 名（上海市法规…青海省法规），控件"共 2399 页 76759 条"；`NaShuiPingGu`（30，导航名纳税评估）的行名是税务稽查案例与财税风险控制；`NianDuCaiShuiFaGui`（108，导航名中央法规）的行名是"2026年法规"。**导航名只说明这一栏挂在首页哪个位置，不说明里面是哪一类文章** |
 | 专栏 | 7 个，同样不在 `li.mainlevel` 里：`/s/fcssw`、`grsdssw`、`hhqycssw`、`kjsw`、`qssw`、`qysdssw`、`yhssw`；它们是 `/s/` 路径，不在 47 个 `/article/` 目录里，栏目表不收。落地页形态按 `/s/qysdssw/` 一篇存证复算（归一文本 21,742 字符）：`/article/<目录>/<数字>.html` 那种文章链接 35 条、去重 22 篇，`div.xwt2` 行 **0 个**、「共 X 页 Y 条记录」控件 **0 处**、`<classid>_<页>.html` 分页地址 **0 条**——它是一张专题落地页，`list_column` 那套按行取的判据在这一页上取不出结构化行 |
-| 栏目表 | `data/shui5_columns.json`：47 栏，`nav` 11 个、`label` 47 个（首页锚文本，站点自己截了短，只当别名）、`classid` 全部是整数、`pages`/`records` 取自列表页控件、`columns` 是这一栏页面里出现过的行内栏目名；47 栏 `records` 合计 223,566。由 `python scripts/tax_shui5.py --update-columns` 重建（首页一次 + 每栏一次 = 48 个请求，见「限速与合规」），`--columns` 只读表不发请求。**表不在或改版时不猜**：`resolve_column` 查不到就返回空，`search_native` 报「栏目表里没有」 |
+| 栏目表 | `search_source/shui5/shui5_columns.json`：47 栏，`nav` 11 个、`label` 47 个（首页锚文本，站点自己截了短，只当别名）、`classid` 全部是整数、`pages`/`records` 取自列表页控件、`columns` 是这一栏页面里出现过的行内栏目名；47 栏 `records` 合计 223,566。由 `python search_source/shui5/tax_shui5.py --update-columns` 重建（首页一次 + 每栏一次 = 48 个请求，见「限速与合规」），`--columns` 只读表不发请求。**表不在或改版时不猜**：`resolve_column` 查不到就返回空，`search_native` 报「栏目表里没有」 |
 | 栏目列表页分页 | `/article/<栏目>/<classid>_<页>.html`（例：`/article/ShiWuJiDu/12684_2.html`；**搜狗回链落到这一形时取回来是清单页不是正文**，判据与处置见「缺陷登记」第 9 条）；控件文案「共 178 页 6198 条记录」在 `div.pageWrap > div.pagelist`，北京栏读数即此例。三种常见猜法都无效：`index_2.html`、`list_2.html` 为 404，`?page=2` 返回第 1 页原样（参数被忽略，不报错）。**按 `?page=` 翻栏目的人会拿到第 1 页的全部内容并以为翻完了** |
 | 栏目列表页每页行数 | 按 `div.xwt2` 行取，每页 30–35 行：实务解读栏连读 2 页各 31 行、按 URL 去重后重合 0 条（`probe_shui5.py` 第 10 项 2026-10-18 复测读数；当天 13:38 那一轮是两页 62 行、重合 0，行数每栏每页本就浮动）。**换成整页 `a[title=]` 取链接数行数会偏多**——同一栏目第 1、2 页那样取有 64 条重合（页头推荐区、侧栏与页脚是两页共有的块），所以行判据必须用 `_search_rows` |
 | 文章地址 | `/article/<两位十六进制分片>/<ID>.html`；中间段是哈希分桶，与栏目无关。**但「长得像文章地址」不等于「就是文章页」**：同一层路径还有栏目分页那种 `/article/<拼音栏目名>/<classid>_<页>.html`（下一行），两形只差最后一段的写法。2026-11-29 实测搜狗索引给「研发费用加计扣除」的三枚回链全是后一种 |
@@ -338,7 +338,7 @@
    `blocked_by: sogou`；站内跑通了仍是 0 条，就归税屋自己，不甩给搜狗。
    用例：`TestShui5ChannelRouting`、`TestAggregatorShui5Attribution`。
 4. **检索只能取首屏、栏目查不到名** → `search_native` 的 `fetch_all` 按页面总条数翻到底
-   （`--all`），`data/shui5_columns.json` + `resolve_column`/`classid_spec` 把栏目名、
+   （`--all`），`search_source/shui5/shui5_columns.json` + `resolve_column`/`classid_spec` 把栏目名、
    目录名、短标签换算成 classid；换算不出来就整体报缺，不用半截限定凑一条看着像收窄了
    其实没有的命令。用例：`TestShui5ScopedSearch`（11 条，钉换算与下推的关系）、
    `TestShui5ColumnTable`（4 条，钉随仓库发货的那份表）。2026-10-18 在临时副本树里

@@ -51,8 +51,12 @@ DOCS = (("SKILL.md", "README.md")
                 for base in DOC_ROOTS
                 for p in sorted(base.glob("*/SKILL.md"))))
 
-# 文档里形如  scripts/xxx.py "关键词" --flag 的命令；取到文件名与其后的同行文本
-_CMD_RE = re.compile(r"scripts/([A-Za-z0-9_]+\.py)([^\n`]*)")
+# 文档里形如  scripts/xxx.py "关键词" --flag 的命令；取到脚本路径与其后的同行文本。
+# 3.62.62 起源专属脚本住在 search_source/<源>/xxx.py，两种写法都得认。
+# 关键：**按文档写出的那条路径去解析，不做"按文件名兜底找"的别名**。旧路径
+# 写在新位置就该报红——这道尺的价值正在于"文档里那条命令能被原样执行"，
+# 一旦允许按名字乱猜，它就退化成只查参数名、不查路径的死尺。
+_CMD_RE = re.compile(r"(?<![\w/.])(scripts/[A-Za-z0-9_]+\.py|search_source/[A-Za-z0-9_-]+/[A-Za-z0-9_]+\.py)([^\n`]*)")
 # 长选项与短选项；用负向后顾避免把 --a--b 这种粘连切碎
 _FLAG_RE = re.compile(r"(?<![\w-])(--[A-Za-z][\w-]*|-[A-Za-z])(?![\w-])")
 
@@ -103,13 +107,30 @@ def _flags_of(script: Path):
     return flags, None
 
 
+def all_scripts():
+    """仓库里全部可执行脚本，交回 {仓库相对路径: Path}。
+
+    键用相对路径而不是文件名：七枚源脚本搬走之后，同名文件在两根里不会撞，
+    但"scripts/tax_shui5.py"与"search_source/shui5/tax_shui5.py"必须能区分——
+    文档写哪条就得查哪条。
+    """
+    out = {}
+    for script in sorted(SCRIPTS_DIR.glob("*.py")):
+        out[script.relative_to(PROJECT_ROOT).as_posix()] = script
+    if SOURCE_DIR.is_dir():
+        for sub in sorted(SOURCE_DIR.glob("*/")):
+            for script in sorted(sub.glob("*.py")):
+                out[script.relative_to(PROJECT_ROOT).as_posix()] = script
+    return out
+
+
 def _flag_sets_by_script():
     """全部脚本 → 各自声明的选项集合；静态取不到参数表的脚本直接略过。"""
     out = {}
-    for script in sorted(SCRIPTS_DIR.glob("*.py")):
+    for rel, script in sorted(all_scripts().items()):
         flags, _why = _flags_of(script)
         if flags is not None:
-            out[script.name] = flags
+            out[rel] = flags
     return out
 
 
@@ -122,7 +143,7 @@ def _check_orphan_flag_groups(doc, text, by_script):
     problems = []
     for lineno, line in enumerate(text.splitlines(), 1):
         for seg in _INLINE_RE.findall(line):
-            if "scripts/" in seg or ".py" in seg:
+            if "scripts/" in seg or "search_source/" in seg or ".py" in seg:
                 continue          # 带脚本名的片段归 main 里那条命令级规则管
             flags = {f for f in _FLAG_RE.findall(seg) if f not in _IMPLICIT}
             if len(flags) < 2:
@@ -151,11 +172,11 @@ def main():
         text = path.read_text(encoding="utf-8")
         for m in _CMD_RE.finditer(text):
             name, tail = m.group(1), m.group(2)
-            script = SCRIPTS_DIR / name
+            script = PROJECT_ROOT / name
             if not script.exists():
                 if name not in mentioned:
                     mentioned.add(name)
-                    problems.append(f"{doc}：引用了不存在的 scripts/{name}")
+                    problems.append(f"{doc}：引用了不存在的 {name}")
                 continue
             wanted = {f for f in _FLAG_RE.findall(tail) if f not in _IMPLICIT}
             if not wanted:
@@ -170,13 +191,13 @@ def main():
             missing = sorted(f for f in wanted if f not in flags)
             if missing:
                 problems.append(
-                    f"{doc}：scripts/{name} 用了 {'、'.join(missing)}，"
+                    f"{doc}：{name} 用了 {'、'.join(missing)}，"
                     f"但代码里没有这个参数")
 
         problems.extend(_check_orphan_flag_groups(doc, text, by_script))
 
-    print(f"文档-代码契约检查（{'、'.join(DOCS)} → scripts/）")
-    print(f"  抽查脚本 {len(checked)} 个，全部脚本 {len(list(SCRIPTS_DIR.glob('*.py')))} 个")
+    print(f"文档-代码契约检查（{'、'.join(DOCS)} → scripts/ 与 search_source/*）")
+    print(f"  抽查脚本 {len(checked)} 个，全部脚本 {len(all_scripts())} 个")
     for s in skips:
         print(f"  [SKIP] {s}")
     if problems:

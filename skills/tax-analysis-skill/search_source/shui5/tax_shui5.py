@@ -46,7 +46,7 @@ NPC 法规库里查不到的实操层内容，是四源之外的必要补充。
 所以行判据与检索结果页共用 `_search_rows`）：
   栏目清单 `list_column`：地址是 `/article/<目录>/<classid>_<页>.html`，`?page=` 会被
     忽略并返回第 1 页原样；页数条数读页面控件「共 X 页 Y 条记录」。47 个栏目的
-    目录名、classid、页数条数与行内栏目名存在 data/shui5_columns.json，由
+    目录名、classid、页数条数与行内栏目名存在 search_source/shui5/shui5_columns.json，由
     `--update-columns` 逐栏读一次列表页重建——目录名猜不得：45 个拼音串里有
     5 个被站点截断（`GuangDongShengCaiShuiFaGu`）、4 个是站点自己的拼法
     （`NinBoShiFaGui` 宁波、`ShenZhengShiFaGui` 深圳），另有英文的 `Bulletin`
@@ -87,6 +87,25 @@ import requests
 import urllib3
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+# 3.62.62：本文件随源迁进 search_source/。共享层（tax_http/tax_cache/…）仍在
+# scripts/，兄弟源（例：shui5 调 sogou）在 search_source/ 的别的目录里，所以扁平
+# import 需要这两枚路径。守卫是必需的：三仓 runtime 里这一层是按 scripts/<name>.py
+# 平铺的快照（2026-11-30 实测），那一侧没有 search_source/、也没有 tax_srcpath.py，
+# 下面这段在快照里必须整段惰性——import 失败就什么也不做。
+# 块内名字带 _SP_ 前缀，理由同入口那枚（别撞文件自有的短名）。
+import os as _SP_OS
+import sys as _SP_SYS
+_SP_SELF = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
+_SP_ROOT = _SP_OS.path.dirname(_SP_OS.path.dirname(_SP_SELF))
+for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
+    if _SP_OS.path.isdir(_SP_P) and _SP_P not in _SP_SYS.path:
+        _SP_SYS.path.insert(0, _SP_P)
+try:
+    import tax_srcpath as _shared_path
+except ImportError:
+    pass
+else:
+    _shared_path.install()
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import tax_cache  # noqa: E402
@@ -132,7 +151,11 @@ SEARCH_MAX_PAGES = 6
 # 没有它取全会翻上千页。到了上限会在 _status 里写明只取了前若干条。
 SEARCH_ALL_MAX_PAGES = 20
 # 栏目列表页：分页形态是 <classid>_<页>.html，控件文案「共 178 页 6198 条记录」
-COLUMN_PAGES = SCRIPT_DIR.parent / "data" / "shui5_columns.json"
+COLUMN_PAGES = SCRIPT_DIR / "shui5_columns.json"
+if not COLUMN_PAGES.exists():
+    # 三仓 runtime 的快照布局是 runtime/scripts/ + runtime/data/，脚本与栏目表
+    # 分居两处；仓库里两者同目录。MANIFEST 仍按 data/shui5_columns.json 记这枚字节。
+    COLUMN_PAGES = SCRIPT_DIR.parent / "data" / "shui5_columns.json"
 TAG_RESULT = SHUI5_BASE + "e/tags/"
 # 续页上限：正文页码列表按篇给出，正常长文不到这个数；上限只防站点页码异常时把连读拖长
 MAX_CONTINUATION_PAGES = 12
@@ -697,7 +720,7 @@ def search_native(keyword: str, size: int = 5, session: requests.Session | None 
 
     限定一律下推到服务端。三个过滤维度（栏目、发布日期区间、匹配域）的实测边界
     （2026-10-18，逐项读数记在 `search_source/shui5/NOTE.md`）：
-      classid    栏目限定，取值见 data/shui5_columns.json；多个用逗号（`152,12673`
+      classid    栏目限定，取值见 search_source/shui5/shui5_columns.json；多个用逗号（`152,12673`
                  与 `北京,深圳` 等价），竖线与 classid[] 形态站点不认；
                  父栏覆盖子栏（同一个词限到 145 地方法规 170 条，首屏 30 行里
                  4 行的行内栏目名是北京市法规）。
@@ -729,7 +752,7 @@ def search_native(keyword: str, size: int = 5, session: requests.Session | None 
         size: 返回条数上限，超过一页时按 page 继续取
         session: 已过 WAF 的会话；传空则自己过一次
         gap: 翻页与重试之间的间隔秒数，不低于站点自己声明的 2 秒
-        classid: 栏目限定，传 classid、栏目名或目录名（查 data/shui5_columns.json 换算）；
+        classid: 栏目限定，传 classid、栏目名或目录名（查 search_source/shui5/shui5_columns.json 换算）；
                  多个用逗号，每段各自换算，任一段查不到就整体报缺
         date_from: 发布日期起（YYYY-MM-DD），须与 date_to 成对才起作用
         date_to: 发布日期止（YYYY-MM-DD）
@@ -764,7 +787,7 @@ def search_native(keyword: str, size: int = 5, session: requests.Session | None 
             # 3.62.26 契约：参数在发出前就被拦掉也是"这一轮没取到"，必须带键，
             # 否则消费面只能退回去认 _status 的"没走成"三个字——那是文本判据。
             return {"results": [], "total": None, "_fetch_failed": True,
-                    "_status": f"没走成：栏目表 data/shui5_columns.json 里没有「{classid}」，"
+                    "_status": f"没走成：栏目表 search_source/shui5/shui5_columns.json 里没有「{classid}」，"
                                f"或其中某一段查不到"}
         classid = cid
     try:
@@ -1293,7 +1316,7 @@ def find_by_doc_number(doc_number: str, session: requests.Session | None = None,
 
 
 def load_columns() -> list:
-    """读 data/shui5_columns.json。表不在就返回空列表——栏目只能从表里查，不作猜。"""
+    """读 search_source/shui5/shui5_columns.json。表不在就返回空列表——栏目只能从表里查，不作猜。"""
     if not COLUMN_PAGES.exists():
         return []
     try:
@@ -1388,7 +1411,7 @@ def list_column(column, pages: int = 1, session: requests.Session | None = None,
     `<classid>_<页>.html` 形态。
 
     Args:
-        column: 目录名、导航名、classid 或行内栏目名，查 data/shui5_columns.json
+        column: 目录名、导航名、classid 或行内栏目名，查 search_source/shui5/shui5_columns.json
         pages: 从第 1 页起连读几页；每页 30–35 行
         session: 已过 WAF 的会话，多篇连读时传进来
         gap: 页间隔
@@ -1401,7 +1424,7 @@ def list_column(column, pages: int = 1, session: requests.Session | None = None,
     if not row:
         return {"results": [], "_read_pages": 0,
                 "_status": f"没走成：栏目表里没有「{column}」；"
-                           f"表缺失或改版时跑 python scripts/tax_shui5.py --update-columns"}
+                           f"表缺失或改版时跑 python search_source/shui5/tax_shui5.py --update-columns"}
     # 翻页地址是 `<classid>_<页>.html`，这一栏没有可用编号时第 2 页起根本造不出地址
     # （2026-11-24 实测：旧写法拼出 `…/AnHuiShengCaiShuiFaGui/None_2.html` 这种站点上
     # 不存在的地址，读到空页后报成"命中 0 条"，把"这一轮没翻页"说成"这一栏只有这些"）。
@@ -1410,7 +1433,7 @@ def list_column(column, pages: int = 1, session: requests.Session | None = None,
         return {"results": [], "_read_pages": 0, "_column": row,
                 "_status": f"没走成：栏目表里「{row['dir']}」那一行是上一轮没取到的失败行"
                            f"（{row['_error']}），没有可用 classid；"
-                           f"跑 python scripts/tax_shui5.py --update-columns 补这一栏",
+                           f"跑 python search_source/shui5/tax_shui5.py --update-columns 补这一栏",
                 "_error": f"栏目 {row['dir']} 在表里没有 classid（{row['_error']}）"}
     no_page = cid is None
     own = session is None

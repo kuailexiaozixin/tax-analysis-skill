@@ -18,6 +18,21 @@
 """
 
 import os
+import sys
 import tempfile
+from pathlib import Path
 
 os.environ.setdefault("TAX_CACHE_DIR", tempfile.mkdtemp(prefix="tax-pytest-cache-"))
+
+# 3.62.62：源脚本搬进 search_source/<源>/ 之后，`python -m pytest tests` 这一条路
+# 上，测试文件里的 `import tax_search` 不一定有 path（run_all 那条路有 PYTHONPATH、
+# 单文件直跑那条有各自引导层，只有这条是"pytest 直接收集测试目录"）。这里挂一次，
+# 与 run_all 同一口径：只挂真放了 .py 的源目录。
+_ROOT = Path(__file__).resolve().parent.parent
+_HERE = [_ROOT / "scripts"]
+_SRC = _ROOT / "search_source"
+if _SRC.is_dir():
+    _HERE += [p for p in sorted(_SRC.glob("*/")) if p.is_dir() and any(p.glob("*.py"))]
+for _p in _HERE:
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))

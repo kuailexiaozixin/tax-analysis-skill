@@ -32,7 +32,23 @@ from collections import Counter
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPT_DIR.parent.parent / "scripts"))
+# 3.62.62：本探针所在的源已自成一体（脚本与栏目表同目录），但共享层仍在仓库
+# scripts/、兄弟源在 search_source/ 的别的目录里，所以两枚路径都要挂。
+# 名字带 _SP_ 前缀：别撞本文件自有的短名（这轮在 tax_gov_list.py 上栽过一次）。
+import os as _SP_OS
+import sys as _SP_SYS
+_SP_SELF = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
+_SP_ROOT = _SP_OS.path.dirname(_SP_OS.path.dirname(_SP_SELF))
+for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
+    if _SP_OS.path.isdir(_SP_P) and _SP_P not in _SP_SYS.path:
+        _SP_SYS.path.insert(0, _SP_P)
+try:
+    import tax_srcpath as _shared_path
+except ImportError:
+    pass
+else:
+    _shared_path.install()
+
 
 import tax_ctax as C                                  # noqa: E402
 

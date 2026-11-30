@@ -477,12 +477,17 @@ def test_suggest_fgk_is_not_wired_into_the_search_chain():
     接进主链就等于让一个说不清性质的端点影响「有没有这份文件」的结论）。
     CLI 那一支可以调它（人手动问一次联想），但 answer/search 层不许。"""
     root = Path(__file__).resolve().parent.parent
-    src = (root / "scripts" / "tax_web_search.py").read_text(encoding="utf-8")
+    src = (root / "search_source" / "chinatax" / "tax_web_search.py").read_text(encoding="utf-8")
     body = src[src.index("def search_chinatax("):src.index("def _clean(")]
     assert "suggest_fgk(" not in body, "suggest_fgk 不该被 search_chinatax 调用"
+    # 3.62.62：tax_search 搬进 search_source/npc-flk/，另三枚仍在 scripts/，
+    # 所以这里按名字查落点表，不能再拿 scripts/ 一律拼。
+    where = {"tax_search.py": ("search_source", "npc-flk"),
+             "tax_answer.py": ("scripts",), "tax_cases.py": ("scripts",),
+             "tax_aggregator.py": ("scripts",)}
     for name in ("tax_search.py", "tax_answer.py", "tax_cases.py",
                  "tax_aggregator.py"):
-        other = (root / "scripts" / name).read_text(encoding="utf-8")
+        other = (root.joinpath(*where[name]) / name).read_text(encoding="utf-8")
         assert "suggest_fgk" not in other, f"{name} 不该消费联想端点"
     print("  [PASS] suggest_fgk 只在 tax_web_search 里，主链与答句层都没接")
 
@@ -836,7 +841,7 @@ def test_status_note_carries_the_repeal_basis_and_blanks_stay_blank():
     assert note[:W.STATUS_NOTE_LIMIT] == LONG_NOTE[:W.STATUS_NOTE_LIMIT]
 
     # 穿过法规库那一层：tax_fgk 的透传元组漏了这一栏，法规库这一路就还是"没录入"
-    fgk_src = (SCRIPTS / "tax_fgk.py").read_text(encoding="utf-8")
+    fgk_src = (SCRIPTS.parent / "search_source" / "fgk" / "tax_fgk.py").read_text(encoding="utf-8")
     assert '"status_note", "status_note_from"' in fgk_src, "tax_fgk 透传元组没这两枚键"
     saved = tax_fgk.search_chinatax
     try:

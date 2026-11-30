@@ -24,6 +24,7 @@ from pathlib import Path
 TESTS_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = TESTS_DIR.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
+SOURCE_DIR = PROJECT_ROOT / "search_source"
 
 PY = sys.executable
 
@@ -45,12 +46,32 @@ def _gate_env():
         GATE_CACHE_DIR = tempfile.mkdtemp(prefix="tax-gate-cache-")
     env = dict(os.environ)
     env["TAX_CACHE_DIR"] = GATE_CACHE_DIR
+    # 3.62.62：七枚源脚本搬进 search_source/<源>/。门禁是 subprocess 逐文件直跑，
+    # 测试文件里的 `import tax_search` 靠的是各自的引导层；但**测试文件本身**若
+    # 在 sys.path 挂上之前就读 env（例如拼 PYTHONPATH 给被测子进程），这里兜一层
+    # 能让那条路不必每枚文件重写一遍口径。空值不覆盖用户已有的 PYTHONPATH，
+    # 只在没有时建。
+    roots = [str(SCRIPTS_DIR)] + [str(p) for p in sorted(SOURCE_DIR.glob("*/"))
+                                  if p.is_dir() and any(p.glob("*.py"))]
+    cur = env.get("PYTHONPATH", "")
+    parts = [x for x in cur.split(os.pathsep) if x]
+    for r in roots:
+        if r not in parts:
+            parts.append(r)
+    env["PYTHONPATH"] = os.pathsep.join(parts)
     return env
 
 
 def _compile_all():
-    """编译 scripts/ 与 tests/ 下所有 .py，挡住语法错误这道最基本的关。"""
+    """编译 scripts/、search_source/*/ 与 tests/ 下所有 .py，挡住语法错误这道最基本的关。
+
+    search_source/ 必须进编译面：3.62.62 起七枚取数脚本住在那儿，只编译 scripts/
+    就等于"搬出去的文件不再被门禁编译"——语法错误要等到真跑那条命令才炸。
+    """
     targets = sorted(SCRIPTS_DIR.glob("*.py")) + sorted(TESTS_DIR.glob("*.py"))
+    if SOURCE_DIR.is_dir():
+        for sub in sorted(SOURCE_DIR.glob("*/")):
+            targets += sorted(sub.glob("*.py"))
     if not targets:
         return False, "没找到任何 .py 文件"
     r = subprocess.run([PY, "-m", "py_compile", *[str(t) for t in targets]],

@@ -187,21 +187,21 @@ fgk 域的详情页给正文与注释、www 域的 `getFileListByCodeId` 给整�
 
 ```bash
 # 总局站点检索（覆盖站点与法规库条目的录入元数据）
-python scripts/tax_web_search.py "增值税" --size 10
-python scripts/tax_web_search.py "增值税" --in-title --precise --tax-type 增值税
-python scripts/tax_web_search.py "研发费用" --doc-type "财政部 税务总局公告" --doc-year 2023 --doc-no 7
-python scripts/tax_web_search.py "增值税" --cwrq-from 2024-01-01 --cwrq-to 2024-12-31
-python scripts/tax_web_search.py "增值税" --aging 全文有效 --size 8      # 这一枚与下一枚不要同发
-python scripts/tax_web_search.py "增值税" --effect-level 财税文件 --size 8
-python scripts/tax_web_search.py "小微企业" --all-labels                 # 关文件类标签白名单
-python scripts/tax_web_search.py "增值税" --order date_desc --size 8     # 成文日期最新在前（orderBy=1）
+python search_source/chinatax/tax_web_search.py "增值税" --size 10
+python search_source/chinatax/tax_web_search.py "增值税" --in-title --precise --tax-type 增值税
+python search_source/chinatax/tax_web_search.py "研发费用" --doc-type "财政部 税务总局公告" --doc-year 2023 --doc-no 7
+python search_source/chinatax/tax_web_search.py "增值税" --cwrq-from 2024-01-01 --cwrq-to 2024-12-31
+python search_source/chinatax/tax_web_search.py "增值税" --aging 全文有效 --size 8      # 这一枚与下一枚不要同发
+python search_source/chinatax/tax_web_search.py "增值税" --effect-level 财税文件 --size 8
+python search_source/chinatax/tax_web_search.py "小微企业" --all-labels                 # 关文件类标签白名单
+python search_source/chinatax/tax_web_search.py "增值税" --order date_desc --size 8     # 成文日期最新在前（orderBy=1）
 
 # 法规库条目（规章、公告；翻页自适应）
-python scripts/tax_fgk.py "增值税" --size 10
-python scripts/tax_fgk.py "增值税" --size 3 --body                        # 连正文一起取（每条多一次请求）
-python scripts/tax_fgk.py "转让定价" --size 3 --pages 8                   # 关自适应，严格翻满
-python scripts/tax_fgk.py "研发费用" --size 1 --assoc                     # 逐条查关联文件/解读/问答
-python scripts/tax_fgk.py "增值税" --size 5 --cache                       # 清单缓存 TTL 1 小时，正文仍现拉
+python search_source/fgk/tax_fgk.py "增值税" --size 10
+python search_source/fgk/tax_fgk.py "增值税" --size 3 --body                        # 连正文一起取（每条多一次请求）
+python search_source/fgk/tax_fgk.py "转让定价" --size 3 --pages 8                   # 关自适应，严格翻满
+python search_source/fgk/tax_fgk.py "研发费用" --size 1 --assoc                     # 逐条查关联文件/解读/问答
+python search_source/fgk/tax_fgk.py "增值税" --size 5 --cache                       # 清单缓存 TTL 1 小时，正文仍现拉
 
 # 整栏横截面（清单源；先建索引，之后离线查）
 python scripts/tax_gov_list.py sync --channel 财税文件                    # 爬全并重建索引
@@ -257,7 +257,7 @@ python -c "import sys;sys.path.insert(0,'scripts');import tax_web_search as W;pr
 
 ## 命令依赖
 
-上面的命令调 `scripts/tax_web_search.py`、`scripts/tax_fgk.py`、`scripts/tax_gov_list.py` 三个模块。
+上面的命令调 `search_source/chinatax/tax_web_search.py`、`search_source/fgk/tax_fgk.py`、`scripts/tax_gov_list.py` 三个模块。
 它们彼此有内部次序（`tax_fgk` 与 `tax_gov_list` 都从 `tax_web_search` 取 `FGK_MARKER`、
 `AGING_VALUES`、`aging_of` 这些常量与口径，值域只有一套），并共用主技能 `scripts/` 下的
 `tax_http`（统一发请求与短错误行）、`tax_cache`（清单缓存）、`tax_sync`（清单源的爬全与集合 diff）、

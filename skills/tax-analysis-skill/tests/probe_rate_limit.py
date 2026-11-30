@@ -53,6 +53,11 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
+# 3.62.62：本探针要 import 的 tax_search / tax_wechat / tax_sogou 已从 scripts/
+# 搬进 search_source/<源>/，只挂 scripts/ 会当场 ModuleNotFoundError（表现为
+# 台账的 JSON 形态那几枚用例整批 ERROR）。与入口同一口径走 tax_srcpath。
+import tax_srcpath  # noqa: E402
+tax_srcpath.install()
 
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 import requests  # noqa: E402

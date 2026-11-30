@@ -26,11 +26,11 @@ description: |
 | 要什么 | 走哪条 | 前置 |
 |---|---|---|
 | 按关键词找文章，还要每行日期、栏目、文号、发文机关 | `tax_ctax.search_ctax(关键词)`，即 `GET /xy/Search.do` | 无：开放 JSON 接口，不要凭据、不启浏览器 |
-| 在上面这一路上再限定栏目、发布日期区间、只匹配标题，或按总条数取全 | 同一函数的 `node`、`date_from` + `date_to`、`match`、`fetch_all` | 按栏目名限定时要 `data/ctax_columns.json` |
+| 在上面这一路上再限定栏目、发布日期区间、只匹配标题，或按总条数取全 | 同一函数的 `node`、`date_from` + `date_to`、`match`、`fetch_all` | 按栏目名限定时要 `search_source/ctaxnews/ctax_columns.json` |
 | 手上只有一枚文号，要回站内找税网登的那几篇 | `tax_ctax.find_by_doc_number(文号)`，命令行 `--find-doc` | 无 |
 | 不检索，直接把某一栏列表页的清单读几页 | `tax_ctax.list_column(栏目, pages=N)`，命令行 `--list` | 栏目表（按名限定时） |
 | 只读已知 URL 的正文与页面层元信息 | `tax_ctax.fetch_ctax` / `read_articles` | 无 |
-| 这一栏的目录名、nodeID、整栏行数 | `load_columns()` 读 `data/ctax_columns.json` | 读表不发请求；重建（`--update-columns`）才发 |
+| 这一栏的目录名、nodeID、整栏行数 | `load_columns()` 读 `search_source/ctaxnews/ctax_columns.json` | 读表不发请求；重建（`--update-columns`）才发 |
 
 界面那一路走不通，不必启浏览器：首页搜索框的 `onsubmit` 调用了一枚站点没有定义的
 `per_submit`，点下去在请求发出之前就抛 `ReferenceError`；结果壳里那个排序下拉框整块写在
@@ -74,7 +74,7 @@ HTML 注释里，页面上没有能用的排序控件。可用的只有 `/xy/Sea
 **第三步 栏目限定只认叶节点，查不到或有重名就整体报缺**。`nodeID` 给父节点回 0 条而它下面
 确实挂着文章（政策那一族面包屑上的四层 24/672/8196/8210 空词各回 0，最末一层的 8215 回 23），
 这一条写在 `_filter_note` 里，不静默当成"这一栏没有内容"。栏目名换算成 nodeID 只查
-`data/ctax_columns.json`，`column_lookup` 交三种判据：`ok` 一个命中，`ambiguous` 两个以上行对上
+`search_source/ctaxnews/ctax_columns.json`，`column_lookup` 交三种判据：`ok` 一个命中，`ambiguous` 两个以上行对上
 （站点确实有重名栏目，本轮重建的表里「实务分析」「疑难解答」「申报指引」「税务行动」各两行），
 `missing` 表里没有。后两种一律把请求停在发出之前，`_status` 以「没走成」开头并列出候选，
 **不发一条半截限定的命令**——那看着像收窄了其实没有，重名时也不替读者挑一条。
@@ -124,17 +124,17 @@ HTML 注释里，页面上没有能用的排序控件。可用的只有 `/xy/Sea
 
 ```bash
 # 检索并按篇取正文
-python scripts/tax_ctax.py "出口退税" --size 5 --read
-python scripts/tax_ctax.py "研发费用加计扣除" --size 5 --json          # 只要链接与字段
-python scripts/tax_ctax.py "增值税" --match title --size 20           # 只匹配标题
-python scripts/tax_ctax.py "2026年第29号" --match doc_number          # 只匹配文号那一列（站点的 subtitle；q= 会把援引这枚文号的解读文章一起带回）
-python scripts/tax_ctax.py "留抵退税" --column 政策解读 --size 10      # 限定一栏（名称或 nodeID）
-python scripts/tax_ctax.py "增值税" --column 63 --from 2025-01-01 --to 2025-12-31
-python scripts/tax_ctax.py "留抵退税" --all --max-rows 500            # 按 foundNum 翻页，先到 500 行收口
-python scripts/tax_ctax.py --find-doc "财政部 税务总局公告2026年第29号"   # 按文号定位并合并同稿多栏（先走文号窄档一发，回 0 条才回落全文）
-python scripts/tax_ctax.py --list 税案通报 --pages 2     # 不检索，按栏目列表页取清单（交回 0 行不等于这一栏没内容）
-python scripts/tax_ctax.py --columns                                # 打印本地栏目表，不发请求
-python scripts/tax_ctax.py --update-columns                         # 重建栏目表（逐栏目空词计数，声明 102 次＝当期一轮实发，随站点节点数与父栏目数浮动）
+python search_source/ctaxnews/tax_ctax.py "出口退税" --size 5 --read
+python search_source/ctaxnews/tax_ctax.py "研发费用加计扣除" --size 5 --json          # 只要链接与字段
+python search_source/ctaxnews/tax_ctax.py "增值税" --match title --size 20           # 只匹配标题
+python search_source/ctaxnews/tax_ctax.py "2026年第29号" --match doc_number          # 只匹配文号那一列（站点的 subtitle；q= 会把援引这枚文号的解读文章一起带回）
+python search_source/ctaxnews/tax_ctax.py "留抵退税" --column 政策解读 --size 10      # 限定一栏（名称或 nodeID）
+python search_source/ctaxnews/tax_ctax.py "增值税" --column 63 --from 2025-01-01 --to 2025-12-31
+python search_source/ctaxnews/tax_ctax.py "留抵退税" --all --max-rows 500            # 按 foundNum 翻页，先到 500 行收口
+python search_source/ctaxnews/tax_ctax.py --find-doc "财政部 税务总局公告2026年第29号"   # 按文号定位并合并同稿多栏（先走文号窄档一发，回 0 条才回落全文）
+python search_source/ctaxnews/tax_ctax.py --list 税案通报 --pages 2     # 不检索，按栏目列表页取清单（交回 0 行不等于这一栏没内容）
+python search_source/ctaxnews/tax_ctax.py --columns                                # 打印本地栏目表，不发请求
+python search_source/ctaxnews/tax_ctax.py --update-columns                         # 重建栏目表（逐栏目空词计数，声明 102 次＝当期一轮实发，随站点节点数与父栏目数浮动）
 python search_source/ctaxnews/probe_ctaxnews.py                         # 全项复测（声明 219 次请求，第 6、7、8、10、12 项按站点当期读数浮动）
 python search_source/ctaxnews/probe_ctaxnews.py --fast                  # 同上但不重建栏目表（117 次）
 python search_source/ctaxnews/probe_ctaxnews.py --items 3,5 --keyword 留抵退税   # 只跑值域与栏目两档

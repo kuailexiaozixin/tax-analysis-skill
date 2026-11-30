@@ -201,7 +201,7 @@ rowspan 的"产品种类"被带到它盖住的每一行：
 | 工作通知 | 190 | **只有空串 190** | **0** |
 
 归零的是后三档，不是"效力等级这一维"整体：前五档名下有时效录入，同发是正常的交集。
-所以判据按档不按维——`scripts/tax_web_search.py` 的 `AGING_UNRECORDED_LEVELS` 收这三档，
+所以判据按档不按维——`search_source/chinatax/tax_web_search.py` 的 `AGING_UNRECORDED_LEVELS` 收这三档，
 `build_filters` 在与 `aging` 同给时在发出前抛 `ValueError`，另五档照发。换「留抵退税」
 （基线 58）交叉复认：财税文件单发 15（桶只有空串 14+`"null"` 1）、工作通知单发 9（只有空串 9），
 两档同发仍为 0——跟着这一族走，不跟着检索词走。同一轮 `税务部门规章`×`全文有效` 在「留抵退税」
@@ -595,12 +595,12 @@ flk 那一路相反——`pageSize` 照请求给行：同一枚「环境保护�
 ```bash
 # 1. 值域常量与命令行回显（零请求）
 python -c "import sys;sys.path.insert(0,'scripts');import tax_web_search as W;print(W.AGING_VALUES);print(W.EFFECT_LEVEL_VALUES);print(W.ORDER_VALUES);print(W.FILE_LABELS)"
-python scripts/tax_web_search.py --help
+python search_source/chinatax/tax_web_search.py --help
 
 # 2. search5 单发一枚参数：按第三节那张表的口径重发，读 searchResultAll.total
-python scripts/tax_web_search.py "增值税" --aging 全文有效 --size 1        # 只改这一枚，比对当日基线
-python scripts/tax_web_search.py "增值税" --effect-level 财税文件 --size 1
-python scripts/tax_web_search.py "增值税" --size 20                        # 翻页基准那一档看回显页码
+python search_source/chinatax/tax_web_search.py "增值税" --aging 全文有效 --size 1        # 只改这一枚，比对当日基线
+python search_source/chinatax/tax_web_search.py "增值税" --effect-level 财税文件 --size 1
+python search_source/chinatax/tax_web_search.py "增值税" --size 20                        # 翻页基准那一档看回显页码
 
 # 3. 站点那两份脚本重取（第四节逐行读数的依据就是这两份）
 curl -s -o getSearch.js https://fgk.chinatax.gov.cn/zcfgk/xhtml/js/getSearch.js
@@ -618,8 +618,8 @@ python -c "import sys;sys.path.insert(0,'scripts');import tax_web_search as W;pr
 #    Referer 加不加不参与，所以别拿无头浏览器验这一发的可达性）
 
 # 7. 行业那一维（2026-11-27 接进来）：先发 --industry 的域外值看拦不拦，再发值域内一档读 total
-python -X utf8 scripts/tax_web_search.py "增值税" --industry 不存在的行业   # 应在发请求前 ValueError
-python -X utf8 scripts/tax_web_search.py "增值税" --industry 社会民生       # 当日 70 条（基线 1910）
+python -X utf8 search_source/chinatax/tax_web_search.py "增值税" --industry 不存在的行业   # 应在发请求前 ValueError
+python -X utf8 search_source/chinatax/tax_web_search.py "增值税" --industry 社会民生       # 当日 70 条（基线 1910）
 #    十一档值域以结果页 `<ul class="hyfl">` 那串列表锚为准（第 3 步取回的 HTML 里 grep hyfl）；
 #    分面比控件多出来的 null 档本层不发，理由见第三节那一段
 ```

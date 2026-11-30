@@ -25,6 +25,8 @@ os.environ["PYTHONIOENCODING"] = "utf-8"
 
 SCRIPT_DIR = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPT_DIR))
+import tax_srcpath as _srcpath  # noqa: E402
+_srcpath.install()  # 3.62.62 起 tax_search 等七枚在 search_source/<源>/
 
 import tax_search  # noqa: E402
 from tax_search import NpcSerialGate  # noqa: E402
@@ -86,6 +88,8 @@ def test_cross_process_mutual_exclusion():
     child_code = (
         "import sys, time\n"
         f"sys.path.insert(0, r'{SCRIPT_DIR}')\n"
+        "import tax_srcpath as _sp\n"
+        "_sp.install()\n"
         "from tax_search import NpcSerialGate\n"
         f"g = NpcSerialGate(path=r'{lock_path}', timeout=30)\n"
         "with g:\n"

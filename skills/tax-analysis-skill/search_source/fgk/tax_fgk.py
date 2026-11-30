@@ -55,6 +55,25 @@ from urllib.parse import unquote, urlparse
 import requests
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+# 3.62.62：本文件随源迁进 search_source/。共享层（tax_http/tax_cache/…）仍在
+# scripts/，兄弟源（例：shui5 调 sogou）在 search_source/ 的别的目录里，所以扁平
+# import 需要这两枚路径。守卫是必需的：三仓 runtime 里这一层是按 scripts/<name>.py
+# 平铺的快照（2026-11-30 实测），那一侧没有 search_source/、也没有 tax_srcpath.py，
+# 下面这段在快照里必须整段惰性——import 失败就什么也不做。
+# 块内名字带 _SP_ 前缀，理由同入口那枚（别撞文件自有的短名）。
+import os as _SP_OS
+import sys as _SP_SYS
+_SP_SELF = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
+_SP_ROOT = _SP_OS.path.dirname(_SP_OS.path.dirname(_SP_SELF))
+for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
+    if _SP_OS.path.isdir(_SP_P) and _SP_P not in _SP_SYS.path:
+        _SP_SYS.path.insert(0, _SP_P)
+try:
+    import tax_srcpath as _shared_path
+except ImportError:
+    pass
+else:
+    _shared_path.install()
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import tax_http

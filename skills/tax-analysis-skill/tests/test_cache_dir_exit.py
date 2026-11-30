@@ -49,6 +49,10 @@ import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 expect = Path(sys.argv[2])
+# 3.62.62 起 tax_sogou 在 search_source/sogou/：显式挂引导层，
+# 不靠上一行 import 顺路把它带进 path（那会让本用例依赖导入顺序）。
+import tax_srcpath as _sp
+_sp.install()
 import tax_detail
 import tax_sogou
 print("detail_module", tax_detail._detail_cache.dir == expect)

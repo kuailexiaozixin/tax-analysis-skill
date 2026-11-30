@@ -26,19 +26,19 @@
 
 ```bash
 # 政策查询 — 标题检索
-python scripts/tax_search.py "<关键词>" --status 3 --size 20
+python search_source/npc-flk/tax_search.py "<关键词>" --status 3 --size 20
 
 # 已知法规名 — 精确匹配，本体法名已知时必须用它
-python scripts/tax_search.py "<完整法规名>" --exact --status 3
+python search_source/npc-flk/tax_search.py "<完整法规名>" --exact --status 3
 
 # 最新政策 — 按公布日期排序
-python scripts/tax_search.py "<关键词>" --sort date --size 20
+python search_source/npc-flk/tax_search.py "<关键词>" --sort date --size 20
 
 # 特定时间段政策
-python scripts/tax_search.py "<关键词>" --from 2024-01-01 --sort date
+python search_source/npc-flk/tax_search.py "<关键词>" --from 2024-01-01 --sort date
 
 # 看已废止版本（用户明确要求"含已废止/看历史版本"时才用）
-python scripts/tax_search.py "<关键词>" --status 1 --size 20
+python search_source/npc-flk/tax_search.py "<关键词>" --status 1 --size 20
 # 已修改 / 尚未生效同理：--status 2、--status 4
 ```
 
@@ -93,12 +93,12 @@ python scripts/tax_search.py "<关键词>" --status 1 --size 20
 ## L2：总局法规库与站点（规章与公告）
 
 ```bash
-python scripts/tax_fgk.py "<关键词>" --size 10            # 只要目录（翻页自适应）
-python scripts/tax_fgk.py "<关键词>" --size 3 --body      # 同时取正文
-python scripts/tax_fgk.py "转让定价" --size 3 --pages 8    # 严格翻满 8 页（关自适应）
+python search_source/fgk/tax_fgk.py "<关键词>" --size 10            # 只要目录（翻页自适应）
+python search_source/fgk/tax_fgk.py "<关键词>" --size 3 --body      # 同时取正文
+python search_source/fgk/tax_fgk.py "转让定价" --size 3 --pages 8    # 严格翻满 8 页（关自适应）
 
 # 总局站点检索（覆盖总局站点与 fgk 法规库）
-python scripts/tax_web_search.py "<关键词>" --size 10
+python search_source/chinatax/tax_web_search.py "<关键词>" --size 10
 ```
 
 **必须翻页，不能只读第一页**。总局检索接口把 `pageSize` 卡在 10 条，传 20/60/100
@@ -203,36 +203,36 @@ NPC 法规库那个接口（`tax_search.py`）经实测是**从 1 起算**，两
 
 ```bash
 # 站点检索：仅标题 + 精准分词 + 税种分面
-python scripts/tax_web_search.py "增值税" --in-title --precise --tax-type 增值税
+python search_source/chinatax/tax_web_search.py "增值税" --in-title --precise --tax-type 增值税
 
 # 已知文件名与文号时定点收口（文种带空格也能过，内部空白会被去掉）
-python scripts/tax_web_search.py "研发费用" --doc-type "财政部 税务总局公告" \
+python search_source/chinatax/tax_web_search.py "研发费用" --doc-type "财政部 税务总局公告" \
     --doc-year 2023 --doc-no 7
 
 # 成文日期区间：命令行只收 YYYY-MM-DD，发出去前补成整点时间戳（全站基数下 2024 全年收到 207 条；
 # 不补时间戳的那一发量的不是区间，见 search_source/chinatax/NOTE.md 第三节）
-python scripts/tax_web_search.py "增值税" --cwrq-from 2024-01-01 --cwrq-to 2024-12-31
+python search_source/chinatax/tax_web_search.py "增值税" --cwrq-from 2024-01-01 --cwrq-to 2024-12-31
 
 # 按录入的时效或效力等级收窄（取值域就是命令行回显的那几档，域外值发请求前就报错；
 # 这两维在文件类标签基数下各收到多少，读 NOTE.md 第四节那张表）
-python scripts/tax_web_search.py "增值税" --aging 全文有效
-python scripts/tax_web_search.py "增值税" --effect-level 财税文件
+python search_source/chinatax/tax_web_search.py "增值税" --aging 全文有效
+python search_source/chinatax/tax_web_search.py "增值税" --effect-level 财税文件
 
 # 行业分类（十一档；值域是页面「行业分类」控件那一串，不是响应分面那十二档——
 # 分面多出来的 null 档本层不发，理由见 search_source/chinatax/NOTE.md 第三节那一段）
-python scripts/tax_web_search.py "增值税" --industry 社会民生
+python search_source/chinatax/tax_web_search.py "增值税" --industry 社会民生
 
 # 换排序：date_desc 发的是 orderBy=1（成文日期最新在前；orderBy=2 排的是类别不是日期）
-python scripts/tax_web_search.py "增值税" --order date_desc --size 8
+python search_source/chinatax/tax_web_search.py "增值税" --order date_desc --size 8
 
 # 要连新闻、视频、各地动态一起搜时才关白名单（关掉后基数换成全站那一档，两档的成分对比见 NOTE.md 第二节）
-python scripts/tax_web_search.py "小微企业" --all-labels
+python search_source/chinatax/tax_web_search.py "小微企业" --all-labels
 
 # 法规库清单同样可下推维度（把翻页窗口对准法规文件；栏目与分面那批读数在 search_source/chinatax/NOTE.md 第二节）
-python scripts/tax_fgk.py "增值税" --tax-type 增值税 --pages 5
+python search_source/fgk/tax_fgk.py "增值税" --tax-type 增值税 --pages 5
 
 # 逐条查关联文件/解读/问答（每条多一次 POST，不依赖 --body、不进缓存）
-python scripts/tax_fgk.py "研发费用" --size 1 --assoc
+python search_source/fgk/tax_fgk.py "研发费用" --size 1 --assoc
 ```
 
 五条要记住的：
@@ -256,12 +256,12 @@ python scripts/tax_fgk.py "研发费用" --size 1 --assoc
 
 ```bash
 # 指定站点
-python scripts/tax_sogou.py "<关键词>" --site chinatax.gov.cn --size 10
-python scripts/tax_sogou.py "<关键词>" --site gov.cn --size 10
-python scripts/tax_sogou.py "<关键词>" --site <省>.chinatax.gov.cn --size 10
+python search_source/sogou/tax_sogou.py "<关键词>" --site chinatax.gov.cn --size 10
+python search_source/sogou/tax_sogou.py "<关键词>" --site gov.cn --size 10
+python search_source/sogou/tax_sogou.py "<关键词>" --site <省>.chinatax.gov.cn --size 10
 
 # 全网（不限定站点）
-python scripts/tax_sogou.py "<关键词> 税收 政策解读" --size 10
+python search_source/sogou/tax_sogou.py "<关键词> 税收 政策解读" --size 10
 ```
 
 省局子站（shenzhen/shanghai/beijing/guizhou 等）与地方文件走这一层，
@@ -288,27 +288,27 @@ python scripts/tax_sogou.py "<关键词> 税收 政策解读" --size 10
 ## L4：税屋与公众号（实务案例与解读）
 
 ```bash
-python scripts/tax_shui5.py "<词一>" "<词二>" "<词三>" --size 5    # 同专题多词一轮：按 URL 去重成一张候选清单，先看过再决定读哪几篇（这一档不取正文就不必过 WAF）
-python scripts/tax_shui5.py "<词一>" "<词二>" "<词三>" --size 5 --read  # 同上并把去重后的正文合成一次连读，WAF 只过一次
-python scripts/tax_shui5.py "<关键词>" --size 5 --read    # 税屋：连正文一起取（推荐）
-python scripts/tax_shui5.py "<关键词>" --channel sogou --size 5    # 只走搜狗 site:，不要凭据、不启浏览器
-python scripts/tax_shui5.py "<关键词>" --channel native --size 5   # 只走站内搜索，带日期/摘要/栏目
-python scripts/tax_shui5.py "<关键词>" --channel native --column 北京,深圳 --size 20  # 限定栏目
-python scripts/tax_shui5.py "<关键词>" --channel native --from 2025-01-01 --to 2025-12-31  # 区间要成对
-python scripts/tax_shui5.py "<关键词>" --channel native --match title --all  # 只匹配标题，按总数翻到底
-python scripts/tax_shui5.py --list 实务解读 --pages 2     # 不检索，按栏目读它的清单
-python scripts/tax_shui5.py --tag 增值税法 --pages 2      # 不检索，按站点标签读清单
-python scripts/tax_shui5.py --columns                     # 打印栏目表（目录名/classid/页数条数），不发请求
-python scripts/tax_shui5.py --find-doc "财税[2019]13号"   # 只有一枚文号时回站内定位（默认交 20 条候选）
-python scripts/tax_ctax.py "<关键词>" --size 5 --read       # 中国税网：连正文一起取（无凭据、不启浏览器）
-python scripts/tax_ctax.py "<关键词>" --column 政策解读 --size 10   # 限定一栏（栏目名或 nodeID，只认叶节点）
-python scripts/tax_ctax.py "<关键词>" --from 2025-01-01 --to 2025-12-31  # 两枚各自独立，单给一侧照常收
-python scripts/tax_ctax.py "<关键词>" --match title --all --max-rows 500  # 只匹配标题，翻到底但最多取 500 行
-python scripts/tax_ctax.py --find-doc "财政部 税务总局公告2026年第29号"   # 按文号定位并把一稿多栏并成一条
-python scripts/tax_ctax.py --list 税案通报 --pages 2         # 不检索，按栏目列表页读清单（最只读到第 10 页，每页行数随模板浮动）
-python scripts/tax_ctax.py --columns                        # 打印本地栏目表，不发请求
-python scripts/tax_wechat.py "<关键词>" --size 5 --read   # 公众号：连正文一起取
-python scripts/tax_wechat.py "<关键词>" --time-filter 1m   # 只看近一月（只认 1d/1w/1m/1y，越界不发请求）
+python search_source/shui5/tax_shui5.py "<词一>" "<词二>" "<词三>" --size 5    # 同专题多词一轮：按 URL 去重成一张候选清单，先看过再决定读哪几篇（这一档不取正文就不必过 WAF）
+python search_source/shui5/tax_shui5.py "<词一>" "<词二>" "<词三>" --size 5 --read  # 同上并把去重后的正文合成一次连读，WAF 只过一次
+python search_source/shui5/tax_shui5.py "<关键词>" --size 5 --read    # 税屋：连正文一起取（推荐）
+python search_source/shui5/tax_shui5.py "<关键词>" --channel sogou --size 5    # 只走搜狗 site:，不要凭据、不启浏览器
+python search_source/shui5/tax_shui5.py "<关键词>" --channel native --size 5   # 只走站内搜索，带日期/摘要/栏目
+python search_source/shui5/tax_shui5.py "<关键词>" --channel native --column 北京,深圳 --size 20  # 限定栏目
+python search_source/shui5/tax_shui5.py "<关键词>" --channel native --from 2025-01-01 --to 2025-12-31  # 区间要成对
+python search_source/shui5/tax_shui5.py "<关键词>" --channel native --match title --all  # 只匹配标题，按总数翻到底
+python search_source/shui5/tax_shui5.py --list 实务解读 --pages 2     # 不检索，按栏目读它的清单
+python search_source/shui5/tax_shui5.py --tag 增值税法 --pages 2      # 不检索，按站点标签读清单
+python search_source/shui5/tax_shui5.py --columns                     # 打印栏目表（目录名/classid/页数条数），不发请求
+python search_source/shui5/tax_shui5.py --find-doc "财税[2019]13号"   # 只有一枚文号时回站内定位（默认交 20 条候选）
+python search_source/ctaxnews/tax_ctax.py "<关键词>" --size 5 --read       # 中国税网：连正文一起取（无凭据、不启浏览器）
+python search_source/ctaxnews/tax_ctax.py "<关键词>" --column 政策解读 --size 10   # 限定一栏（栏目名或 nodeID，只认叶节点）
+python search_source/ctaxnews/tax_ctax.py "<关键词>" --from 2025-01-01 --to 2025-12-31  # 两枚各自独立，单给一侧照常收
+python search_source/ctaxnews/tax_ctax.py "<关键词>" --match title --all --max-rows 500  # 只匹配标题，翻到底但最多取 500 行
+python search_source/ctaxnews/tax_ctax.py --find-doc "财政部 税务总局公告2026年第29号"   # 按文号定位并把一稿多栏并成一条
+python search_source/ctaxnews/tax_ctax.py --list 税案通报 --pages 2         # 不检索，按栏目列表页读清单（最只读到第 10 页，每页行数随模板浮动）
+python search_source/ctaxnews/tax_ctax.py --columns                        # 打印本地栏目表，不发请求
+python search_source/wechat/tax_wechat.py "<关键词>" --size 5 --read   # 公众号：连正文一起取
+python search_source/wechat/tax_wechat.py "<关键词>" --time-filter 1m   # 只看近一月（只认 1d/1w/1m/1y，越界不发请求）
 python scripts/tax_browser.py --check                     # 探测本机已装浏览器，不下载
 ```
 
@@ -316,7 +316,7 @@ python scripts/tax_browser.py --check                     # 探测本机已装�
 `--channel auto` 撞上它们时会自动换成站内并在 `_channels` 里写明"这一轮没问过搜狗"。
 `--list` / `--tag` 完全不检索，是把站点自己的组织方式（栏目、标签）当成入口用；
 两者取回的行与检索结果同形。`--column` 认目录名、导航名、首页短标签或 classid，
-多个用逗号，换算只查 `data/shui5_columns.json`，查不到就整体报缺而不发半截限定的命令。
+多个用逗号，换算只查 `search_source/shui5/shui5_columns.json`，查不到就整体报缺而不发半截限定的命令。
 
 这一层回答的是"L1–L3 看不出来的那些事"：某个条件在实务中怎么认定、
 申报表怎么填、基层税务机关卡在哪一步、同类业务别人怎么处理、
@@ -333,7 +333,7 @@ HTTP 都是 200，所以"请求成功"不等于"取到内容"。程序的处理�
 Edge 不可用时依次换其他已装浏览器。浏览器过不了时退回纯 HTTP 直连，再退回 Jina Reader，
 两级都失败会在每条结果上写明 `_error`。
 
-中国税网（`scripts/tax_ctax.py`，中国税务报社的媒体站）走的是另一套取数：检索是一个开放
+中国税网（`search_source/ctaxnews/tax_ctax.py`，中国税务报社的媒体站）走的是另一套取数：检索是一个开放
 JSON 接口 `GET /xy/Search.do`，无 WAF、不校验 UA、不需要凭据，也不启浏览器。这一路要认的
 失败形态和税屋正相反——税屋是"请求成功但回的是另一份页面"，税网是**参数越界不回错误码**：
 翻页只认 `pageNo`（`start`/`page`/`pageNum`/`p`/`offset`/`currentPage` 六枚别名一律被忽略，
@@ -432,14 +432,14 @@ print(json.dumps(A.search_terms('<用户原话>'),ensure_ascii=False,indent=2))"
 
 ```bash
 # NPC 法规库检索 —— 清单缓存，默认关，TTL 5 分钟
-python scripts/tax_search.py "增值税" --cache
-python scripts/tax_search.py --cache-stats        # 看条数与体积
-python scripts/tax_search.py --cache-clear        # 只清检索缓存
+python search_source/npc-flk/tax_search.py "增值税" --cache
+python search_source/npc-flk/tax_search.py --cache-stats        # 看条数与体积
+python search_source/npc-flk/tax_search.py --cache-clear        # 只清检索缓存
 
 # 总局法规库检索 —— 清单缓存，默认关，TTL 1 小时
-python scripts/tax_fgk.py "转让定价" --size 10 --cache
-python scripts/tax_fgk.py --cache-stats
-python scripts/tax_fgk.py --cache-clear
+python search_source/fgk/tax_fgk.py "转让定价" --size 10 --cache
+python search_source/fgk/tax_fgk.py --cache-stats
+python search_source/fgk/tax_fgk.py --cache-clear
 
 # 详情元数据 —— 默认开，TTL 1 小时
 python scripts/tax_detail.py --info <bbbs_id>
@@ -474,28 +474,28 @@ python scripts/tax_detail.py --info <bbbs_id> --no-cache   # 本次强制现拉
 
 ```bash
 # NPC 法规库 — 法律与行政法规
-python scripts/tax_search.py "<完整法规名>" --exact --status 3 --size 20
-python scripts/tax_search.py "<关键词>" --status 3 --size 20
+python search_source/npc-flk/tax_search.py "<完整法规名>" --exact --status 3 --size 20
+python search_source/npc-flk/tax_search.py "<关键词>" --status 3 --size 20
 
 # 税务总局法规库 — 部门规章/公告（目录 + 正文都能取）
-python scripts/tax_fgk.py "<关键词>" --size 10                     # 翻页自适应（默认）
-python scripts/tax_fgk.py "转让定价" --size 3 --pages 8             # 严格翻满 8 页
-python scripts/tax_fgk.py "<关键词>" --size 10 --body      # 同时取详情页正文（有界并发，上限 4）
-python scripts/tax_fgk.py "<关键词>" --size 10 --cache     # 清单缓存(TTL 1h)，正文仍现拉
+python search_source/fgk/tax_fgk.py "<关键词>" --size 10                     # 翻页自适应（默认）
+python search_source/fgk/tax_fgk.py "转让定价" --size 3 --pages 8             # 严格翻满 8 页
+python search_source/fgk/tax_fgk.py "<关键词>" --size 10 --body      # 同时取详情页正文（有界并发，上限 4）
+python search_source/fgk/tax_fgk.py "<关键词>" --size 10 --cache     # 清单缓存(TTL 1h)，正文仍现拉
 
 # 总局站点检索
-python scripts/tax_web_search.py "<关键词>" --size 10
+python search_source/chinatax/tax_web_search.py "<关键词>" --size 10
 
 # 税屋 / 公众号 — 执行口径与实务解读（不是被解读文件的原文）
-python scripts/tax_shui5.py "<关键词>" --size 5 --read
-python scripts/tax_wechat.py "<关键词>" --size 5 --read
+python search_source/shui5/tax_shui5.py "<关键词>" --size 5 --read
+python search_source/wechat/tax_wechat.py "<关键词>" --size 5 --read
 
 # 中国税网 — 报社登载的政策转载、解读与税案通报（④ 的 ctax 源；单站命令与判据见 search_source/ctaxnews/）
-python scripts/tax_ctax.py "<关键词>" --size 5 --read
-python scripts/tax_ctax.py --find-doc "<文号>"
+python search_source/ctaxnews/tax_ctax.py "<关键词>" --size 5 --read
+python search_source/ctaxnews/tax_ctax.py --find-doc "<文号>"
 
 # 搜狗手机端站内搜索 — 省局与地方文件
-python scripts/tax_sogou.py "<关键词>" --site chinatax.gov.cn --size 10
+python search_source/sogou/tax_sogou.py "<关键词>" --site chinatax.gov.cn --size 10
 
 # 法规详情 — 元数据与全文
 python scripts/tax_detail.py --info <法规ID>
@@ -597,7 +597,7 @@ NPC 验到 16 路并发、三趟共 104 次请求，下面那三种形态一个�
 | 搜狗网络失败／结构改版 | 网络异常与 5xx 才有限重试；有结果区却无可用直链、或既无结果区也无无结果提示，均带 `_error` | 按原因稍后复查，不当真 0 条；只有无错误的空结果才是本轮未命中，不代表站内没有相关内容 |
 | 元宝公众号通道形状或直链无效 | 熔断短接（HTTP 200 而 `cards=[]`、`timings.search` 几十毫秒）、限流页（`429_outer` 那句“请登录后继续查看内容”）、验证码/拦截、空响应、HTTP 失败、结构改版、全部无效链接、闸等待超时；整批推词兜底与站点空结果页另算 | 先判 `timings.search` 再判页型：短接是通道故障不是站内没货；只有站点自己的空结果文案或整批推词兜底为 `_zero_hit`，其余为 `_fetch_failed`，两键互斥。`antispiderToken` 不是拦截；严格直链白名单，403/429/5xx 不重试 |
 | 总局清单为空却报告了命中数 | `_empty_reason` 分两种成因：写"已翻过末页"就是翻页参数越界，按已取回的清单下结论即可；写"该页在末页之内却没给条目清单"就是这一轮没取到清单，换检索词再取一轮才有结论 | 两种都不等于"库里没有这份文件"，答案里不得据空清单说无此规定 |
-| 中国税网返回"没走成" | `_status` 以「没走成」开头的是**请求被拦在发出之前**：栏目名不在 `data/ctax_columns.json`、或与表里多行重名（`column_lookup` 的 `ambiguous`/`missing`，会把候选一并列出）、或空词没带栏目、或日期不是 `yyyy-mm-dd`、或 `match` 不在 `MATCH_POSITIONS` 的六枚里（2026-11-27 补 `doc_number`，走站点的 `subtitle=` 那一枚）、或 `channel` 不在 0/1/2 里、或不收满时 `size` 不是正整数、或 `max_rows` 为负、或 `--list` 的 `--pages` 非正。绕过命令行直接给 `_search_once` 传越界值时，站点那一路回 500，`_status` 末尾带 HTTP 码与字节数并写明"不是限流" | 换限定条件重发，别把它当成"站内没有"；站内确实没命中时 `_status` 写的是「0 条：这一词（连同本轮限定）在站内没有命中」，两句不是一回事 |
+| 中国税网返回"没走成" | `_status` 以「没走成」开头的是**请求被拦在发出之前**：栏目名不在 `search_source/ctaxnews/ctax_columns.json`、或与表里多行重名（`column_lookup` 的 `ambiguous`/`missing`，会把候选一并列出）、或空词没带栏目、或日期不是 `yyyy-mm-dd`、或 `match` 不在 `MATCH_POSITIONS` 的六枚里（2026-11-27 补 `doc_number`，走站点的 `subtitle=` 那一枚）、或 `channel` 不在 0/1/2 里、或不收满时 `size` 不是正整数、或 `max_rows` 为负、或 `--list` 的 `--pages` 非正。绕过命令行直接给 `_search_once` 传越界值时，站点那一路回 500，`_status` 末尾带 HTTP 码与字节数并写明"不是限流" | 换限定条件重发，别把它当成"站内没有"；站内确实没命中时 `_status` 写的是「0 条：这一词（连同本轮限定）在站内没有命中」，两句不是一回事 |
 | 中国税网取到的条数明显比预期少 | `_status` 写「取到 N 条，这一词共 M 条；已到页数上限」就是没翻到底（`SEARCH_MAX_PAGES` × `SEARCH_PAGE_SIZE`），写「已到 max_rows=N 行的上限」就是先撞到 `--max-rows` 那枚行数预算，写「合并同一篇挂多栏的行 K 行」则是一篇稿挂了几栏出几行被并成一条 | 第一种加 `--all`（要控制花费就配 `--max-rows`），第二种是 `--max-rows` 给的预算用完了、想多要就加大它或去掉，第三种是正常合并、不是丢数据；三种都不读成"这一词只有这些" |
 | 中国税网正文取不到 | 该行带 `_url_state`，写的是地址缺一段目录（2023-02 前的老行，回 500 加一份错误页；字节数随请求带的 UA 变，带浏览器 UA 572、不带 170，所以尺寸不是判据，段数才是） | 只用题录字段（标题／发布日期／文号／发文机关），正文回官方库或改版后的转载件；**不重试**，这一站错误地址回 500 不是 404，重试没有意义还占间隔 |
 | 全部为空 | 六源无结果 | 放宽关键词、换源、告知用户并建议 12366 |

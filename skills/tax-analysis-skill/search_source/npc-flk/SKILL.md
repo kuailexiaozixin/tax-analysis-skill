@@ -150,12 +150,12 @@ description: |
 
 ```bash
 # 检索（标题路，默认）
-python scripts/tax_search.py "增值税" --status 3 --size 20                 # 现行有效，第 1 页
-python scripts/tax_search.py "中华人民共和国增值税法" --exact --status 3    # 本体法名已知，必须走精确
-python scripts/tax_search.py "增值税" --sort date --from 2024-01-01        # 窗口内按公布日期降序
-python scripts/tax_search.py "环境保护" --status 3 --size 5                # 看 total 那一枚在抬头怎么标
-python scripts/tax_search.py "增值税" --scope fulltext --size 10           # 正文检索定位，带 medium 标记
-python scripts/tax_search.py "增值税" --json                               # 结构化输出
+python search_source/npc-flk/tax_search.py "增值税" --status 3 --size 20                 # 现行有效，第 1 页
+python search_source/npc-flk/tax_search.py "中华人民共和国增值税法" --exact --status 3    # 本体法名已知，必须走精确
+python search_source/npc-flk/tax_search.py "增值税" --sort date --from 2024-01-01        # 窗口内按公布日期降序
+python search_source/npc-flk/tax_search.py "环境保护" --status 3 --size 5                # 看 total 那一枚在抬头怎么标
+python search_source/npc-flk/tax_search.py "增值税" --scope fulltext --size 10           # 正文检索定位，带 medium 标记
+python search_source/npc-flk/tax_search.py "增值税" --json                               # 结构化输出
 
 # 详情与下载
 python scripts/tax_detail.py --info <法规ID>              # 元数据 + 四类关联 + 正文树
@@ -201,7 +201,7 @@ python -c "import requests,json;r=requests.get('https://flk.npc.gov.cn/law-searc
 
 ## 命令依赖
 
-上面的命令调 `scripts/tax_search.py`、`scripts/tax_detail.py` 两个模块，它们又用主技能 `scripts/` 下的
+上面的命令调 `search_source/npc-flk/tax_search.py`、`scripts/tax_detail.py` 两个模块，它们又用主技能 `scripts/` 下的
 `tax_http`（统一发请求与短错误行）、`tax_cache`（详情缓存）、`tax_terms`（检索词拆分）。
 这三个模块不只服务这一站：多源聚合与命令行、网页两路都从这里取数，拆出来就要在两边各维护一份，
 所以留在主技能 `scripts/` 下。**除这几个模块之外，本子技能不依赖主技能的任何文档**：

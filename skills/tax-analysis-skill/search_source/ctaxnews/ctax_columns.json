@@ -1,5 +1,5 @@
 {
- "_note": "由 scripts/tax_ctax.py --update-columns 生成；parent=True 的行只能从栏目页看入口，检索按叶节点收所以 foundNum=0；name 优先取行内 nodesearchname，父栏目取导航锚文本",
+ "_note": "由 search_source/ctaxnews/tax_ctax.py --update-columns 生成；parent=True 的行只能从栏目页看入口，检索按叶节点收所以 foundNum=0；name 优先取行内 nodesearchname，父栏目取导航锚文本",
  "columns": [
   {
    "nodeid": "16",

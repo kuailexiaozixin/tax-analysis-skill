@@ -214,7 +214,7 @@
 取样集：`--update-columns` 的一轮完整重建；抽取形态：每个节点一次空词 `nodeID` 检索
 （`pageSize=10`，只读 `foundNum` 与首行 `nodesearchname`）；比对规则：表内 `foundNum` 与逐栏空词检索的
 `foundNum` 一比，父栏目按"空词回 0 行"判。下面这批数是同日第 4 轮打出来的，重建结果写到临时目录后
-与仓库里那份 `data/ctax_columns.json` 按 `nodeid` 逐枚比：新增 0、消失 0、字段变动 0——这一节的
+与仓库里那份 `search_source/ctaxnews/ctax_columns.json` 按 `nodeid` 逐枚比：新增 0、消失 0、字段变动 0——这一节的
 每一条都同时是"仓库那份表的来历"和"今天再跑一遍的复现"。
 
 - 一轮发出 91 次探测，进表 79 栏，其中 26 栏 `parent=True`（空词 0 行、只能从栏目页看入口），
@@ -238,7 +238,7 @@
   图解税收 1,513、地方税收法规 1,393。
 - 重名四对（各两行、nodeID 不同）：实务分析、疑难解答、申报指引、税务行动。
   `column_lookup` 对这四枚名字交 `ambiguous` 并把请求停在发出之前。
-- 目录段分布（`dir` 计数，本轮按 `data/ctax_columns.json` 那 79 行逐行 `Counter` 复算）：
+- 目录段分布（`dir` 计数，本轮按 `search_source/ctaxnews/ctax_columns.json` 那 79 行逐行 `Counter` 复算）：
   14 枚目录段——policy 27、zt 19、sssw 16、sswh 5、xxgk 3，另 9 枚各 1
   （csll、csxw、dfsx、gjsx、news、sswfaj、tjss、tpxw、zcjd）。
   `zt` 那一簇是专题页，父栏目展开时从专题页只能取到带名字的 19 枚。
@@ -248,7 +248,7 @@
 
 ## 栏目页的行形态
 
-取样集：本地栏目表 `data/ctax_columns.json` 里**每一枚目录段各取一栏**，14 枚目录段 14 页
+取样集：本地栏目表 `search_source/ctaxnews/ctax_columns.json` 里**每一枚目录段各取一栏**，14 枚目录段 14 页
 （`nodeID` 见下表；`/csll` 取的是第 2 页 `node_31_2`，其余取第 1 页）；抽取形态：`_row_counts`
 那四档计数（`class="newsList-item"` 精确串、`class="newsList-item` 前缀、五枚候选类名在
 `class="…"` 属性里的 token 命中、`_ARTICLE_HREF_RE` 的地址形状处数）加 `C._PAGES_RE` 数出的翻页控件；

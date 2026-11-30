@@ -74,7 +74,16 @@ def _gated_hosts():
     站点常量就是这把闸保护的对象。tax_http 是闸的本体，跳过。
     """
     hosts = set()
-    for p in sorted(SCRIPTS_DIR.glob("*.py")):
+    # 3.62.62：串行闸跟着模块走。NPC 闸在 tax_search、元宝闸在 tax_wechat，
+    # 这两枚已从 scripts/ 搬进 search_source/<源>/，只 glob scripts/ 就会把
+    # "闸还在不在"读成"闸没了"——下面那枚 test_the_two_known_gates_are_covered
+    # 会红得莫名其妙。扫描面因此并两根。
+    roots = sorted(SCRIPTS_DIR.glob("*.py"))
+    src_dir = SCRIPTS_DIR.parent / "search_source"
+    if src_dir.is_dir():
+        for sub in sorted(src_dir.glob("*/")):
+            roots += sorted(sub.glob("*.py"))
+    for p in roots:
         if p.name == "tax_http.py":
             continue
         src = p.read_text(encoding="utf-8")

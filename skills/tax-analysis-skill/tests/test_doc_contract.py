@@ -738,6 +738,13 @@ def pointer_docs() -> dict:
     """{仓库相对路径: 正文}，覆盖全仓会写子技能指针的那几类文件。"""
     files = ([SKILL, ROOT / "README.md"] + sorted(REF_DIR.glob("*.md"))
              + sorted((ROOT / "scripts").glob("*.py")))
+    # 3.62.62：七枚源脚本搬进 search_source/<源>/ 后仍会写子技能指针（它们本就是
+    # 源文档的一部分）。不收进来，搬一次就让那批指针脱离检查——路径指针计数也会
+    # 凭空掉一截，看起来像"文档变干净了"，其实是语料缩了。
+    src = ROOT / "search_source"
+    if src.is_dir():
+        for sub in sorted(src.glob("*/")):
+            files += sorted(sub.glob("*.py"))
     for base in DOC_ROOTS:
         files += sorted(base.glob("*/SKILL.md")) + sorted(base.glob("*/NOTE.md"))
     return {f.relative_to(ROOT).as_posix(): f.read_text(encoding="utf-8") for f in files}

@@ -13,6 +13,18 @@ from urllib.parse import quote
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+# 3.62.62：七枚源专属脚本搬进 search_source/<源>/ 后，本文件里 `import tax_shui5`
+# 这类扁平写法要靠引导层才找得到。引导层只挂一次（幂等），路径按本文件位置算，
+# 所以三仓 runtime 那份扁平快照里（没有 search_source/）不会多出任何东西。
+# 块内名字一律带 _SP_ 前缀：这里的 _HERE 曾被 tax_gov_list.py 自有的同名 Path 变量
+# 撞上（2026-11-30 实测 AttributeError），借用短名就是埋这种雷。
+import os as _SP_OS
+import sys as _SP_SYS
+_SP_HERE = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
+if _SP_HERE not in _SP_SYS.path:
+    _SP_SYS.path.insert(0, _SP_HERE)
+import tax_srcpath as _shared_path
+_shared_path.install()
 from tax_search import (search_tax, detect_intent, resolve_tax_type,
                         check_iso_date, TAX_TYPE_KEYWORDS)
 from tax_analyze import accounting_gap, accounting_note

@@ -27,7 +27,27 @@ import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
+SOURCE_DIR = ROOT / "search_source"
 sys.path.insert(0, str(SCRIPTS_DIR))
+
+
+def scan_roots():
+    """守门要扫的全部 .py（仓库相对路径）。
+
+    3.62.62 轮七枚源脚本从 scripts/ 搬进 search_source/<源>/。这道门的原语料只
+    glob scripts/*.py，搬走之后那五枚裸请求大户（tax_shui5 / tax_sogou / tax_wechat /
+    tax_web_search / tax_ctax）会**同时**出现两种后果：白名单条目变幽灵而报红（好事），
+    以及它们自身脱离扫描面（坏事——裸请求守门对最大的 offender 静默失效）。
+    所以这里按目录收，并另有一枚用例钉"迁走的文件仍在面内"。
+    """
+    out = []
+    for p in sorted(SCRIPTS_DIR.glob("*.py")):
+        out.append(p.relative_to(ROOT).as_posix())
+    for sub in sorted(SOURCE_DIR.glob("*/")) if SOURCE_DIR.is_dir() else []:
+        for p in sorted(sub.glob("*.py")):
+            out.append(p.relative_to(ROOT).as_posix())
+    return out
+
 
 import tax_http  # noqa: E402
 
@@ -42,13 +62,25 @@ import tax_http  # noqa: E402
 #                      它的重试与台账已走 tax_http.attempt），请求形状与统一层
 #                      不同，强行合并只会把特例塞进来
 ALLOWED_BARE = {
-    "tax_http.py",
-    "tax_shui5.py",
-    "tax_sogou.py",
-    "tax_wechat.py",
-    "tax_web_search.py",
-    "tax_ctax.py",
-    "tax_paper.py",
+    "scripts/tax_http.py",
+    "search_source/shui5/tax_shui5.py",
+    "search_source/sogou/tax_sogou.py",
+    "search_source/wechat/tax_wechat.py",
+    "search_source/chinatax/tax_web_search.py",
+    "search_source/ctaxnews/tax_ctax.py",
+    "scripts/tax_paper.py",
+    # 3.62.62：把扫描面并进 search_source/*/ 之后，四枚**探针**带裸请求浮了出来。
+    # 它们不是取数主路，而是刻意绕开统一层去量站点原始响应形状的复测脚本——
+    # 走 tax_http 就看不到"裸 302 的 Location""原样 112 字节空批"这些形态了，
+    # 那正是它们存在的理由。逐枚点名，别整目录放行：
+    #   chenyiwei-bbs/probe_mirror  比对上游镜像件与站内件的字节/端点集合
+    #   rmfyalk/probe_rmfyalk_wall  量前置墙的 POST/GET 两形
+    #   shui5/probe_shui5           量 SEARCH_MIN_GAP 之外的裸 Session 复用
+    #   wenshu/probe_wenshu_wall    量裁判文书列表页的墙形
+    "search_source/chenyiwei-bbs/probe_mirror.py",
+    "search_source/rmfyalk/probe_rmfyalk_wall.py",
+    "search_source/shui5/probe_shui5.py",
+    "search_source/wenshu/probe_wenshu_wall.py",
 }
 
 # 视为"直接发请求"的 requests 属性名
@@ -60,7 +92,9 @@ NETWORK_ATTRS = {"get", "post", "put", "delete", "patch", "head", "request", "Se
 # tax_detail.download_bytes，本模块不再自己发 HTTP，硬要它 import tax_http
 # 只会留下一个没人用的导入。覆盖不会因此变松——上面的白名单规则照样管它，
 # 下面的 TestNpcDownloadSinglePath 还额外钉住"下载只有一条路径且上了闸"。
-MUST_USE_HTTP_LAYER = ("tax_detail.py", "tax_fgk.py", "tax_search.py")
+MUST_USE_HTTP_LAYER = ("scripts/tax_detail.py",
+                       "search_source/fgk/tax_fgk.py",
+                       "search_source/npc-flk/tax_search.py")
 
 
 def _requests_names(tree):
@@ -99,11 +133,12 @@ class TestBareRequestsGuard(unittest.TestCase):
 
     def test_no_bare_requests_outside_allowlist(self):
         offenders = []
-        for p in sorted(SCRIPTS_DIR.glob("*.py")):
-            if p.name in ALLOWED_BARE:
+        for rel in scan_roots():
+            if rel in ALLOWED_BARE:
                 continue
+            p = ROOT / Path(rel)
             for lineno, expr in _bare_calls(p):
-                offenders.append("{}:{}  {}".format(p.name, lineno, expr))
+                offenders.append("{}:{}  {}".format(rel, lineno, expr))
         self.assertEqual(
             [], offenders,
             "发现绕过 tax_http 的裸请求（应改为 tax_http.get / tax_http.request）：\n  "
@@ -111,13 +146,33 @@ class TestBareRequestsGuard(unittest.TestCase):
 
     def test_allowlisted_modules_still_exist(self):
         """白名单里的文件必须真实存在，否则改名之后豁免会变成幽灵条目。"""
-        missing = [n for n in sorted(ALLOWED_BARE) if not (SCRIPTS_DIR / n).is_file()]
-        self.assertEqual([], missing, "白名单里的文件已不存在：{}".format(missing))
+        present = set(scan_roots())
+        missing = [n for n in sorted(ALLOWED_BARE) if n not in present]
+        self.assertEqual([], missing, "白名单里的文件已不在扫描面：{}".format(missing))
+
+    def test_moved_source_scripts_are_still_scanned(self):
+        """搬进 search_source/ 的裸请求大户必须仍在这道门的扫描面里。
+
+        这条是迁移自带的回归：ALLOWED_BARE 里五枚现在住在 search_source/，
+        一旦扫描根退回只 glob scripts/，上一枚用例会因为"它们不在 present 里"
+        而报红——但那种红说的是"白名单过期"，不是"扫描面变窄"。这枚用例
+        直接钉住事实：这五枚必须被 scan_roots() 收到，且它们确实带裸请求。
+        """
+        moved = ["search_source/shui5/tax_shui5.py", "search_source/sogou/tax_sogou.py",
+                 "search_source/wechat/tax_wechat.py",
+                 "search_source/chinatax/tax_web_search.py",
+                 "search_source/ctaxnews/tax_ctax.py"]
+        present = set(scan_roots())
+        for rel in moved:
+            self.assertIn(rel, present, "%s 已脱离裸请求守门的扫描面" % rel)
+            hits = _bare_calls(ROOT / Path(rel))
+            self.assertTrue(hits, "%s 现在没有裸请求了？那把它从 ALLOWED_BARE 里删掉，"
+                                 "别留一条无主的豁免" % rel)
 
     def test_consumers_actually_use_the_layer(self):
         """名单里的模块必须真的走统一层，不得自己拼裸请求。"""
         for name in MUST_USE_HTTP_LAYER:
-            text = (SCRIPTS_DIR / name).read_text(encoding="utf-8")
+            text = (ROOT / Path(name)).read_text(encoding="utf-8")
             self.assertIn("tax_http", text, "{} 没有引用统一请求层".format(name))
 
     def test_scanner_can_see_aliased_imports(self):

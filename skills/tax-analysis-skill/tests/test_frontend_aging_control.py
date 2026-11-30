@@ -27,7 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HTML = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-WEB = (ROOT / "scripts" / "tax_web_search.py").read_text(encoding="utf-8")
+WEB = (ROOT / "search_source" / "chinatax" / "tax_web_search.py").read_text(encoding="utf-8")
 
 
 def _slice(text, start, end):

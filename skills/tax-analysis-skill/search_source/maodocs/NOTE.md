@@ -26,7 +26,7 @@ skill/llms/agents/readme/manifest 字样的 0 枚，所以取法由本项目按�
 
 ## 与税屋取法的区别（为什么这里没有过 WAF 那一段）
 
-税屋（`scripts/tax_shui5.py`）前置阿里云 WAF，正文要点真浏览器实跑 JS 才放行。
+税屋（`search_source/shui5/tax_shui5.py`）前置阿里云 WAF，正文要点真浏览器实跑 JS 才放行。
 MaoDocs **无前置防护**（指没有 WAF 挑战页：直连 curl/urllib 即返 200 带全文，两个
 准则页 `/auditing/csa/1101.html`、`/accounting/ent/cas/` 的 WAF 挑战位恒为 `False`）。
 但**连读过量会掐 TLS**，这是 2026-11-30 才量到的一档：4 秒×14 发里 1 枚被

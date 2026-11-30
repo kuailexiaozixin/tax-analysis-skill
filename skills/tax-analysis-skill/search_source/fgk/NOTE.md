@@ -21,7 +21,7 @@ probe34a-run.txt`、`probe34b-run.txt`、`probe34c-run.txt`、`probe34d-run.txt`
 
 - 接口把 `pageSize` 卡在 10：实测传 20/60/100 一律只回 10 条，所以只能按页取。
   - 2026-11-26 复核：「研发费用加计扣除」发 size=10/20/60/100 四回，交回条数恒 10、`total` 恒 62；另用原始 `pageSize=100` 直打 search5，`searchTotal` 数组仍是 10 行。这一条成立，不是生产自己截断的。
-- **两本翻页基准，别混用。** 本模块（`scripts/tax_fgk.py`）的 `page` 从 **1** 起算；总局站内 search5（`scripts/tax_web_search.py`，见 `search_source/chinatax/SKILL.md`）的 `pageNum` 从 **0** 起算。
+- **两本翻页基准，别混用。** 本模块（`search_source/fgk/tax_fgk.py`）的 `page` 从 **1** 起算；总局站内 search5（`search_source/chinatax/tax_web_search.py`，见 `search_source/chinatax/SKILL.md`）的 `pageNum` 从 **0** 起算。
 - 基准用错时的实测很隐蔽：检索「特别纳税调整实施办法」，按 1 起算发出去取回的是真实的第二屏，目标文件落在第 5 屏；按 0 起算后它就是第一屏的首条。清单不为空、看起来一切正常，只是少了一屏——这类错不会报错，只会让"没找到"变成结论。
   - 2026-11-26 复核这一维的三枚数（`probe34c-run.txt`）：原始 `pageNum=0` 与 `pageNum=1` 各回 10 与 6 行、两屏 url 交集 **0** 枚；生产 `page=1` 交回的 10 条与原始 `pageNum=0` 那屏交集 **10/10**——减 1 这一步是对的。目标文件「特别纳税调整实施办法（试行）」就在第 0 屏首条，文号 `国税发〔2009〕2号`。旧句"按 1 起算取回的是真实的第二屏"这一轮没重造（要故意发错基准才能看到，本轮没发错的那一档）。
 - 自适应收尾：连续 `IDLE_PAGE_LIMIT`(3) 页没捞到新的法规库条目就停。范围已经是文件类标签，还连着几页空手，剩下的只是沾词的别的文件。给 `--pages N` 则关掉自适应严格翻满。
@@ -51,8 +51,8 @@ probe34a-run.txt`、`probe34b-run.txt`、`probe34c-run.txt`、`probe34d-run.txt`
 
 ## 五、复测入口
 
-- 单条清单与正文：`python scripts/tax_fgk.py "研发费用" --size 10` / `python scripts/tax_fgk.py "资产评估减值" --size 1 --body`。
-- 严格翻页：`python scripts/tax_fgk.py "转让定价" --size 3 --pages 8`。
+- 单条清单与正文：`python search_source/fgk/tax_fgk.py "研发费用" --size 10` / `python search_source/fgk/tax_fgk.py "资产评估减值" --size 1 --body`。
+- 严格翻页：`python search_source/fgk/tax_fgk.py "转让定价" --size 3 --pages 8`。
 - 全站范围对照（看收窄代价）：给 `--all-labels` 再跑一次同一检索词，比对条数与文件占比。
 - 关联那一层要三档一起看（真值／带 c 前缀／不存在的号），照第四节那张表；一次性脚本的形状见 `.tmp-inspect\probe34e.py`。
 - 限流与闸的复测走 `python tests/probe_rate_limit.py --target fgk-list`；台账见 `references/source_defects.md` 的「限流记录的实测台账」。

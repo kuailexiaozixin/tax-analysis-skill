@@ -79,6 +79,25 @@ import requests
 import urllib3
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+# 3.62.62：本文件随源迁进 search_source/。共享层（tax_http/tax_cache/…）仍在
+# scripts/，兄弟源（例：shui5 调 sogou）在 search_source/ 的别的目录里，所以扁平
+# import 需要这两枚路径。守卫是必需的：三仓 runtime 里这一层是按 scripts/<name>.py
+# 平铺的快照（2026-11-30 实测），那一侧没有 search_source/、也没有 tax_srcpath.py，
+# 下面这段在快照里必须整段惰性——import 失败就什么也不做。
+# 块内名字带 _SP_ 前缀，理由同入口那枚（别撞文件自有的短名）。
+import os as _SP_OS
+import sys as _SP_SYS
+_SP_SELF = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
+_SP_ROOT = _SP_OS.path.dirname(_SP_OS.path.dirname(_SP_SELF))
+for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
+    if _SP_OS.path.isdir(_SP_P) and _SP_P not in _SP_SYS.path:
+        _SP_SYS.path.insert(0, _SP_P)
+try:
+    import tax_srcpath as _shared_path
+except ImportError:
+    pass
+else:
+    _shared_path.install()
 sys.path.insert(0, str(SCRIPT_DIR))
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -134,7 +153,11 @@ SEARCH_MIN_GAP = 1.0
 TIMEOUT_SEARCH = 30
 TIMEOUT_READ = 30
 
-COLUMNS_FILE = SCRIPT_DIR.parent / "data" / "ctax_columns.json"
+COLUMNS_FILE = SCRIPT_DIR / "ctax_columns.json"
+if not COLUMNS_FILE.exists():
+    # 三仓 runtime 的快照布局是 runtime/scripts/ + runtime/data/，脚本与栏目表
+    # 分居两处；仓库里两者同目录。MANIFEST 仍按 data/ctax_columns.json 记这枚字节。
+    COLUMNS_FILE = SCRIPT_DIR.parent / "data" / "ctax_columns.json"
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -322,7 +345,7 @@ def search_ctax(keyword: str, size: int = 5, *, node=None, date_from: str = "",
                 政策(24) → 法规专题(672) → 2026年重要财税法规合集(8196) →
                 2026年（税种）(8210) 各回 0 条，最末一层的 其他税种(8215) 回 23 条
                 ——0 不是那一层没有文章，是检索不替它往下收，所以给父栏目会整片报 0，
-                _filter_note 里写明这一条。按名限定时只查得到 `data/ctax_columns.json`
+                _filter_note 里写明这一条。按名限定时只查得到 `search_source/ctaxnews/ctax_columns.json`
                 里的那 79 栏（`column_lookup`），672、8210、8215 三层不在表里，
                 要限定它们只能直接给 nodeID（见 NOTE.md「Search.do 的参数值域」
                 的 `nodeID` 那一行与「栏目表的重建读数」）。
@@ -368,7 +391,7 @@ def search_ctax(keyword: str, size: int = 5, *, node=None, date_from: str = "",
                                    f"请改按 nodeID 限定",
                         "_error": "ambiguous column"}
             return {"results": [], "total": None,
-                    "_status": f"没走成：栏目表 data/ctax_columns.json 里没有「{node}」，"
+                    "_status": f"没走成：栏目表 search_source/ctaxnews/ctax_columns.json 里没有「{node}」，"
                                f"没有把半截限定发出去；先跑 --update-columns 重建栏目表"}
         node_id = cand[0]
     if node is not None:
@@ -981,7 +1004,7 @@ def _is_nav_placeholder(name: str) -> bool:
 
 def update_columns(session: requests.Session | None = None,
                    max_nodes: int = 120) -> tuple[list, str]:
-    """重建 data/ctax_columns.json，交回 `(栏目行, 这一轮没收全的说明)`，说明为空串=没收全的档没发生。
+    """重建 search_source/ctaxnews/ctax_columns.json，交回 `(栏目行, 这一轮没收全的说明)`，说明为空串=没收全的档没发生。
 
     三个计数与落盘行数都看不见下面这三档，所以必须由调用方（命令行）把这句说明打在
     「重建完成」那句里，否则就是把「这一轮没取全」说成「全站就这些栏」（红线⑦）：
@@ -1122,7 +1145,7 @@ def update_columns(session: requests.Session | None = None,
     incomplete = "；".join(notes)
     COLUMNS_FILE.parent.mkdir(exist_ok=True)
     payload = json.dumps(
-        {"_note": "由 scripts/tax_ctax.py --update-columns 生成；parent=True 的行只能"
+        {"_note": "由 search_source/ctaxnews/tax_ctax.py --update-columns 生成；parent=True 的行只能"
                   "从栏目页看入口，检索按叶节点收所以 foundNum=0；"
                   "name 优先取行内 nodesearchname，父栏目取导航锚文本",
          "columns": out}, ensure_ascii=False, indent=1)

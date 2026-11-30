@@ -132,7 +132,7 @@ def format_search_response(results: dict, intent: str = "policy_lookup",
     lines.append("")
     lines.append(f"获取法规详情: `python scripts/tax_detail.py --info <法规ID>`")
     lines.append(f"下载法规全文: `python scripts/tax_detail.py --download <法规ID>`")
-    lines.append(f"缩小搜索范围: `python scripts/tax_search.py \"关键词\" --exact --status 3`")
+    lines.append(f"缩小搜索范围: `python search_source/npc-flk/tax_search.py \"关键词\" --exact --status 3`")
     lines.append("")
     lines.append(DISCLAIMER)
 

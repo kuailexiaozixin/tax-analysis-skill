@@ -32,7 +32,7 @@ description: |
 | 手上只有一枚文号，要回站内找税屋写它的那几篇 | `tax_shui5.find_by_doc_number(文号)`，命令行 `--find-doc`：半角 → 全角 → 去机关名三档阶梯，每档只匹配标题，默认交出 20 条候选 | 一份放行 cookie |
 | 不检索，直接把某一栏的清单读几页 | `tax_shui5.list_column(栏目, pages=N)`，命令行 `--list` | 一份放行 cookie |
 | 不检索，按站点自己在用的标签读清单 | `tax_shui5.list_tag(标签, pages=N)`，命令行 `--tag`；标签名没有清单可枚举（实测依据见 `NOTE.md`），只能 `tags_of(页面)` 从链接里取；不存在的名回「此TAG不存在」提示页 | 一份放行 cookie |
-| 这一栏的目录名、classid、页数条数 | `load_columns()` / `resolve_column()` 读 `data/shui5_columns.json` | 读表不发请求；重建（`--update-columns`）才要凭据 |
+| 这一栏的目录名、classid、页数条数 | `load_columns()` / `resolve_column()` 读 `search_source/shui5/shui5_columns.json` | 读表不发请求；重建（`--update-columns`）才要凭据 |
 | 一个专题要几枚词，想一轮拿回去重后的候选清单 | `tax_shui5.search_many(词列表)`，命令行给几个位置参数；逐词检索、按 URL 去重、每条记 `matched_keywords`，`read_body=True` 时去重后的正文合成一次连读 | 清单走搜狗时不需要；取正文或走站内要一份放行 cookie，整批只过一次 |
 | 只读已知 URL 的正文 | `tax_shui5.fetch_shui5` / `read_articles` | 一份放行 cookie |
 
@@ -82,12 +82,12 @@ description: |
 每页恒 30 行，取全只能按页面报的总数翻页（`fetch_all` / `--all`，上限
 `SEARCH_ALL_MAX_PAGES` 页，撞到上限时 `_status` 写明只取了多少）。翻页途中的结果集不漂：
 `--all` 拿到的是这一枚 `searchid` 的那一份集合，同一枚词连跑两遍逐行相同（取样与口径见 `NOTE.md`）。
-栏目名要换算成 classid 才能发出去，换算只查 `data/shui5_columns.json`
+栏目名要换算成 classid 才能发出去，换算只查 `search_source/shui5/shui5_columns.json`
 （`resolve_column`：目录名 → 导航名 → 首页短标签 → classid → 唯一的行内栏目名），
 **查不到就整体报缺**，绝不发一条半截限定的命令——那看着像收窄了其实没有。
 `list_column` / `list_tag` 取回来的行与检索结果同形（`title`/`url`/`date`/`snippet`/`column`），
 `_read_pages` 说明真读了几页，`_error` 分开记每一页的取数结果。
-栏目入口只有 `data/shui5_columns.json` 里那 47 个 `/article/<目录>/`：首页上 `/bsfw/`、
+栏目入口只有 `search_source/shui5/shui5_columns.json` 里那 47 个 `/article/<目录>/`：首页上 `/bsfw/`、
 `/bsznBLH/`、`/nszx2023/` 那三簇链接一条都不落在税屋域内（同一枚站外地址在首页重复几十次，
 条数不能当地址枚数读），是税屋挂出来的站外办税入口；
 `/s/` 那 7 个专栏页是专题落地页，没有 `div.xwt2` 行、也没有分页控件，按行取数在这一页取不出东西。
@@ -144,19 +144,19 @@ description: |
 
 ```bash
 # 检索并按篇取正文（一次过 WAF）
-python scripts/tax_shui5.py "研发费用加计扣除" --size 5 --read
-python scripts/tax_shui5.py "碳排放权交易" "碳交易" "自愿减排" --size 5        # 多词一轮，先去重成候选清单（不取正文不必过 WAF）
-python scripts/tax_shui5.py "碳排放权交易" "碳交易" "自愿减排" --size 5 --read  # 同上，去重后的正文合成一次连读
-python scripts/tax_shui5.py --find-doc "财税[2019]13号"              # 按文号定位（默认交 20 条候选）
-python scripts/tax_shui5.py "<关键词>" --size 5 --json                # 只要链接与标题，不启浏览器
-python scripts/tax_shui5.py "留抵退税" --channel native --size 10     # 只走站内原生检索
-python scripts/tax_shui5.py "研发费用加计扣除" --match title --all    # 只匹配标题，按总条数翻到底
-python scripts/tax_shui5.py "增值税" --column 北京,深圳 --size 20     # 限定两栏（逗号；也接 classid）
-python scripts/tax_shui5.py "留抵退税" --from 2025-01-01 --to 2025-12-31   # 区间要成对
-python scripts/tax_shui5.py --list 实务解读 --pages 2                 # 不检索，按栏目读清单
-python scripts/tax_shui5.py --tag 增值税法 --pages 2                  # 不检索，按标签读清单
-python scripts/tax_shui5.py --columns                               # 打印栏目表，不发请求
-python scripts/tax_shui5.py --update-columns                        # 重建栏目表（48 个请求，约 150 秒）
+python search_source/shui5/tax_shui5.py "研发费用加计扣除" --size 5 --read
+python search_source/shui5/tax_shui5.py "碳排放权交易" "碳交易" "自愿减排" --size 5        # 多词一轮，先去重成候选清单（不取正文不必过 WAF）
+python search_source/shui5/tax_shui5.py "碳排放权交易" "碳交易" "自愿减排" --size 5 --read  # 同上，去重后的正文合成一次连读
+python search_source/shui5/tax_shui5.py --find-doc "财税[2019]13号"              # 按文号定位（默认交 20 条候选）
+python search_source/shui5/tax_shui5.py "<关键词>" --size 5 --json                # 只要链接与标题，不启浏览器
+python search_source/shui5/tax_shui5.py "留抵退税" --channel native --size 10     # 只走站内原生检索
+python search_source/shui5/tax_shui5.py "研发费用加计扣除" --match title --all    # 只匹配标题，按总条数翻到底
+python search_source/shui5/tax_shui5.py "增值税" --column 北京,深圳 --size 20     # 限定两栏（逗号；也接 classid）
+python search_source/shui5/tax_shui5.py "留抵退税" --from 2025-01-01 --to 2025-12-31   # 区间要成对
+python search_source/shui5/tax_shui5.py --list 实务解读 --pages 2                 # 不检索，按栏目读清单
+python search_source/shui5/tax_shui5.py --tag 增值税法 --pages 2                  # 不检索，按标签读清单
+python search_source/shui5/tax_shui5.py --columns                               # 打印栏目表，不发请求
+python search_source/shui5/tax_shui5.py --update-columns                        # 重建栏目表（48 个请求，约 150 秒）
 python scripts/tax_browser.py --check                                 # 探测本机已装浏览器，不下载内核
 python search_source/shui5/probe_shui5.py                                 # 全量复测（十项，约 30 个请求）
 python search_source/shui5/probe_shui5.py --no-browser                     # 只跑不需要放行的挑战面
@@ -177,7 +177,7 @@ python search_source/shui5/probe_shui5.py --tag 增值税法                    
 11 个主栏目在首页 `li.mainlevel` 那一块（名单见 `NOTE.md`「栏目与正文形态」），
 **另外 36 个地方栏目目录与 7 个 `/s/` 专栏不在 `li.mainlevel` 里**，它们是首页其他位置
 的链接，只按 mainlevel 解析会读出"地方栏目 0 条"；`/article/` 目录合计 47 个，
-全都收在 `data/shui5_columns.json` 里。三个取值例外要知道：
+全都收在 `search_source/shui5/shui5_columns.json` 里。三个取值例外要知道：
 山西的目录名是 `category_181` 而不是拼音，而 `ShanXiShengCaiShuiFaGui` 这一栏的行内
 栏目名是**陕西省法规**（两个目录的文章链接集合重合 0 条）——**归属只认行里的 `column`
 字段，不认目录名的拼音串**；部分省级目录名被站点自己截断（如

@@ -4,9 +4,9 @@
 - 诊断对象：`tax-analysis-skill`
 - 诊断范围：搜狗手机网页检索、元宝公众号检索、微信公众号正文读取
 - 诊断性质：只读检查、离线复现和低频受控实测；不修复代码，不提交，不推送
-- 报告基线：母技能工作树中未提交的 `scripts/tax_wechat.py`，SHA-256 为 `fae6e19fe3169c0de5181b28988bcad1bebbce9cbb451dd5022ebc14ab3ed461`
+- 报告基线：母技能工作树中未提交的 `search_source/wechat/tax_wechat.py`，SHA-256 为 `fae6e19fe3169c0de5181b28988bcad1bebbce9cbb451dd5022ebc14ab3ed461`
 
-> 本报告是诊断时点快照。诊断期间 `scripts/tax_wechat.py` 存在并发未提交改写，因此本文以函数名、类名和常量名定位代码，不依赖容易漂移的行号。若后续代码继续变化，应重新核对本文结论。
+> 本报告是诊断时点快照。诊断期间 `search_source/wechat/tax_wechat.py` 存在并发未提交改写，因此本文以函数名、类名和常量名定位代码，不依赖容易漂移的行号。若后续代码继续变化，应重新核对本文结论。
 
 ## 目录
 
@@ -80,21 +80,21 @@
 
 ```text
  M .gitignore
- M scripts/tax_wechat.py
+ M search_source/wechat/tax_wechat.py
 ```
 
 - 当前分支：`master`
 - 当前发布提交：`0f65f2e`
 - `SKILL.md` 版本：`3.62.48`
-- 工作树 `scripts/tax_wechat.py` 已在文件说明中标注“3.62.49 起”
+- 工作树 `search_source/wechat/tax_wechat.py` 已在文件说明中标注“3.62.49 起”
 - 除本报告外，本轮未修改生产代码、测试或既有文档
 
 ### 3.2 文件哈希
 
 | 文件 | SHA-256 |
 |---|---|
-| 母技能 `scripts/tax_wechat.py` | `fae6e19fe3169c0de5181b28988bcad1bebbce9cbb451dd5022ebc14ab3ed461` |
-| 母技能 `scripts/tax_sogou.py` | `3025c6a3840b9a4bcd2bdee45caf64e6e3f8c13b3d7e0dde73e54ede8b594c73` |
+| 母技能 `search_source/wechat/tax_wechat.py` | `fae6e19fe3169c0de5181b28988bcad1bebbce9cbb451dd5022ebc14ab3ed461` |
+| 母技能 `search_source/sogou/tax_sogou.py` | `3025c6a3840b9a4bcd2bdee45caf64e6e3f8c13b3d7e0dde73e54ede8b594c73` |
 | API `tax_wechat.py` | `a6063fe5088a796d31aa7ee8d96d4d233cdae97c55338a030f3415cd62587075` |
 | CLI `tax_wechat.py` | `a6063fe5088a796d31aa7ee8d96d4d233cdae97c55338a030f3415cd62587075` |
 | MCP `tax_wechat.py` | `a6063fe5088a796d31aa7ee8d96d4d233cdae97c55338a030f3415cd62587075` |
@@ -190,7 +190,7 @@ _partial_error=无
 
 ### 5.1 P0：正文读取没有复用微信直链白名单
 
-**位置**：`scripts/tax_wechat.py` 的 `read_article()`、`_safe_mp_link()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `read_article()`、`_safe_mp_link()`
 
 **证据等级**：B
 
@@ -239,7 +239,7 @@ W.read_article("http://127.0.0.1/private")
 
 ### 5.2 P0：无效链接可能先被相关性过滤，最终误报零命中
 
-**位置**：`scripts/tax_wechat.py` 的 `_parse_vertical_cards()`、`_relevant_only()`、`search_wechat()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_parse_vertical_cards()`、`_relevant_only()`、`search_wechat()`
 
 **证据等级**：B
 
@@ -289,7 +289,7 @@ W.read_article("http://127.0.0.1/private")
 
 ### 5.3 P0：GET 回退把结果容器误当作空结果证据
 
-**位置**：`scripts/tax_wechat.py` 的 `ZERO_RESULT_MARKS`、`_get_fallback()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `ZERO_RESULT_MARKS`、`_get_fallback()`
 
 **证据等级**：B
 
@@ -326,7 +326,7 @@ note="GET 回退有结果容器但一张卡都没解析出来"
 
 ### 5.4 P0：垂直档 0 卡叠加后两档失败，仍可能误报零命中
 
-**位置**：`scripts/tax_wechat.py` 的 `search_wechat()`、`site_empty_note`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `search_wechat()`、`site_empty_note`
 
 **证据等级**：B
 
@@ -364,7 +364,7 @@ GET 回退：失败
 
 ### 5.5 P0：搜狗推荐数据岛可造成假命中或假零命中
 
-**位置**：`scripts/tax_sogou.py` 的 `_island_rows()`、`_parse()`、`sogou_search()`
+**位置**：`search_source/sogou/tax_sogou.py` 的 `_island_rows()`、`_parse()`、`sogou_search()`
 
 **证据等级**：B，另有 C
 
@@ -411,7 +411,7 @@ GET 回退：失败
 
 ### 5.6 P1：`time_filter` 在 Fallback 路径静默丢失
 
-**位置**：`scripts/tax_wechat.py` 的 `_vertical_search()`、`_plain_search()`、`_get_fallback()`、`search_wechat()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_vertical_search()`、`_plain_search()`、`_get_fallback()`、`search_wechat()`
 
 **证据等级**：B
 
@@ -449,7 +449,7 @@ GET 回退：失败
 
 ### 5.7 P1：`_finalize()` 在检查有效链接前截断
 
-**位置**：`scripts/tax_wechat.py` 的 `_finalize()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_finalize()`
 
 **证据等级**：B
 
@@ -488,7 +488,7 @@ size=1
 
 ### 5.8 P1：元宝握手请求绕开串行闸
 
-**位置**：`scripts/tax_wechat.py` 的 `_approve_handshake()`、`_yuanbao_get()`、`_yuanbao_post()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_approve_handshake()`、`_yuanbao_get()`、`_yuanbao_post()`
 
 **证据等级**：B
 
@@ -523,7 +523,7 @@ sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 
 ### 5.9 P1：最小间隔不是跨进程保证，且并发线程可能绕过
 
-**位置**：`scripts/tax_wechat.py` 的 `_last_yuanbao_at`、`_yuanbao_get()`、`_yuanbao_post()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_last_yuanbao_at`、`_yuanbao_get()`、`_yuanbao_post()`
 
 **证据等级**：B
 
@@ -570,7 +570,7 @@ sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 
 ### 5.10 P1：两个通道的锁超时异常会穿透公共函数
 
-**位置**：`scripts/tax_http.py` 的 `SerialGate.__enter__()`；`scripts/tax_wechat.py` 的 `_yuanbao_get()`、`_yuanbao_post()`；`scripts/tax_sogou.py` 的 `_fetch()`
+**位置**：`scripts/tax_http.py` 的 `SerialGate.__enter__()`；`search_source/wechat/tax_wechat.py` 的 `_yuanbao_get()`、`_yuanbao_post()`；`search_source/sogou/tax_sogou.py` 的 `_fetch()`
 
 **证据等级**：B
 
@@ -604,7 +604,7 @@ sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 
 ### 5.11 P2：响应上限跨在最后一个 chunk 时可能漏报截断
 
-**位置**：`scripts/tax_wechat.py` 的 `_read_capped()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_read_capped()`
 
 **证据等级**：B
 
@@ -645,7 +645,7 @@ MAX_BODY_BYTES=4194304
 
 ### 6.1 P2：相关性判据过弱
 
-**位置**：`scripts/tax_wechat.py` 的 `_query_tokens()`、`_relevant_only()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_query_tokens()`、`_relevant_only()`
 
 当前规则：
 
@@ -663,7 +663,7 @@ MAX_BODY_BYTES=4194304
 
 ### 6.2 P2：Session 和响应资源未完整释放
 
-**位置**：`scripts/tax_wechat.py` 的 `search_wechat()`、`_vertical_search()`、`_plain_search()`、`_approve_handshake()`、`read_article()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `search_wechat()`、`_vertical_search()`、`_plain_search()`、`_approve_handshake()`、`read_article()`
 
 - `search_wechat()` 创建 Session 后没有 `close()`。
 - POST 响应没有显式关闭。
@@ -680,7 +680,7 @@ MAX_BODY_BYTES=4194304
 
 ### 6.3 P2：正文只提取 `<p>`，复杂正文覆盖率未知
 
-**位置**：`scripts/tax_wechat.py` 的 `read_article()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `read_article()`
 
 当前只从 `js_content` 中提取 `<p>`。表格、图片型正文、非段落文本可能漏读。本轮只验证一篇正常段落型文章，不能证明复杂文章覆盖率。
 
@@ -688,7 +688,7 @@ MAX_BODY_BYTES=4194304
 
 ### 6.4 P2：公共参数和外部 JSON 类型校验不足
 
-**位置**：`scripts/tax_wechat.py` 的 `search_wechat()`、`_vertical_search()`、`_plain_search()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `search_wechat()`、`_vertical_search()`、`_plain_search()`
 
 已离线复现：
 
@@ -707,7 +707,7 @@ timings.search="19" -> TypeError
 
 ### 6.5 P2：POST 分支忽略响应截断标记
 
-**位置**：`scripts/tax_wechat.py` 的 `_vertical_search()`、`_plain_search()`
+**位置**：`search_source/wechat/tax_wechat.py` 的 `_vertical_search()`、`_plain_search()`
 
 两个分支都接收 `_read_capped()` 的 `_truncated`，但没有使用。若 JSON 被截断，可能进入解析失败并 Fallback；错误原因不够明确。
 
@@ -886,7 +886,7 @@ python -m pytest tests/test_source_defects.py -k "Sogou or Wechat or Yuanbao" -q
 ### 12.2 哈希核对
 
 ```text
-sha256sum scripts/tax_wechat.py scripts/tax_sogou.py \
+sha256sum search_source/wechat/tax_wechat.py search_source/sogou/tax_sogou.py \
   ../tax-analysis-api/src/tax_engine_api/runtime/scripts/tax_wechat.py \
   ../tax-analysis-cli/src/tax_engine_cli/runtime/scripts/tax_wechat.py \
   ../tax-analysis-mcp/src/tax_engine_mcp/runtime/scripts/tax_wechat.py

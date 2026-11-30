@@ -942,7 +942,7 @@ class TestWechatYuanbaoGate(unittest.TestCase):
         被字符串换了个落点就红掉，什么也没证明。现在钉的是真正的不变量：全文件只有
         `_yuanbao_get`/`_yuanbao_post` 两枚帮手能碰 session 方法，且两枚都在闸里。
         """
-        src = (SCRIPTS_DIR / "tax_wechat.py").read_text(encoding="utf-8")
+        src = (ROOT / "search_source" / "wechat" / "tax_wechat.py").read_text(encoding="utf-8")
         self.assertEqual(2, len(re.findall(r"sess\.(?:get|post)\(", src)),
                          "只许两枚闸内帮手调用 session 的 get/post")
         for name in ("def _yuanbao_get", "def _yuanbao_post"):
@@ -2272,7 +2272,7 @@ class TestNpcGateCoversDownload(unittest.TestCase):
     def test_npc_gate_is_a_subclass_not_a_copy(self):
         """一份实现两个用户：闸本体在 tax_http，NPC 只是钉了默认值。"""
         self.assertTrue(issubclass(T.NpcSerialGate, tax_http.SerialGate))
-        npc_body = (SCRIPTS_DIR / "tax_search.py").read_text(encoding="utf-8")
+        npc_body = (ROOT / "search_source" / "npc-flk" / "tax_search.py").read_text(encoding="utf-8")
         npc_body = npc_body[npc_body.index("class NpcSerialGate"):
                             npc_body.index("npc_gate = NpcSerialGate()")]
         self.assertNotIn("msvcrt", npc_body,
@@ -3476,7 +3476,7 @@ class TestShui5WafPageSizeIsNotTheCriterion(unittest.TestCase):
 
     def test_the_docs_no_longer_claim_a_fixed_byte_count_as_the_rule(self):
         # 注释与头 docstring 改成「同一份挑战页（当日量 …）」的写法
-        src = (ROOT / "scripts/tax_shui5.py").read_text(encoding="utf-8")
+        src = (ROOT / "search_source" / "shui5" / "tax_shui5.py").read_text(encoding="utf-8")
         self.assertNotIn("一定返回 23,682 字节的挑战页", src)
         self.assertIn("判据是下面 arg1 与 renderData 两枚字面", src)
         note = (ROOT / "search_source/shui5/NOTE.md").read_text(encoding="utf-8")
@@ -3997,7 +3997,7 @@ class TestShui5ListCache(unittest.TestCase):
 
     def test_the_switch_and_ttl_are_named_where_they_are_documented(self):
         """开关改名或 TTL 改了而 NOTE 没跟上，这条要报红（判定值不许漂）。"""
-        src = (ROOT / "scripts" / "tax_shui5.py").read_text(encoding="utf-8")
+        src = (ROOT / "search_source" / "shui5" / "tax_shui5.py").read_text(encoding="utf-8")
         self.assertIn('os.getenv("TAX_SHUI5_CACHE", "1") != "0"', src,
                       "税屋清单缓存的开关不在这形上了")
         m = re.search(r"LIST_CACHE_TTL = ([\d.]+)", src)
@@ -4164,7 +4164,7 @@ class TestSogouWebSearch(unittest.TestCase):
 
     def test_the_split_class_named_in_code_is_the_one_documented(self):
         """分流用的 class 串改了而文档没跟上，这一条要报红（判定值不许漂）。"""
-        code = (ROOT / "scripts" / "tax_sogou.py").read_text(encoding="utf-8")
+        code = (ROOT / "search_source" / "sogou" / "tax_sogou.py").read_text(encoding="utf-8")
         m = re.search(r'_SITE_NONE_CLASS = "([^"]+)"', code)
         self.assertTrue(m, "tax_sogou 里的分流常量不在了")
         note = (ROOT / "search_source" / "sogou" / "NOTE.md").read_text(encoding="utf-8")
@@ -5296,7 +5296,7 @@ class TestShui5ColumnTable(unittest.TestCase):
     """随仓库发货的栏目表：归属只认行里的 column 字段，表里不能有猜出来的值。"""
 
     def test_every_shipped_row_is_resolvable_by_its_own_dir_and_classid(self):
-        rows = SH.load_columns()      # 读的是随仓库发货的 data/shui5_columns.json
+        rows = SH.load_columns()      # 读的是随仓库发货的 search_source/shui5/shui5_columns.json
         self.assertTrue(len(rows) >= 40, "栏目表整表丢失时这一条要报红")
         for r in rows:
             self.assertIsInstance(r["classid"], int, r)

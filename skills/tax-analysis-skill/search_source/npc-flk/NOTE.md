@@ -259,12 +259,12 @@
 
 ```bash
 # 1. 回显形态（先看这一枚在抬头是怎么标的）
-python scripts/tax_search.py --help
-python scripts/tax_search.py "环境保护" --status 3 --size 5     # 抬头印「接口 total N 条」
+python search_source/npc-flk/tax_search.py --help
+python search_source/npc-flk/tax_search.py "环境保护" --status 3 --size 5     # 抬头印「接口 total N 条」
 
 # 2. `pageSize` 换值那一档：逐档一发，第二节那三条判据就靠这一段复现
 for s in 1 2 3 4 5 10 20 50 100; do
-  python scripts/tax_search.py "环境保护" --status 3 --size $s | head -3
+  python search_source/npc-flk/tax_search.py "环境保护" --status 3 --size $s | head -3
   sleep 15
 done
 
@@ -292,7 +292,7 @@ python -c "import requests,json;r=requests.get('https://flk.npc.gov.cn/law-searc
 - 也就是说：候选池取自加宽那一档，`total` 报的却是主发那一档——一个数配一批不属于它的候选。
 - 换「增值税」时不复现（size=5 与 size=20 都报 45），所以这不是「每次都错」，是两档不同值时才错。
 
-改法（`scripts/tax_search.py`，2026-11-26）：加宽轮真并进了新候选（`merged > 0`）且两档 `total` 不同，
+改法（`search_source/npc-flk/tax_search.py`，2026-11-26）：加宽轮真并进了新候选（`merged > 0`）且两档 `total` 不同，
 报出去的 `total` 就取候选所在那一档，主发那一档的数留在 `source_total`，两档各报什么写进 `_total_note`。
 两档同值、或加宽轮没带回新东西、或 `size=100` 时 `fetch_size==size` 根本不进那一支 ⇒ 两个键都不写。
 与日期放宽那一路互斥（加宽要 `search_type=2`、日期复核要 `==1`），`source_total` 不会被两边抢写。

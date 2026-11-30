@@ -14,7 +14,7 @@ Five intent types × two-source search strategy. Always search FIRST, answer SEC
 `tax_fgk.py`，不要浪费一轮 NPC 检索再发现结果全是无关法规。
 `"overseas"`（全球最低税/支柱二）两个库都不查：法规库在文件类标签下按"支柱二"取到 0 条，
 NPC 按本体法取回的是标题里含"企业"的无关法律，要查的是关掉文件类标签的总局全站层
-（`python scripts/tax_web_search.py "支柱二" --all-labels`），并把该专题的 `note` 带进答案。
+（`python search_source/chinatax/tax_web_search.py "支柱二" --all-labels`），并把该专题的 `note` 带进答案。
 三项的条数随 `TAX_TYPE_KEYWORDS` 变，SKILL.md ⑨ 给了数它的命令。
 
 ---
@@ -30,16 +30,16 @@ NPC 按本体法取回的是标题里含"企业"的无关法律，要查的是�
 python -c "import sys;sys.path.insert(0,'scripts');from tax_search import resolve_tax_type;print(resolve_tax_type('<问题>'))"
 
 # Phase 1: Title search with keyword
-python scripts/tax_search.py "<keyword>" --status 3 --size 20
+python search_source/npc-flk/tax_search.py "<keyword>" --status 3 --size 20
 
 # Phase 2 (if Phase 1 returns 0): chinatax.gov.cn, which really searches body text
-python scripts/tax_web_search.py "<keyword>" --size 20
+python search_source/chinatax/tax_web_search.py "<keyword>" --size 20
 
 # Phase 3 (authority=sta): 总局法规库，自带翻页
-python scripts/tax_fgk.py "<关键词>" --size 5
+python search_source/fgk/tax_fgk.py "<关键词>" --size 5
 
 # When user knows exact regulation name: Exact match
-python scripts/tax_search.py "<exact_name>" --exact --status 3
+python search_source/npc-flk/tax_search.py "<exact_name>" --exact --status 3
 ```
 
 **Example queries**: "小规模纳税人增值税率多少", "研发费用加计扣除比例",
@@ -53,10 +53,10 @@ python scripts/tax_search.py "<exact_name>" --exact --status 3
 
 ```bash
 # Title-first search for filing-related regulations
-python scripts/tax_search.py "<keyword> 申报" --status 3 --sort date
+python search_source/npc-flk/tax_search.py "<keyword> 申报" --status 3 --sort date
 
 # Supplement: chinatax.gov.cn for operational guides
-python scripts/tax_web_search.py "<keyword> 申报流程" --size 10
+python search_source/chinatax/tax_web_search.py "<keyword> 申报流程" --size 10
 ```
 
 **Key data to extract from results**:
@@ -74,11 +74,11 @@ python scripts/tax_web_search.py "<keyword> 申报流程" --size 10
 ```bash
 # NPC has no body-text search. Risk indicators live in the 稽查/处罚 documents
 # themselves, so look them up by the regulation that carries them:
-python scripts/tax_search.py "税务行政处罚" --status 3 --size 20
-python scripts/tax_search.py "税收违法" --status 3 --size 20
+python search_source/npc-flk/tax_search.py "税务行政处罚" --status 3 --size 20
+python search_source/npc-flk/tax_search.py "税收违法" --status 3 --size 20
 
 # Supplement: chinatax.gov.cn for latest enforcement notices
-python scripts/tax_web_search.py "<keyword> 稽查 处罚" --size 10
+python search_source/chinatax/tax_web_search.py "<keyword> 稽查 处罚" --size 10
 ```
 
 **Risk keywords reference**:
@@ -102,8 +102,8 @@ python scripts/tax_web_search.py "<keyword> 稽查 处罚" --size 10
 
 ```bash
 # Exact + fuzzy dual approach
-python scripts/tax_search.py "<policy_name>" --status 3 --size 20
-python scripts/tax_web_search.py "<policy_name> 条件" --size 20
+python search_source/npc-flk/tax_search.py "<policy_name>" --status 3 --size 20
+python search_source/chinatax/tax_web_search.py "<policy_name> 条件" --size 20
 ```
 
 **Key data to extract**:
@@ -123,10 +123,10 @@ python scripts/tax_web_search.py "<policy_name> 条件" --size 20
 
 ```bash
 # Invoice management regulations — title-first
-python scripts/tax_search.py "发票管理办法" --exact --status 3
+python search_source/npc-flk/tax_search.py "发票管理办法" --exact --status 3
 
 # Specific invoice issues — chinatax.gov.cn carries the operational detail
-python scripts/tax_web_search.py "<keyword> 发票" --size 15
+python search_source/chinatax/tax_web_search.py "<keyword> 发票" --size 15
 ```
 
 **Key invoice topics**:

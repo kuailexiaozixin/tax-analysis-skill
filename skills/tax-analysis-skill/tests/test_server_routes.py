@@ -1810,8 +1810,8 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
             self.assertIn(date_field[s], DATE_SERVER_FIELDS[s],
                           "%s 卡面写的「%s」对不上后端登记的 %r"
                           % (s, date_field[s], DATE_SERVER_FIELDS[s]))
-        scripts = Path(__file__).resolve().parent.parent / "scripts"
-        sogou_src = (scripts / "tax_sogou.py").read_text(encoding="utf-8")
+        sogou_src = (Path(__file__).resolve().parent.parent / "search_source" / "sogou" /
+                     "tax_sogou.py").read_text(encoding="utf-8")
         # 双向钉：这一路哪天不再给日期，就必须同时从 DATE_FIELD 里删掉
         self.assertEqual(('"date"' in sogou_src), ("sogou" in date_field))
         self.assertIn("sogou", date_field)
@@ -1828,7 +1828,7 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
         """
         block = DATE_FIELD_RE.search(self.html)
         date_field = dict(re.findall(r"(\w+):'([^']*)'", block.group(1)))
-        fgk_src = (Path(__file__).resolve().parent.parent / "scripts" /
+        fgk_src = (Path(__file__).resolve().parent.parent / "search_source" / "fgk" /
                    "tax_fgk.py").read_text(encoding="utf-8")
         self.assertIn('"publish_date"', fgk_src)
         self.assertEqual(date_field["chinatax"], date_field["fgk"])
@@ -1870,6 +1870,18 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
         opts = re.findall(r'<option value="([^"]+)"',
                           [l for l in self.html.split("\n") if 'id="filterSource"' in l][0])
         self.assertEqual(set(tax_server.SEARCH_SOURCES), set(opts))
+
+    def test_source_select_defaults_to_aggregated(self):
+        """打开页面的默认档＝多源聚合（用户 2026-11-30 定）。
+
+        单选 NPC 冷启动只看到六路里一路的命中；聚合按权威度合并六路，
+        更适合默认。这条钉两件事：selected 恰一枚、落在 aggregated 上——
+        把 selected 挪回 npc 或删掉（删掉＝回落到第一项 npc）都报红。
+        """
+        line = [l for l in self.html.split("\n") if 'id="filterSource"' in l][0]
+        picked = re.findall(r'<option value="([^"]+)" selected', line)
+        self.assertEqual(["aggregated"], picked,
+                         "界面默认数据源必须是多源聚合，且只能有一枚 selected")
 
     def test_mutation_rewritten_label_is_caught(self):
         """把 npc 的 label 改回旧写法"NPC国家法规库"，比对必须报红。"""

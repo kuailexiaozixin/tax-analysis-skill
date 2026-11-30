@@ -49,7 +49,10 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
      `source`（npc|chinatax|fgk|aggregated，取值域是 `tax_server.SEARCH_SOURCES`，
      显式给这四个之外的值一律 400 并在 `error` 里列出取值域；不给这一维才是默认
      NPC——改前这样的值会落进 `api_search` 的 else 分支按 NPC 查完回 200，调用方
-     以为结果出自自己点的那一源）/ `province` / `date_from` / `date_to` / `size` / `page`（1 起算，只对 NPC 与税务总局两路下推，法规库与聚合无此维度）/ `body`
+     以为结果出自自己点的那一源。这条是**接口层的缺省**，跟**界面层的默认档**是两回事：
+     页面「数据源」那一栏默认选中的是多源聚合（3.62.62 按用户定，`index.html` 里
+     `value="aggregated"` 带 `selected`，由 `tests/test_server_routes.py` 钉住），
+     界面每次搜索都显式带上这一维，所以不依赖接口缺省）/ `province` / `date_from` / `date_to` / `size` / `page`（1 起算，只对 NPC 与税务总局两路下推，法规库与聚合无此维度）/ `body`
      结果不在顶层：单源在 `result.results`，`source=aggregated` 在 `result.items`；
      每条的法规号字段叫 `id`，它就是后面三个接口要用的 `<bbbs_id>`。
      归类换源写在 `result._routed`，源被拦写在 `result.errors`（聚合）里。
@@ -314,7 +317,7 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
 - 结果卡片分两种，别对用户说"都能点开看原文"：带 `id`（NPC bbbs_id）的条目点开是
   四标签弹窗；多源聚合里总局、税屋、公众号的条目没有这个 ID，卡面只给条目自带的
   原文链接，点开无弹窗。要这些条目的正文得回命令行——总局/法规库条目用
-  `python scripts/tax_fgk.py "<关键词>" --body`，税屋与公众号用各自的取正文入口
+  `python search_source/fgk/tax_fgk.py "<关键词>" --body`，税屋与公众号用各自的取正文入口
 - 卡面 📅 那一栏的词按源给：`frontend/index.html` 的 `DATE_FIELD`，六枚键与
   `tax_aggregator.DEFAULT_SOURCES` 同集再加单源那一路的 `fgk`，值写这一路收的是哪枚
   字段（公布／成文／发布／站点发布）；`renderResults` 经 `dateFieldLabel(item)` 取词。

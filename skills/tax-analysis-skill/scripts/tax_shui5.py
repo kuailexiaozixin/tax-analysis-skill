@@ -136,10 +136,16 @@ COLUMN_PAGES = SCRIPT_DIR.parent / "data" / "shui5_columns.json"
 TAG_RESULT = SHUI5_BASE + "e/tags/"
 # 续页上限：正文页码列表按篇给出，正常长文不到这个数；上限只防站点页码异常时把连读拖长
 MAX_CONTINUATION_PAGES = 12
-# 提示页的两份文案。RATE_LIMIT_MARK 一件事对应一份页；NO_RESULT_MARK 那一份
+# 提示页的三份文案。RATE_LIMIT_MARK 一件事对应一份页；NO_RESULT_MARK 那一份
 # 有两种成因（真零命中 / 参数不被接受），落点都是 /e/search/index.php，不 302。
 NO_RESULT_MARK = "没有搜索到相关的内容"
 RATE_LIMIT_MARK = "系统限制的搜索时间间隔"
+# 标签那一路的「名字不存在」不借检索那份文案：2026-11-30 实测 /e/tags/ 根页、
+# ?tagline=1、?tagname=<不存在的名> 三发都回同一份 1,143 字节页，文案是
+# 「此TAG不存在」，而检索页那份「没有搜索到相关的内容」在其中零命中。两路文案
+# 各判各的：拿检索那份判标签页，那一支永远走不到，名字不存在会掉到「没有 xwt2
+# 行」里去——把「你给的名字站里没有」误诊成「站点页面形状变了」。
+TAG_MISSING_MARK = "此TAG不存在"
 
 BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -1538,7 +1544,10 @@ def build_column_table(session: requests.Session | None = None,
 def tags_of(page: str) -> list:
     """页面里站点自己在用的标签名（已解码），按出现顺序去重。
 
-    标签名只能从页面链接里取：站点没有可枚举的标签清单，离线猜名只会落进空结果。
+    标签名只能从页面链接里取：站点没有可枚举的标签清单——这一句 2026-11-30 有
+    了实测依据而不只是推测：帝国 CMS 的标签聚合根页 /e/tags/ 与 ?tagline=1 两档
+    都回「此TAG不存在」提示页（1,143 字节／HTTP 200），即站点压根没部署标签索引层，
+    所以不存在「先拉一遍标签表再按名取」这条路；离线猜名只会落进那份提示页。
     取的对象是栏目页与标签页。文章页上那一对是页面模板的固定导航（2026-10-18 四篇
     取样回同一对，链接位置比正文容器起点早 5,949–6,482 字符），不是"本篇打了哪些标签"，
     别拿它当相关文章的入口——按标签取文章用 list_tag。
@@ -1556,7 +1565,9 @@ def list_tag(tag: str, pages: int = 1, session: requests.Session | None = None,
              gap: float = SEARCH_MIN_GAP) -> dict:
     """按标签取清单：`/e/tags/?tagname=<标签>`，翻页是 `&page=N`（从 2 起）。
 
-    标签页与检索结果页、栏目列表页同为 div.xwt2 行容器，所以行判据共用一份。
+    标签页与检索结果页、栏目列表页同为 div.xwt2 行容器，所以行判据共用一份；
+    提示页的文案不共用——标签这一路是「此TAG不存在」（TAG_MISSING_MARK），
+    检索那一路才是「没有搜索到相关的内容」，两枚各判各的。
     实测「增值税法」第 1 页与第 2 页各 33 行、首行日期从 2026-03-03 变成 2026-01-23，
     确认可翻；标签页没有「共 X 页 Y 条记录」控件，页数只能一页一页读到空为止。
     标签跨栏目但跨不跨得开看不准：「社保基数」首屏 33 行覆盖 26 个行内栏目名
@@ -1580,8 +1591,8 @@ def list_tag(tag: str, pages: int = 1, session: requests.Session | None = None,
             if err:
                 errs.append(f"第 {n} 页：{err}")
                 break
-            if NO_RESULT_MARK in page:
-                errs.append(f"第 {n} 页：站点回「{NO_RESULT_MARK}」，这个标签名不存在")
+            if TAG_MISSING_MARK in page:
+                errs.append(f"第 {n} 页：站点回「{TAG_MISSING_MARK}」，这个标签名不存在")
                 break
             got = _search_rows(page)
             if not got:

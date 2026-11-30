@@ -4857,6 +4857,89 @@ class TestSogouMobileDataIsland(unittest.TestCase):
         self.assertIn("验证页", out["_error"])
         self.assertTrue(out.get("_fetch_failed"))
 
+def _tag_row(n):
+    """标签/结果清单页的一行——形状照 tax_shui5._search_rows 那四枚正则。"""
+    return ('<div class="xwt2"><div class="xwt2_a">'
+            '<a href="https://www.shui5.cn/article/42/%d.html" title="标签条目%d">'
+            '标签条目%d</a></div>'
+            '<div class="xwt2_c"><p class="p1">摘要%d</p>'
+            '<p class="p3">2026-03-03</p>'
+            '<p class="p4"><a href="/a/">财税实务</a></p></div></div>' % (n, n, n, n))
+
+
+TAG_LISTING_PAGE = ("<body>" + "".join(_tag_row(i) for i in range(1, 4)) + "</body>")
+# 2026-11-30 实测：/e/tags/ 根页、?tagline=1、?tagname=<不存在的名> 三发都回
+# 同一份 1,143 字节提示页，这里是判据要看的串；HTTP 状态 200、不是挑战页。
+TAG_PROMPT_PAGE = ('<html><head><title>信息提示</title></head><body>信息提示 &#8230; '
+                   '此TAG不存在 如果您的浏览器没有自动跳转，请点击这里</body></html>')
+
+
+class TestShui5TagListing(unittest.TestCase):
+    """标签清单这一路。2026-11-30 前它零覆盖，于是那句判据拿错了文案也没人拦。
+
+    实测：标签页「名字不存在」的文案是「此TAG不存在」，检索页那份是
+    「没有搜索到相关的内容」——两路不共用。拿检索那份判标签页，那一支永远走不到，
+    不存在的名字会掉进「没有 xwt2 行」，把「站里没这个名」误诊成「站点改版」。
+    """
+
+    def _tag(self, pages, tag="增值税法", n=1):
+        """pages: {URL 片段: (正文, 错误)}；都不命中时回一份三行的真清单页。"""
+        got = []
+
+        def fake(session, url):
+            got.append(url)
+            for frag, val in pages.items():
+                if frag in url:
+                    return val
+            return TAG_LISTING_PAGE, ""
+
+        old = SH._read_page
+        SH._read_page = fake
+        try:
+            out = SH.list_tag(tag, pages=n, session=object(), gap=0)
+        finally:
+            SH._read_page = old
+        return out, got
+
+    def test_a_name_the_site_does_not_have_is_named_as_such(self):
+        out, _ = self._tag({"tagname=": (TAG_PROMPT_PAGE, "")})
+        self.assertEqual([], out["results"])
+        self.assertIn(SH.TAG_MISSING_MARK, out.get("_error", ""),
+                      "报错要带站点那句原文，调用方才知道是名字的问题")
+        self.assertIn("这个标签名不存在", out.get("_error", ""))
+        self.assertNotIn("xwt2", out.get("_error", ""),
+                         "报成「没有 xwt2 行」＝把名字问题误诊成站点改版")
+
+    def test_the_listing_page_rows_are_read_and_counted(self):
+        out, got = self._tag({})
+        self.assertEqual(3, len(out["results"]))
+        self.assertEqual("2026-03-03", out["results"][0]["date"])
+        self.assertIn("增值税法", out["_status"])
+        self.assertEqual(1, len(got))
+        self.assertIn("tagname=" + SH.quote("增值税法"), got[0])
+
+    def test_the_search_marker_is_not_reused_for_the_tag_page(self):
+        """标签页若真回检索那份文案（改版或串页），那是形状问题不是名字不存在。"""
+        out, _ = self._tag({"tagname=": ("<body>%s</body>" % SH.NO_RESULT_MARK, "")})
+        self.assertIn("没有 xwt2 行", out.get("_error", ""))
+        self.assertNotIn("标签名不存在", out.get("_error", ""))
+
+    def test_the_tag_prompt_mark_is_a_constant_of_its_own(self):
+        """三份提示语各自立名，别让下一轮又互相顶替。"""
+        self.assertEqual("此TAG不存在", SH.TAG_MISSING_MARK)
+        self.assertNotEqual(SH.TAG_MISSING_MARK, SH.NO_RESULT_MARK)
+        self.assertNotEqual(SH.TAG_MISSING_MARK, SH.RATE_LIMIT_MARK)
+
+    def test_paging_still_stops_at_the_page_that_comes_back_empty(self):
+        """第 2 页回空＝标签只有一页或翻页失效，这条读数口径不变。"""
+        out, got = self._tag({"page=2": ("<body></body>", "")}, n=2)
+        self.assertEqual(3, len(out["results"]))
+        self.assertEqual(2, len(got), "第 1 页有行、第 2 页空才停，两发都该记账")
+
+    def test_a_read_error_is_reported_instead_of_an_empty_tag(self):
+        out, _ = self._tag({"tagname=": ("", "WAF 挑战未通过")})
+        self.assertIn("WAF 挑战未通过", out.get("_error", ""))
+
 
 class TestShui5ChannelRouting(unittest.TestCase):
     """auto 先走搜狗、它没取到才启浏览器；两条通道各 0 条是"没有"，不是"没取到"。"""

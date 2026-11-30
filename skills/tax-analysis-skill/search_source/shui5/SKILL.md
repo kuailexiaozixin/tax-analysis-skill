@@ -31,7 +31,7 @@ description: |
 | 母技能默认那一路 | `channel="auto"`：先搜狗，它被反爬或 0 条才换站内 | 换过去才要凭据 |
 | 手上只有一枚文号，要回站内找税屋写它的那几篇 | `tax_shui5.find_by_doc_number(文号)`，命令行 `--find-doc`：半角 → 全角 → 去机关名三档阶梯，每档只匹配标题，默认交出 20 条候选 | 一份放行 cookie |
 | 不检索，直接把某一栏的清单读几页 | `tax_shui5.list_column(栏目, pages=N)`，命令行 `--list` | 一份放行 cookie |
-| 不检索，按站点自己在用的标签读清单 | `tax_shui5.list_tag(标签, pages=N)`，命令行 `--tag`；标签名没有清单可枚举，只能 `tags_of(页面)` 从链接里取 | 一份放行 cookie |
+| 不检索，按站点自己在用的标签读清单 | `tax_shui5.list_tag(标签, pages=N)`，命令行 `--tag`；标签名没有清单可枚举（实测依据见 `NOTE.md`），只能 `tags_of(页面)` 从链接里取；不存在的名回「此TAG不存在」提示页 | 一份放行 cookie |
 | 这一栏的目录名、classid、页数条数 | `load_columns()` / `resolve_column()` 读 `data/shui5_columns.json` | 读表不发请求；重建（`--update-columns`）才要凭据 |
 | 一个专题要几枚词，想一轮拿回去重后的候选清单 | `tax_shui5.search_many(词列表)`，命令行给几个位置参数；逐词检索、按 URL 去重、每条记 `matched_keywords`，`read_body=True` 时去重后的正文合成一次连读 | 清单走搜狗时不需要；取正文或走站内要一份放行 cookie，整批只过一次 |
 | 只读已知 URL 的正文 | `tax_shui5.fetch_shui5` / `read_articles` | 一份放行 cookie |
@@ -196,7 +196,11 @@ python search_source/shui5/probe_shui5.py --tag 增值税法                    
 标签页 `/e/tags/?tagname=<真实标签>` 已接成 `list_tag`（命令行 `--tag`）。这一路与栏目页
 相反，`&page=N` **真起作用**；但标签页没有页数控件，只能一页一页读到空，而且第 2 页回空
 有两种成因——这个标签本身只有一页，或翻页失效，判之前先看第 1 页有没有行。标签名站点
-没有可枚举清单，只能从页面链接里取（`tags_of`），不存在的名回 0 行。标签跨栏目且跨度大：
+没有可枚举清单，只能从页面链接里取（`tags_of`）；不存在的名**不回 0 行，而是回一份
+「此TAG不存在」的提示页（`TAG_MISSING_MARK`）**——2026-11-30 实测：`/e/tags/` 根页、
+`?tagline=1`、`?tagname=<不存在的名>` 三发都回同一份 1,143 字节提示页（HTTP 200、非
+挑战页），而检索页那份提示语是「没有搜索到相关的内容」。两路文案不共用，`list_tag`
+按标签那份判名字、按检索那份判形状，别再互相顶替。标签跨栏目且跨度大：
 一枚标签的首屏可以铺在二十几个行内栏目名上，另一枚可以全落在同一栏（两枚的读数见 `NOTE.md`）。
 
 ## 边界：这一层不给什么

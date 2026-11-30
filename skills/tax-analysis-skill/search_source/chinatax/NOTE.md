@@ -313,9 +313,15 @@ None，手工复测把 None 记成"站点没回分面"就是这么来的。它�
 - 外部资料记着一个取正文的接口 `GET /jee2/download/query.jsp?doFlag=getZcwjk&id=…`，
   三个字段分别是 `docContent`（正文）、`docAnnots`（附件）、`docPubFileUrl`（Word 链接）。
   本机实测已下线：www 与 fgk 两个域名、搜索结果里的 `id` 字段与 URL 里的文章 id 两种
-  取值，一律 HTTP 404 并回整页 404 HTML（131620 与 48024 字节）。所以正文这一层不接它，
+  取值，一律 HTTP 404 并回整页 404 HTML。所以正文这一层不接它，
   原因是该接口已不可用，不是本仓库漏登记；走的仍是上文那条详情页的路
   （`tax_fgk.fetch_fgk_body`）。
+  2026-11-30 把取证面扩到 32 发重打：两域 × 四种路径写法（原样、去 `jee2` 前缀、去
+  `.jsp` 后缀、`jee2//` 双斜杠）× 两种 id（`5210457` 与带 c 的 `c5210457`）× 带不带
+  `doFlag=getZcwjk`，**无一命中**，全 404。判据是「回的是整页 404 HTML」这个形状，
+  **不是那两枚字节数**：404 页的尺寸随站点改版漂——本轮量到 www 183,177、fgk 53,722，
+  与旧记的 131,620 与 48,024 都不同。拿字节数当指纹复测的人会以为接口复活或改版，
+  实际只是那两张 404 页自己变大了。
 - 关联文件与关联解读要走 `POST /queryManuscriptAssociation`，表单参数 `id=` 详情页的
   `articleId`。实测 HTTP 200，返回里分 `policyDocument`、`policyInterpretation`、
   `policyGuidance`、`policyQA` 几组；静态详情页 HTML 里这几组是空的，正文中的

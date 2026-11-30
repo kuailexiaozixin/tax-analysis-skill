@@ -38,7 +38,7 @@ probe34a-run.txt`、`probe34b-run.txt`、`probe34c-run.txt`、`probe34d-run.txt`
 
 ## 四、关联接口那一层（2026-11-26 首次逐档量过）
 
-- `POST /queryManuscriptAssociation`（表单 `id=` 纯数字 articleId）**只在 www 域回 200**：同一 id 打 fgk 域回 404/49825 字节的 HTML（`probe34c-run.txt`）。它交回的 `/zcfgk/…` 相对链接反过来要拼 fgk 域，拼 www 回 404。两条域名分工相反，这件事在 `search_source/chinatax/NOTE.md` 也记了一份。
+- `POST /queryManuscriptAssociation`（表单 `id=` 纯数字 articleId）**只在 www 域回 200**：同一 id 打 fgk 域回 404 的整页 HTML（`probe34c-run.txt` 当日量到 49,825 字节；**这页的尺寸别当复测指纹**——同一张 404 页 2026-11-30 量到 53,722，判据只有状态码与「是不是错误页」两件事，见 `search_source/chinatax/NOTE.md` 的 jee2 那段）。它交回的 `/zcfgk/…` 相对链接反过来要拼 fgk 域，拼 www 回 404。两条域名分工相反，这件事在 `search_source/chinatax/NOTE.md` 也记了一份。
 - 分组的形状：`results` 是一个数组，`[0]` 是文章本体，关联分组在带 `policyDocument` 键的那一段（实测是 `[1]`），四组键名见 `tax_fgk._ASSOC_GROUPS`。
 - **「没有关联」与「id 没被认」是两种响应，别混：**
   | 发出去的 id | 站点回的 | 生产读数 |

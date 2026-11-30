@@ -187,7 +187,8 @@ NPC 法规库那个接口（`tax_search.py`）经实测是**从 1 起算**，两
   已经知道文件名与文号时，`docType`＋`docYear`＋`docNo` 一条请求就收到 1 条。响应里那八个
   `*List` 分面是选维度的依据、不是命中数，各桶之和与 `total` 不是一套基数。
 - 正文与关联两件事：外部资料记着的那个取正文接口 `GET /jee2/download/query.jsp?doFlag=getZcwjk`
-  已下线（www 与 fgk 两个域名、搜索结果里的 `id` 与 URL 里的文章 id 两种取值一律 404），
+  已下线（www 与 fgk 两个域名、搜索结果里的 `id` 与 URL 里的文章 id 两种取值一律 404，
+  2026-11-30 扩到 32 种组合重打无一命中），
   正文仍走详情页那一路（`tax_fgk.fetch_fgk_body`）；关联文件与关联解读走
   `POST /queryManuscriptAssociation`（表单参数 `id=` 详情页的 `articleId`），只在 www 域回 200，
   返回里的 `/zcfgk/…` 相对链接反过来要拼 fgk 域才取到正文，两个域名不能混着发。

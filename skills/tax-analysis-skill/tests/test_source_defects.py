@@ -3448,6 +3448,42 @@ class TestShui5NativeSearch(unittest.TestCase):
         self.assertIn("这一词站内共 3 条", r["_status"])
 
 
+class TestShui5WafPageSizeIsNotTheCriterion(unittest.TestCase):
+    """3.62.58：挑战页的判据是 `arg1` 与 `renderData` 两枚字面，不是那 23,682 字节。
+
+    3.62.57 在 chinatax 量到同一张 404 页历轮三个值，写了「字节数不是判据」；
+    3.62.58 复量税屋挑战页，2026-10-18 与 2026-11-30 两轮六枚地址都是 23,682
+    ——它确实稳。但这枚稳是因为它是固定模板，不是因为字节数这个量能当判据：
+    模板哪天改文案，长度就漂了，判据不该跟着失效；反过来，恰好同长的普通页
+    也不许被读成挑战页。两枚读数合起来的分档判据写在
+    `references/source_defects.md` 的 3.62.58 行与 `search_source/shui5/NOTE.md`。
+    """
+
+    def test_a_resized_challenge_page_still_is_one(self):
+        # 两个字面都在、总长不是 23,682 —— 判据不认字节数，照样认
+        body = "x" * 500 + "var arg1='ABCD';" + "x" * 500 + (
+            '<textarea id="renderData">["arg1=ABCD"]</textarea>'
+        )
+        self.assertNotEqual(len(body), 23682)
+        self.assertTrue(SH._is_waf_page(body))
+
+    def test_a_same_length_page_without_the_literals_is_not_one(self):
+        # 恰好 23,682 字节但缺 renderData —— 长度碰上也不许误判
+        head = "var arg1='ABCD';"
+        body = head + "y" * (23682 - len(head))
+        self.assertEqual(len(body), 23682)
+        self.assertFalse(SH._is_waf_page(body))
+
+    def test_the_docs_no_longer_claim_a_fixed_byte_count_as_the_rule(self):
+        # 注释与头 docstring 改成「同一份挑战页（当日量 …）」的写法
+        src = (ROOT / "scripts/tax_shui5.py").read_text(encoding="utf-8")
+        self.assertNotIn("一定返回 23,682 字节的挑战页", src)
+        self.assertIn("判据是下面 arg1 与 renderData 两枚字面", src)
+        note = (ROOT / "search_source/shui5/NOTE.md").read_text(encoding="utf-8")
+        self.assertIn("2026-11-30", note)
+        self.assertIn("能**当复测指纹", note)
+
+
 class TestShui5WafReuse(unittest.TestCase):
     """3.62.51：过一次 WAF 的凭据留在进程里，后面的调用不再启浏览器。
 

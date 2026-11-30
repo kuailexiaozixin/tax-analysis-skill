@@ -24,15 +24,17 @@
 ## 第一步：启动服务
 
 ```bash
-# 方式 A（推荐，一键）：自动装依赖 + 启动服务 + 打开浏览器
+# 方式 A（推荐，一键）：探依赖（缺了才装、装不上当场报错退出）+ 启动服务 + 打开浏览器
 start_local.bat
 
-# 方式 B（手动）：直接启动 Flask 服务（默认端口 5080）
+# 方式 B（手动）：直接启动 Flask 服务
 python scripts/tax_server.py
 ```
 
-启动后访问 `http://localhost:5080`，用 `curl http://localhost:5080/api/health`
-验证服务已起。
+监听地址与端口由 `TAX_BIND`（默认 `127.0.0.1`）与 `TAX_PORT`（默认 `5080`）决定，
+`start_local.bat` 里那两发探活与随后打开的浏览器都跟随同一组值；把 `TAX_BIND` 设成
+`0.0.0.0` 这类通配地址时，浏览器那一发仍走 `127.0.0.1`——通配地址本身不是可访问地址。
+起服务后用 `curl http://127.0.0.1:5080/api/health` 验证。
 
 ## 第二步：取数与呈现（后端直连接口）
 
@@ -179,14 +181,14 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
 `parent_law` 走精确检索，sta 专题改查法规库，响应里的 `_routed` 会写明这次改查了
 什么；归不出税种时同一字段写的是"未能归类到税种或专题"。
 
-**空清单的成因有四种，别把它们混成一种**。搜索源（`chinatax`／`fgk`）取数真失败
+**空清单有好几种成因，别把它们混成一种**（下面逐条列标记；页面 `renderResults` 的注释里是同一份分流的另一处描述，加一档要同时改这两处，别在任一边写死「共 N 种」）。翻过头还有一种本地就能定的情形：`page` 大于「总数 ÷ 每轮条数」算出的末页，界面报「第 X 页超出总页数」，它不该读成库里没有。搜索源（`chinatax`／`fgk`）取数真失败
 （连接超时、HTTP 5xx、响应非 JSON）时带 `_fetch_failed`——这是服务侧故障，界面排在
 最前，写成"取数失败…可稍后重试"，绝不能读成"库里没有"（`search_chinatax` 的
 `_empty_result`、`tax_fgk._scan_list` 的 `first_error` 分支各置这个标记）。收窄到 0 条
 时带 `_filter_note`——接口对"维度拼窄"与"该库没有"回的是同一个 0，分不清，这句
 必须原样显示（`source=chinatax`/`fgk` 且 `result.filters` 非空即为收窄）。翻页取空是
-`_empty_reason`（见 `tax_web_search.search_chinatax`）。第四种是 `fgk` 翻完前 N 页没筛出
-法规库条目，只带一句 `_error`（那是扫描结论，不是失败）。解读类接口（`/api/interpretations`、
+`_empty_reason`（见 `tax_web_search.search_chinatax`）。`fgk` 翻完前 N 页没筛出
+法规库条目时只带一句 `_error`（那是扫描结论，不是失败）。解读类接口（`/api/interpretations`、
 `/api/web-related`）在搜索引擎被拦时会带 `engine_error`（并给出被拦的查询数
 `queries_blocked`），此时 `sources` 为空只说明**没取到数据**。这几种标记都不带的空列表
 才是本轮未命中，不能据单页窗口断言没有公开解读。被拦与取数失败不进缓存；

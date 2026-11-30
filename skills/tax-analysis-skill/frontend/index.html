@@ -444,7 +444,6 @@ body{
 
 /* ── Calc Panel ── 外壳、页头页脚沿用 .guidance-panel 那一套，这里只补表单体 */
 .calc-label{display:block;font-size:12px;color:var(--g500);margin:12px 0 3px}
-.calc-label .cl-req{color:var(--accent)}
 .calc-form input,.calc-form select{
   width:100%;padding:6px 8px;border:1px solid var(--g200);border-radius:2px;
   font-size:13px;background:var(--white);color:var(--black);font-family:inherit;outline:none;
@@ -842,6 +841,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   renderFooterSources();renderHeroSubtitle();
   loadQuickTax();renderGuideStep('user_type');syncFilterControls();
   document.getElementById('searchInput').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch();});
+  // 结果卡片是 innerHTML 拼出来的，点击入口用委托接：卡面上的值只待在属性里，
+  // 不进 JS 字符串字面量（判据见 renderResults 里 openTag 那段注释）。
+  document.getElementById('resultsContainer').addEventListener('click',e=>{
+    const card=e.target.closest('.result-card[data-law-id]');
+    if(card)viewLaw(card.dataset.lawId,card.dataset.lawTitle);
+  });
 });
 
 /* 页首那句副标题写的是"这个界面把结果从哪儿取来"，所以它必须跟着数据源词表走。
@@ -1834,6 +1839,9 @@ async function fetchWithRetry(url,opts={},retries=3,delay=800){
         throw new Error('响应格式异常: '+text.slice(0,80));
       }
     }catch(e){
+      // 主动取消不是网络故障：立刻抛回调用方，别进下面这支退避重试——
+      // 重试会把已经不要的那一发再发一遍，回包还能盖掉新一轮的结果。
+      if(e.name==='AbortError')throw e;
       if(e.name==='TypeError'||e.message.includes('Failed to fetch')||e.message.includes('NetworkError')){
         if(i<retries-1){
           const c=document.getElementById('resultsContainer');
@@ -1908,12 +1916,12 @@ function renderResults(data){
   let h='';
   if(items.length>0||total>0){
     h+='<div class="meta-bar">';
-    if(data.intent_label)h+=`<span class="tag tag-intent">🎯 ${data.intent_label}</span>`;
-    if(data.tax_type)h+=`<span class="tag tag-source">📂 ${data.tax_type}</span>`;
+    if(data.intent_label)h+=`<span class="tag tag-intent">🎯 ${esc(data.intent_label)}</span>`;
+    if(data.tax_type)h+=`<span class="tag tag-source">📂 ${esc(data.tax_type)}</span>`;
     // 整句由后端给（tax_server._count_note）：库里有多少与这一轮给了多少是两个数，
     // 改动前这里只有一个 total，界面把"📋 45条"配 20 张卡，读起来像屏幕上这一摞就是全部。
     h+=`<span class="tag tag-count">📋 ${esc(result?._count_note||`${total}条`)}</span>`;
-    if(searchedAt)h+=`<span class="tag tag-time">🕐 ${searchedAt}${cacheTag}</span>`;
+    if(searchedAt)h+=`<span class="tag tag-time">🕐 ${esc(searchedAt)}${cacheTag}</span>`;
     h+='</div>';
   }
   // 每源取回几条：按 SOURCE_UI 那一份词表渲，顺序就是这张表的键序（与后端
@@ -2006,11 +2014,14 @@ items.forEach((item,i)=>{
     // 没有这个 ID，挂上 viewLaw 点开只会得到"获取全文失败"。这类卡片不接弹窗，
     // 直接给条目自带的原文链接，并把"弹窗取不到"这件事写在卡面上。
     const url=item.url||'';
-    // esc() 走的是 textContent→innerHTML，不转义引号；URL 来自外部检索结果，
-    // 要拼进 href="..." 就必须先确认它是干净的 http(s) 地址，否则属性会被截断。
-    const safeUrl=/^https?:\/\/[^\s"'<>\\]+$/.test(url)?url:'';
-    const openTag=sid?`<div class="result-card" onclick="viewLaw('${sid}','${rawTitle.replace(/'/g,"\\'")}')">`:`<div class="result-card" style="cursor:default">`;
-    const idRow=sid?`<div class="id-row">NPC ID: ${sid}</div>`
+    // URL 来自外部检索结果，进 href 之前必须过协议闸（见文件末尾 safeHref 那段注释）。
+    const safeUrl=isHttpUrl(url)?url:'';
+    // 标题与 ID 走 data 属性，不拼进 onclick 的字符串字面量：拼进去的那一层，
+    // 引号转义与 JS 语法两件事都得在 HTML 属性里同时做对，差一个字符就是整段属性
+    // 解析失败——点击看起来没反应，函数根本没被调用（2026-11-30 探针实测过这一形）。
+    // 挂接点在 DOMContentLoaded 里的事件委托，判据同 renderQuickTax 那条「按钮用 DOM 建」。
+    const openTag=sid?`<div class="result-card" data-law-id="${esc(sid)}" data-law-title="${rawTitle}">`:`<div class="result-card" style="cursor:default">`;
+    const idRow=sid?`<div class="id-row">NPC ID: ${esc(String(sid))}</div>`
       :`<div class="id-row">${safeUrl?`🔗 原文：<a href="${esc(safeUrl)}" target="_blank" rel="noopener">${esc((safeUrl.match(/https?:\/\/(?:www\.)?([^/]+)/)||[,'非本库链接'])[1])}</a> · 非 NPC 库条目，点开无弹窗`:'非 NPC 库条目，点开无弹窗'}</div>`;
     h+=`${openTag}
       <div class="title"><span style="font-size:11px;color:var(--g400);margin-right:6px">#${i+1}</span> ${sourceBadge(item)}${st}</div>
@@ -2029,7 +2040,8 @@ function highlightText(text,kw){if(!kw||!text)return esc(text);let r=esc(text);c
 /* ═══════════ LAW TEXT TAB ═══════════ */
 function renderLawTextTab(data,bbbsId,title){
   const d=data.detail,kw=lastKeyword;
-  let body=`<div class="meta-note"><span>📅 公布:${d.publish_date||'?'}</span><span>施行:${d.effective_date||'?'}</span><span>${['','🔴已废止','🟡已修改','🟢现行有效','🔵尚未生效'][d.status_code||3]||''}</span><span>🏛️ ${d.issuing_authority||''}</span><span>📝 ${data.article_count}条法条</span>${kw?`<span>🔍 高亮:"${esc(kw)}"</span>`:''}</div>`;
+  // 这一行里公布/施行/机关/条数四项都来自上游原文页，与卡片标题同一档：进 innerHTML 就 esc。
+  let body=`<div class="meta-note"><span>📅 公布:${esc(d.publish_date||'?')}</span><span>施行:${esc(d.effective_date||'?')}</span><span>${['','🔴已废止','🟡已修改','🟢现行有效','🔵尚未生效'][d.status_code||3]||''}</span><span>🏛️ ${esc(d.issuing_authority||'')}</span><span>📝 ${esc(String(data.article_count??'?'))}条法条</span>${kw?`<span>🔍 高亮:"${esc(kw)}"</span>`:''}</div>`;
   if(!data.sections||data.sections.length===0){body+='<div class="interp-empty">未能获取法规全文</div>';}
   else{data.sections.forEach(s=>{const h=highlightText(s.text,kw);if(s.type==='chapter')body+=`<div class="chapter">${h}</div>`;else if(s.type==='heading')body+=`<div class="chapter" style="font-size:13px;border:none;margin:8px 0 4px">${h}</div>`;else if(s.type==='article')body+=`<div class="article">${h}</div>`;else if(s.text.trim())body+=`<div class="body-text">${h}</div>`;});}
   document.getElementById('tabLawContent').innerHTML=`<div class="body-padded">${body}</div>`;
@@ -2041,10 +2053,11 @@ function renderLawTextTab(data,bbbsId,title){
 async function loadInterpretationsTab(bbbsId){
   const c=document.getElementById('interpResults');
   if(!c)return;
+  const round=beginRound('interp');
   const prov=_interpProvince,sites=interpSites(prov);
   c.innerHTML=`<div class="interp-empty"><div class="loading-spinner"></div><p style="margin-top:10px">正在搜索官方政策解读…</p><p style="font-size:12px;color:var(--g400)">检索站点：${sites.join(' · ')}</p></div>`;
   try{
-    const data=await fetchWithRetry(`/api/interpretations/${bbbsId}?keyword=${encodeURIComponent(lastKeyword)}&province=${encodeURIComponent(prov)}`);
+    const data=await fetchWithRetry(`/api/interpretations/${bbbsId}?keyword=${encodeURIComponent(lastKeyword)}&province=${encodeURIComponent(prov)}`,{signal:round.signal});
     if(data.error)throw new Error(data.error);
     let h='';
     if(data.sources&&data.sources.length>0){
@@ -2053,7 +2066,7 @@ async function loadInterpretationsTab(bbbsId){
         const isOfficial=item.source_label&&['国家税务总局','财政部','税务法规库','中国政府网','全国人大','官方来源'].includes(item.source_label);
         const badge=isOfficial?'🏛️ 官方解读':'🏛️ 官方';
         const badgeClass='is-official';
-        h+=`<a class="interp-card" href="${esc(item.url||'#')}" target="_blank" rel="noopener">
+        h+=`<a class="interp-card" href="${safeHref(item.url)}" target="_blank" rel="noopener">
           <div class="it">📋 ${esc(item.title)}</div>
           <div class="im">
             <span class="is ${badgeClass}">${badge}</span>
@@ -2063,30 +2076,34 @@ async function loadInterpretationsTab(bbbsId){
       });
     }else if(data.engine_error){h='<div class="interp-empty"><div style="font-size:24px;margin-bottom:8px">⚠️</div><p><b>官方解读暂时取不到</b></p><p style="font-size:13px;margin-top:4px;color:var(--g400)">'+esc(data.engine_error)+'（拦截 '+esc(data.queries_blocked||'')+' 次检索）。检索站点：'+esc(sites.join(' · '))+'。这是取数失败，不代表该法规没有解读文件；可稍后重试或改用 /api/search 的 fgk 源。</p></div>';}
     else{h='<div class="interp-empty"><div style="font-size:24px;margin-bottom:8px">📭</div><p><b>未找到官方解读</b></p><p style="font-size:13px;margin-top:4px;color:var(--g400)">已在 '+esc(sites.join(' · '))+' 检索，均未命中；该法规可能暂无公开的政策解读文件</p></div>';}
+    if(round.stale())return;
     c.innerHTML=h;
-  }catch(e){c.innerHTML=`<div class="interp-empty">⚠️ 搜索失败: ${esc(e.message)}</div>`;}
+  }catch(e){if(round.stale()||e.name==='AbortError')return;c.innerHTML=`<div class="interp-empty">⚠️ 搜索失败: ${esc(e.message)}</div>`;}
 }
 
 /* ═══════════ WEB RELATED TAB ═══════════ */
 async function loadWebRelatedTab(bbbsId,title){
   const c=document.getElementById('tabWebContent');
+  const round=beginRound('web');
   c.innerHTML=`<div class="interp-empty"><div class="loading-spinner"></div><p style="margin-top:10px">正在搜索实务参考与解读…</p><p style="font-size:12px;color:var(--g400)">税屋 · 微信公众号 · 全网补充</p></div>`;
   try{
-    const data=await fetchWithRetry(`/api/web-related/${bbbsId}?keyword=${encodeURIComponent(title+' '+lastKeyword)}`);
+    const data=await fetchWithRetry(`/api/web-related/${bbbsId}?keyword=${encodeURIComponent(title+' '+lastKeyword)}`,{signal:round.signal});
     if(data.error)throw new Error(data.error);
     let h='';
     if(data.sources&&data.sources.length>0){
-      h+=`<div style="padding:10px 20px;font-size:12px;color:var(--g500);background:var(--g50);border-bottom:1px solid var(--g100)">🔎 搜索结果: ${data.total}条 · ${data.searched_at||''}${data.engine_error?' · <span style=\"color:var(--accent)\">全网检索被拦，'+esc(data.engine_error)+'</span>':''}</div>`;
+      h+=`<div style="padding:10px 20px;font-size:12px;color:var(--g500);background:var(--g50);border-bottom:1px solid var(--g100)">🔎 搜索结果: ${esc(String(data.total??'?'))}条 · ${esc(data.searched_at||'')}${data.engine_error?' · <span style=\"color:var(--accent)\">全网检索被拦，'+esc(data.engine_error)+'</span>':''}</div>`;
       data.sources.forEach(item=>{
         const practiceNames=['税屋','微信公众号','小颖言税','税海涛声','会计网','税小课','朴税','实务解读'];
         const isPractice=practiceNames.includes(item.source_label);
         const isOfficial=item.source_label&&['国家税务总局','财政部','税务法规库','中国政府网','全国人大','官方来源'].includes(item.source_label);
-        const badge=isPractice?`✍️ ${item.source_label}`:(isOfficial?'🏛️ 官方':'🌐 网络来源');
+        const badge=isPractice?`✍️ ${esc(item.source_label)}`:(isOfficial?'🏛️ 官方':'🌐 网络来源');
         const badgeClass=isPractice?'is-practical':(isOfficial?'is-official':'is-web');
-        h+=`<a class="interp-card" href="${item.url||'#'}" target="_blank" rel="noopener">
+        // 这一族与上面「官方解读」卡片同形，改一处就得改两处：url 走协议闸、
+        // source_label 与 date 是来源给的文本，进 innerHTML 就要 esc。
+        h+=`<a class="interp-card" href="${safeHref(item.url)}" target="_blank" rel="noopener">
           <div class="it">${esc(item.title)}</div>
           <div class="im">
-            <span class="is ${badgeClass}">${badge}</span>${item.date?`<span>${item.date}</span>`:''}
+            <span class="is ${badgeClass}">${badge}</span>${item.date?`<span>${esc(item.date)}</span>`:''}
             ${item.snippet?`<span style="color:var(--g500);font-size:11px;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(item.snippet)}</span>`:''}
             ${item.url?`<span style="color:var(--g600)">🔗 查看 →</span>`:''}
           </div></a>`;
@@ -2099,19 +2116,42 @@ async function loadWebRelatedTab(bbbsId,title){
           <p>📞 税务服务热线: <b>12366</b></p>
         </div>`;
     }
+    if(round.stale())return;
     c.innerHTML=h;
-  }catch(e){c.innerHTML=`<div class="interp-empty">⚠️ 搜索失败: ${esc(e.message)}<br><span style="font-size:12px;color:var(--g400)">请尝试刷新或切换网络</span></div>`;}
+  }catch(e){if(round.stale()||e.name==='AbortError')return;c.innerHTML=`<div class="interp-empty">⚠️ 搜索失败: ${esc(e.message)}<br><span style="font-size:12px;color:var(--g400)">请尝试刷新或切换网络</span></div>`;}
 }
 
 /* ═══════════ MODAL ═══════════ */
 let _modalLawId='',_modalTitle='',_interpProvince='';
 
+/* 弹窗里这几发都可能跑到几十秒（全文、官方解读、相关网页、AI 解读）。用户在结果回来
+   之前换了省份 / 切了标签页 / 关了弹窗，旧的那一发还在路上：回包按到达先后写同一个
+   innerHTML，屏幕上留下的可能是最早那次的结果，页脚写的却是最后一次选的站点——
+   这是「界面说的话与数据不符」，不是慢一点而已。
+   beginRound(容器键) 掐掉同键上一发，并把 signal 交给 fetch；回包前用 stale()
+   认一次自己是不是已经被取代，是就闭嘴。关弹窗 abortAllRounds() 全掐。 */
+const _rounds={};
+function beginRound(key){
+  if(_rounds[key])_rounds[key].abort();
+  const ctrl=new AbortController();
+  _rounds[key]=ctrl;
+  return {signal:ctrl.signal,stale:()=>_rounds[key]!==ctrl};
+}
+function abortAllRounds(){
+  Object.keys(_rounds).forEach(k=>{_rounds[k].abort();delete _rounds[k];});
+}
+function openNpcPage(){
+  // 地址由这里拼，ID 走 encodeURIComponent：不把值拼回 onclick 属性字面量里。
+  window.open('https://flk.npc.gov.cn/detail?id='+encodeURIComponent(_modalLawId),'_blank');
+}
+
 async function viewLaw(bbbsId,title){
+  abortAllRounds();                 // 换一部法规＝换一整套在跑的请求
   _modalLawId=bbbsId;_modalTitle=title;activeTab='law';
   const overlay=document.getElementById('modalOverlay');
   overlay.style.display='flex';
   overlay.innerHTML=`<div class="modal" onclick="event.stopPropagation()">
-    <div class="modal-header"><h2>📜 ${title}</h2><button class="close-btn" onclick="closeModal()">✕</button></div>
+    <div class="modal-header"><h2>📜 ${esc(title)}</h2><button class="close-btn" onclick="closeModal()">✕</button></div>
     <div class="modal-tabs">
       <button class="tab-btn active" onclick="switchTab('law')" id="tabBtnLaw">📖 法规原文</button>
       <button class="tab-btn" onclick="switchTab('interp')" id="tabBtnInterp">🔍 官方解读</button>
@@ -2129,7 +2169,7 @@ async function viewLaw(bbbsId,title){
     </div>
     <div class="modal-footer">
       <span style="font-size:11px;color:var(--g400);margin-right:auto" id="footerInfo">实时获取自${SOURCE_UI.npc.label}</span>
-      <button class="primary" onclick="window.open('https://flk.npc.gov.cn/detail?id=${bbbsId}','_blank')">NPC 原页面</button>
+      <button class="primary" onclick="openNpcPage()">NPC 原页面</button>
       <button onclick="closeModal()">关闭</button>
     </div></div>`;
 
@@ -2137,12 +2177,15 @@ async function viewLaw(bbbsId,title){
   fillProvinces(document.getElementById('interpProvince'),_interpProvince);
 
   // Load law text immediately
+  const round=beginRound('law');
   try{
-    const data=await fetchWithRetry('/api/text/'+bbbsId);
+    const data=await fetchWithRetry('/api/text/'+encodeURIComponent(bbbsId),{signal:round.signal});
     if(data.error)throw new Error(data.error);
+    if(round.stale())return;
     renderLawTextTab(data,bbbsId,title);
     document.getElementById('footerInfo').textContent=`${data.total_paragraphs}段 · ${data.article_count}条法条 · 实时获取`;
   }catch(e){
+    if(round.stale()||e.name==='AbortError')return;
     document.getElementById('tabLawContent').innerHTML=`<div class="interp-empty">⚠️ 获取全文失败: ${esc(e.message)}</div>`;
   }
 
@@ -2185,20 +2228,22 @@ async function refreshAiGate(){
   // 环境变量在 Flask 进程里，浏览器看不到，前端自己猜必然猜错。
   const note=document.getElementById('aiGateNote');
   if(!note)return;
+  const round=beginRound('aiGate');
   try{
-    const h=await fetchWithRetry('/api/health',{},2,500);
+    const h=await fetchWithRetry('/api/health',{signal:round.signal},2,500);
     const g=h.paid_llm||{};
     note.textContent=g.enabled
       ?'已开启：将调用 TAX_LLM_CMD 指定的外部模型，费用由该账号承担'
       :(g.explanation||'外部模型调用未开启，此功能不可用');
-  }catch(e){/* 问不到状态就保留默认文案，不编造开启状态 */}
+  }catch(e){/* 问不到状态或被下一轮取代就保留默认文案，不编造开启状态 */}
 }
 
 async function generateAiInterpret(){
   const c=document.getElementById('tabAiContent');
+  const round=beginRound('ai');
   c.innerHTML=`<div class="interp-empty"><div class="loading-spinner"></div><p style="margin-top:10px">AI 正在解读法规…</p><p style="font-size:12px;color:var(--g400)">由本机现场生成，请稍候</p></div>`;
   try{
-    const data=await fetchWithRetry(`/api/ai-interpret/${_modalLawId}?keyword=${encodeURIComponent(lastKeyword)}`);
+    const data=await fetchWithRetry(`/api/ai-interpret/${encodeURIComponent(_modalLawId)}?keyword=${encodeURIComponent(lastKeyword)}`,{signal:round.signal});
     if(data.error)throw new Error(data.error);
     const text=data.interpretation||'';
     const sections=text.split(/^##\s+/gm).filter(Boolean);
@@ -2209,12 +2254,13 @@ async function generateAiInterpret(){
       const body=lines.slice(1).join('\n').trim();
       h+=`<div style="margin-bottom:16px"><div style="font-weight:700;font-size:14px;color:var(--black);margin-bottom:4px">📌 ${esc(title)}</div><div style="font-size:14px;line-height:1.8;color:var(--g700);white-space:pre-line">${esc(body)}</div></div>`;
     });
-    h+=`<div class="meta-note"><span>🤖 ${data.model||'AI 生成'}</span><span>🕐 ${data.generated_at||''}</span><span>⚠️ ${data.disclaimer||'仅供参考'}</span></div>`;
+    h+=`<div class="meta-note"><span>🤖 ${esc(data.model||'AI 生成')}</span><span>🕐 ${esc(data.generated_at||'')}</span><span>⚠️ ${esc(data.disclaimer||'仅供参考')}</span></div>`;
+    if(round.stale())return;
     c.innerHTML=h;
-  }catch(e){c.innerHTML=`<div class="interp-empty">⚠️ AI 解读未生成<br><span style="font-size:12px;color:var(--g400)">${esc(e.message)}</span><br><span style="font-size:12px;color:var(--g400)">这一步调用你在 TAX_LLM_CMD 指定的外部模型，费用由该账号承担；服务端不会在未确认的情况下发起，也不会在失败后重试。</span></div>`;}
+  }catch(e){if(round.stale()||e.name==='AbortError')return;c.innerHTML=`<div class="interp-empty">⚠️ AI 解读未生成<br><span style="font-size:12px;color:var(--g400)">${esc(e.message)}</span><br><span style="font-size:12px;color:var(--g400)">这一步调用你在 TAX_LLM_CMD 指定的外部模型，费用由该账号承担；服务端不会在未确认的情况下发起，也不会在失败后重试。</span></div>`;}
 }
 
-function closeModal(){document.getElementById('modalOverlay').style.display='none';}
+function closeModal(){abortAllRounds();document.getElementById('modalOverlay').style.display='none';}
 
 /* ═══════════ GUIDANCE PANEL ═══════════ */
 function toggleGuidance(){
@@ -2248,6 +2294,14 @@ function guidePickTaxType(i){const t=QUICK_TYPES[i];if(t)guidePick('tax_type',t.
 function executeGuidedSearch(){const intentMap={policy:'',preference:'优惠',risk:'风险 合规',filing:'申报',invoice:'发票',calc:'标准 扣除'};const entMap={small:'小规模纳税人',general:'一般纳税人',micro:'小微企业',hitech:'高新技术企业'};let parts=[];if(guideState.tax_type)parts.push(guideState.tax_type);if(guideState.intent&&intentMap[guideState.intent])parts.push(intentMap[guideState.intent]);if(guideState.enterprise_type&&entMap[guideState.enterprise_type])parts.push(entMap[guideState.enterprise_type]);const custom=document.getElementById('customKeyword')?.value?.trim();if(custom)parts.push(custom);document.getElementById('searchInput').value=parts.join(' ')||'增值税';if(guideState.timeframe==='latest')document.getElementById('filterSort').value='date';if(guideState.timeframe==='2024')document.getElementById('filterDateFrom').value='2024-01-01';setNpcStatus(guideState.scope==='national'?'3':'');toggleGuidance();doSearch();}
 
 function esc(s){if(!s)return'';const d=document.createElement('div');d.textContent=s;return d.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+
+/* esc() 是 textContent→innerHTML，它转的是 & < > 与引号，**不认协议**。把来源给的
+   URL 转义完拼进 href="..."，`javascript:alert(1)` 照样是一个合法可点的链接；反过来，
+   URL 里只要有一个引号就能把属性顶开、后面全是攻击者可控的标记。属性位不能用 esc 兜底，
+   只能过协议闸：非干净 http(s) 一律不给链接。
+   2026-11-30 用探针页实测过这两条；尺在 tests/test_frontend_attr_escape.py。 */
+function isHttpUrl(u){return /^https?:\/\/[^\s"'<>\\]+$/.test(u||'');}
+function safeHref(u){return isHttpUrl(u)?u:'#';}
 </script>
 </body>
 </html>

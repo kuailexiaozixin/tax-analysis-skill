@@ -140,6 +140,7 @@
 | **测试** | `test_http_layer.py` | 统一请求层守门：AST 扫全项目、除白名单外禁止绕过 `tax_http` 的裸请求（含别名写法）、参数只透传不补全、`verify` 必填、取数失败那句错误说明的整形（丢链接与 `(Caused by ...)`、压平折行、截断不切词） |
 | **测试** | `test_frontend_province_ui.py` | 前端省份控件契约：控件长在"官方解读"页而非搜索栏、高级筛选恰为 8 组（含本轮加的「每轮条数」与「页码」）、搜索请求不带 `province`、结果头不再显示省市标签、前端站点清单与 `tax_server.search_interpretations` 的默认 sources 逐字一致（读文件断言，不开浏览器） |
 | **测试** | `test_frontend_aging_control.py` | 前端时效控件值域契约：`AGING_S5` 五档与后端 `tax_web_search.AGING_VALUES` 逐项一致、`AGING_FROM_NPC` 换出的文本必落在值域内、时效那一栏本身不再 `st.disabled`（页码按钮的置灰另算，判据只盯 `st`）、拼 option 的两项数组不许写成空项（真浏览器里读到过 `undefined` 选项）、`filterStatus` 赋值只走 `setNpcStatus`、`doSearch` 按 `s5` 分流 `status`/`aging`（读文件断言，不开浏览器） |
+| **测试** | `test_frontend_attr_escape.py` | 前端属性位与取消面契约（读文件断言，不开浏览器）：外部值不拼进 `onclick` 的 JS 字符串字面量（实测标题含引号会让整条 onclick 解析失败）、结果卡改走 `data-law-id` 加事件委托、NPC 按钮不再插 ID；三处 `href` 全过 `isHttpUrl`/`safeHref` 协议闸（`esc` 不认协议，`javascript:` 一样能点）；`/api/text` 这类长请求每轮带 signal、回包落地前认 `round.stale()`，`viewLaw` 与 `closeModal` 先 abort，`AbortError` 直接上抛不进网络错重试；外加两枚启动脚本的行尾闸（含中文的 `run_tests.bat` 必须 CRLF、`start_local.bat` 保持纯 ASCII 且依赖装不上要拦）与「未用 CSS 类清零」这一条 |
 | **测试** | `test_source_defects.py` | 源缺陷回归：fgk 深页标 `medium`、聚合缺口归因（税屋两条检索通道各自的状态决定要不要标 `blocked_by: sogou`）、税屋正文收口与 `$N` 续页读法、站内搜索行形状与两份提示页、按文号定位的三档阶梯与输入整形、行标题时效标记的值域与"命中才加键"、正文批注的分句与依据号括号换算、网页渲染 `degraded_note`、定级层认 `_reliability`（low 出局 / 全 low 拒挑主依据 / 无标记口径不变）、渲染层不吞标记（单源也会印出"可能偏题"）、搜狗串行闸与最小间隔（并发峰值 == 1）、NPC 下载单一路径收口、**返回值契约**（AST 扫全项目：声明 `-> tuple[A, B]` 的函数不许 `return` 单值） |
 | **门禁** | `check_doc_cli.py` | 文档-代码契约，语料含两根的子技能手册（`search_source` 与 `subskills` 下每个目录的 SKILL.md 都收，漏一根就是那一根的命令行脱离这道尺），两类检查：**命令级**（同行里点了脚本名的命令行，逐参数比对代码的参数表）+ **片段级**（孤立的 `` `--a --b` `` 必须能落在某一个脚本上），挡住"文档写了、代码没有"与"参数挂错脚本"。覆盖 `SKILL.md`、`README.md`、`references/*.md` 与每个子技能的 `SKILL.md`（子技能也写命令行，命令下沉一次就等于脱管一次；`NOTE.md` 是读数台账、不写命令，不在覆盖内） |
 | **测试** | `test_check_doc_cli.py` | 文档契约规则自检（9 条）：构造样例钉住片段级检查既能报出坏片段、也不误报好片段；另两条钉 `DOCS` 清单本身——两根各收进的份数要对得上目录实际份数、清单里每个路径都要存在（注入证伪里“命令契约只收一根”这一路只有这两条抓得到：清单少扫一根时，脚本在健康的仓库里永远是绿的） |
@@ -631,6 +632,7 @@ tax-analysis-skill/
 │   ├── test_http_layer.py          # 统一请求层守门：AST 扫全项目、禁止绕过 tax_http 的裸请求、错误说明整形
 │   ├── test_frontend_province_ui.py # 前端省份控件契约：控件在哪 / 筛选组数 / 站点清单与后端一致
 │   ├── test_frontend_aging_control.py # 前端时效控件值域契约：五档与后端一致 / option 两项齐全 / 赋值只走共享入口
+│   ├── test_frontend_attr_escape.py # 前端属性位与取消面契约：值不进 onclick / href 过协议闸 / 旧回包不许写屏
 │   ├── test_source_defects.py      # 源缺陷回归：深页标记 / 缺口说明 / 定级三轴与提醒 / 搜狗闸与下载收口 / tuple 返回值契约
 │   ├── test_eval_set.py            # 评测集规则的离线用例：时效判档、去重键、分类表同步
 │   ├── test_routing_terms.py       # 判型与词表用例：选项干扰剥离 / 会计口径缺口 / 点名文件同一性 / 立法阶段 / 意图词表三处对齐
@@ -644,8 +646,8 @@ tax-analysis-skill/
 │   ├── eval_retrieval.py           # 诊断：检索质量两级指标
 │   └── analysis_labels.json        # 分析题目标注集
 ├── requirements.txt
-├── start_local.bat                 # 启动本地服务（端口 5080）
-└── run_tests.bat                   # 一键门禁（双击即跑，等价 python tests/run_all.py）
+├── start_local.bat                 # 启动本地服务（探依赖→起服务→等健康→开浏览器，地址随 TAX_BIND/TAX_PORT）
+└── run_tests.bat                   # 一键门禁（双击即跑，等价 python tests/run_all.py；含中文，行尾由 .gitattributes 钉成 CRLF）
 ```
 
 （`tests/results/` 是评测运行的输出目录：依据缓存、模型输出缓存与 `--out` 结果都落这里。目录在需要时**自动创建**，已进 `.gitignore`、不入库，所以仓库里看不到它。）

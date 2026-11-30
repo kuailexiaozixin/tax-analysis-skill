@@ -1,0 +1,8 @@
+# MANIFEST.json 里的 SHA-256 是按磁盘字节算的，检出时改了行尾就会对不上。
+# Windows 上 core.autocrlf=true 会把 LF 换成 CRLF，所以全树强制 LF。
+* text=auto eol=lf
+
+# 含中文的批处理必须 CRLF：cmd 在 LF 下会把多字节串按字节错位当命令执行
+# （2026-11-30 实测：LF+chcp 65001+中文 echo => rc=1，'xx装' is not recognized；
+#  CRLF 同文 => rc=0）。纯 ASCII 的 bat 不挑行尾，故只钉这一枚。
+run_tests.bat text eol=crlf

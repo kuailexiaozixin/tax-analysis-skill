@@ -393,7 +393,12 @@ class TestServerForwardsDates(unittest.TestCase):
 
     def setUp(self):
         tax_server.app.config["TESTING"] = True
-        self.client = tax_server.app.test_client()
+        # 3.63.0 起走 taxapi（ASGI）；Flask 的 test_client 退役
+        from starlette.testclient import TestClient
+
+        from taxapi.app import create_app
+
+        self.client = TestClient(create_app())
 
     def _post(self, body, tax_type):
         with mock.patch.object(tax_server, "resolve_tax_type", return_value=tax_type), \
@@ -425,7 +430,7 @@ class TestServerForwardsDates(unittest.TestCase):
             r = self._post({"keyword": "增值税", "source": "aggregated",
                             "date_from": "2024-1-1"}, self.NPC_TAX_TYPE)
         self.assertEqual(400, r.status_code)
-        self.assertIn("筛选参数不合法", r.get_json()["error"])
+        self.assertIn("筛选参数不合法", r.json()["error"])
 
     def test_npc_single_source_bad_date_is_400(self):
         with mock.patch.object(tax_server, "search_tax",
@@ -433,7 +438,7 @@ class TestServerForwardsDates(unittest.TestCase):
             r = self._post({"keyword": "增值税", "source": "npc",
                             "date_to": "2026-02-30"}, None)
         self.assertEqual(400, r.status_code)
-        self.assertIn("筛选参数不合法", r.get_json()["error"])
+        self.assertIn("筛选参数不合法", r.json()["error"])
 
     def test_npc_single_source_forwards_dates(self):
         with mock.patch.object(tax_server, "search_tax", return_value={}) as m:

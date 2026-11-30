@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""pywebview 桌面壳：把本技能的 Web 端装进一个原生窗口。
+
+为什么要这一层：用户要的是「Web 网页套上 pywebview 壳」。窗口本身不产 HTML
+——页面还是 `scripts/taxapi/app.py` 那个 FastAPI 应用在 `127.0.0.1:{port}`
+上服务出来的 `frontend/index.html`。壳只负责四件事：挑端口、起服务、等就绪、
+开窗；窗口关掉，进程就走。
+
+为什么不改成 `file://` 直接开那个 html：前端的 23 条 `/api/...` 是相对路径，
+file:// 下会解析成 `file:///api/...`，一整面接口调用当场全断。所以必须给它
+一个 http 源。
+
+三处硬规则（来自 pywebview 与 FastHTML 桌面技能的本机实测条款）：
+1. `webview.start()` 要在主线程，uvicorn 只能进后台线程，且该线程必须 daemon
+   ——否则窗口关掉后解释器还等着那条线程，进程不退出。
+2. 开窗前必须轮询等 HTTP 就绪，否则 WebView2 先拿到一个连接被拒的错误页。
+3. URL 一律 `127.0.0.1`，不写 `localhost`（本机 hosts/IPv6 解析会多一跳，
+   且离线测试里它不是回环字面量）。
+
+`--no-window`（或环境变量 `SERVER_ONLY=1`）只起服务并打印地址，供脚本、测试与
+没有 WebView2 运行时的机器使用。缺 WebView2 时窗口会一闪即退或空白，这里不做
+猜测式探测：真起不来就退回系统浏览器并说明原因。
+"""
+
+import argparse
+import ipaddress
+import json
+import os
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+_ROOT = _HERE.parent
+for _p in (str(_ROOT), str(_HERE)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import tax_srcpath  # noqa: E402
+
+tax_srcpath.install()
+
+import tax_service  # noqa: E402
+from taxapi.app import create_app  # noqa: E402
+
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 5080
+READY_TIMEOUT_S = 30.0
+
+
+def is_loopback(host):
+    """壳只该在回环上服务：非回环绑定要显式说出来，不能默认发生。
+
+    空串不算回环——socket 语义里它是"所有接口"，正是这里要拦的那一档。
+    """
+    if host in ("localhost", "::1"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def pick_port(host=DEFAULT_HOST, want=DEFAULT_PORT, tries=20):
+    """首选端口被占就往后找，别把「已经有服务在跑」当成失败。
+
+    注意取的是「能 bind 上」的端口；若 5080 已被本机另一台 tax 服务占着，
+    调用方应先探 /api/health 决定复用还是新起（`run()` 里做了这一步）。
+    """
+    for offset in range(tries):
+        port = want + offset
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind((host, port))
+            except OSError:
+                continue
+        return port
+    raise OSError("在 %d-%d 之间找不到可用端口" % (want, want + tries - 1))
+
+
+def health_url(host, port):
+    return "http://%s:%d/api/health" % (host, port)
+
+
+def probe(host, port, timeout=1.0):
+    """已就绪的服务返回其 /api/health 载荷，否则 None。"""
+    try:
+        with urllib.request.urlopen(health_url(host, port), timeout=timeout) as resp:
+            if resp.status != 200:
+                return None
+            return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def start_server(app, host, port):
+    """uvicorn 进 daemon 线程；返回 Server 对象供收尾关停。"""
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(
+        app, host=host, port=port, log_level="warning", reload=False))
+    thread = threading.Thread(target=server.run, name="tax-uvicorn", daemon=True)
+    thread.start()
+    return server, thread
+
+
+def wait_ready(host, port, timeout=READY_TIMEOUT_S):
+    """等服务真起来：先看 uvicorn 自己的 started，再实打一次 health。
+
+    只看 started 不够——它置位时监听套接字可能还没进 accept 循环。
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if probe(host, port, timeout=1.0) is not None:
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def open_window(host, port, title, debug=False):
+    """开窗。返回 True 表示正常进过事件循环并退出；异常向上抛。"""
+    import webview
+
+    url = "http://%s:%d/" % (host, port)
+    # 单一 Controller 原则：壳不桥 js_api——页面走的是自己的 /api/*，
+    # 再挂一个桥等于给同一件事开第二条路（两边会漂移）。
+    webview.create_window(title, url, width=1440, height=960)
+    webview.start(debug=debug)
+    return True
+
+
+def run(host=None, port=None, window=True, debug=False, quiet=False):
+    """起服务（并按需开窗）。返回 0 表示正常结束。"""
+    host = host or os.environ.get("TAX_BIND") or DEFAULT_HOST
+    host = host.strip() or DEFAULT_HOST
+    if not is_loopback(host) and window:
+        # 桌面壳绑到对外地址＝把本机服务暴露到局域网，这不该是默认发生的。
+        print("[WARN] 桌面壳只在回环上有意义；%s 视为有意对外，改用 --no-window "
+              "跑该地址" % host)
+        host = DEFAULT_HOST
+    want = port or int(os.environ.get("TAX_PORT") or DEFAULT_PORT)
+
+    tax_service.configure(str(_ROOT))
+
+    if probe(host, want) is not None:
+        # 已经有一台在跑：直接开窗口指过去，不再起第二个服务进程。
+        chosen = want
+        server = None
+        if not quiet:
+            print("[INFO] 复用已在跑的服务 %s" % health_url(host, want))
+    else:
+        chosen = pick_port(host, want)
+        server, _thread = start_server(create_app(), host, chosen)
+        if not wait_ready(host, chosen):
+            print("[ERROR] 服务在 %.0f 秒内没就绪：%s" % (READY_TIMEOUT_S,
+                                                          health_url(host, chosen)))
+            server.should_exit = True
+            return 1
+    if not quiet:
+        print("[OK] http://%s:%d/" % (host, chosen))
+
+    if not window:
+        # 无头模式：留在这里，直到 Ctrl-C。
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            pass
+        if server is not None:
+            server.should_exit = True
+        return 0
+
+    try:
+        open_window(host, chosen, "税务分析技能", debug=debug)
+    except KeyboardInterrupt:
+        pass
+    except Exception as e:  # noqa: BLE001 - 窗口起不来的原因太杂，一律退回浏览器
+        print("[WARN] 原生窗口没起来（%s：%s）。常见原因是 WebView2 运行时缺失，"
+              "已改用系统浏览器打开。" % (type(e).__name__, e))
+        webbrowser.open("http://%s:%d/" % (host, chosen))
+        try:
+            while True:
+                time.sleep(3600)
+        except KeyboardInterrupt:
+            pass
+    finally:
+        if server is not None:
+            server.should_exit = True
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="python scripts/taxweb/shell.py",
+        description="税务分析技能桌面壳（pywebview + 本地 FastAPI 服务）")
+    ap.add_argument("--host", default=None, help="绑定地址，默认 127.0.0.1")
+    ap.add_argument("--port", type=int, default=None,
+                    help="端口，默认取 TAX_PORT 或 5080；被占则顺延")
+    ap.add_argument("--no-window", action="store_true",
+                    help="只起服务不开窗（等价 SERVER_ONLY=1）")
+    ap.add_argument("--debug", action="store_true", help="窗口带 DevTools")
+    a = ap.parse_args(argv)
+    window = not a.no_window and os.environ.get("SERVER_ONLY") != "1"
+    return run(host=a.host, port=a.port, window=window, debug=a.debug)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

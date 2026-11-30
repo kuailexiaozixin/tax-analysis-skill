@@ -20,6 +20,7 @@ FGK.search_fgk → tax_web_search.search_chinatax → requests.get`），这条�
 守卫自身不需要联网，也不会因为外网抖动而假失败。
 """
 
+import ipaddress
 import os
 import socket
 import sys
@@ -47,13 +48,19 @@ class OffNetworkAttempt(BaseException):
 
 
 @contextmanager
-def assert_offline():
+def assert_offline(allow_local=False):
     """这一段代码不许拨号：任何 socket.connect / getaddrinfo 先记账再断开。
 
     与"只拦不记"的区别是关键：源层普遍 `except Exception` 把网络异常收成
     一句 `_error`，若只在抛出时判类型、事后看有没有冒泡，被吞掉的那次尝试
     就消失了——这正是上一版探测器的盲点（它报 violations=0，同一用例却真连了
     www.chinatax.gov.cn 18 次）。
+
+    `allow_local=True` 是给 ASGI/HTTP 测试客户端用的（3.63.0 起服务用例走
+    starlette TestClient）：它在进程内起一台真 HTTP 服务器，必然对本机端口
+    调 `socket.connect`——那仍不出这台机器，所以照旧记账，只是不当违规抛出。
+    外部地址与非本地 DNS 一律照旧当场断开；退出时若记账里除了回环还有别的，
+    本段仍然翻脸。默认 False＝一个字节都不许出去。
 
     yield 出记录列表，供调用方在段内自查；退出时列表非空是第二道兜底
     （万一哪层真把 BaseException 也吞了，仍然在这里翻脸）。
@@ -63,18 +70,37 @@ def assert_offline():
     real_getaddr = socket.getaddrinfo
     tried = []
 
+    def is_local(host):
+        if host is None or host == "":
+            return True
+        h = str(host).strip().strip("[]")
+        if h in ("localhost", "::1"):
+            return True
+        try:
+            return ipaddress.ip_address(h).is_loopback
+        except ValueError:
+            return False
+
     def blocked(sock, address, *a, **kw):
         host = address[0] if isinstance(address, tuple) and address else address
         tried.append(str(host))
+        if allow_local and is_local(host):
+            return real_connect(sock, address, *a, **kw)
         raise OffNetworkAttempt("offline section tried to connect to %r" % (host,))
 
     def blocked_create(address, *a, **kw):
-        blocked(None, address, *a, **kw)
+        host = address[0] if isinstance(address, tuple) and address else address
+        tried.append(str(host))
+        if allow_local and is_local(host):
+            return real_create(address, *a, **kw)
+        raise OffNetworkAttempt("offline section tried to connect to %r" % (host,))
 
     def blocked_getaddr(host, *a, **kw):
         # DNS 解析同样是网络副作用：真站域名在这段里一概不许查
         # （回环数字地址不经这条路，所以控制组不受影响）
         tried.append("dns:%s" % (host,))
+        if allow_local and is_local(host):
+            return real_getaddr(host, *a, **kw)
         raise OffNetworkAttempt("offline section tried to resolve %r" % (host,))
 
     socket.socket.connect = blocked
@@ -88,10 +114,11 @@ def assert_offline():
         if real_create is not None:
             socket.create_connection = real_create
         socket.getaddrinfo = real_getaddr
-        if tried:
+        outside = [h for h in tried if not is_local(h[4:] if h.startswith("dns:") else h)]
+        if outside:
             raise OffNetworkAttempt(
                 "这一段本应离线，却尝试了 %d 次真实连接：%s"
-                % (len(tried), sorted(set(tried))))
+                % (len(outside), sorted(set(outside))))
 
 
 class TestGuardMechanism(unittest.TestCase):

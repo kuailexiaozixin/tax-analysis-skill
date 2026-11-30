@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flask 服务端路由用例。全部打桩上游，不联网。
+"""服务端路由用例（taxapi 载体，原 Flask 形）。全部打桩上游，不联网。
 
 tax_server.py 是前端唯一的后端，26 个路由注册（`/api/calc` 的 GET 与 POST 各一条）
 需要接口级测试钉住契约——
@@ -22,9 +22,23 @@ from pathlib import Path
 from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+TESTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
+sys.path.insert(0, str(TESTS_DIR))
+
+from test_offline_guard import assert_offline  # noqa: E402
 
 import tax_server  # noqa: E402
+
+# 3.63.0 起服务载体是 taxapi（FastAPI/ASGI），不再是 Flask。客户端随之换成
+# starlette TestClient；响应读法 `r.json()`／`r.content`，见 docstring。
+from starlette.testclient import TestClient  # noqa: E402
+
+from taxapi.app import create_app  # noqa: E402
+
+
+def make_client():
+    return TestClient(create_app())
 
 NPC_TAX_TYPE = {
     "type": "增值税",
@@ -50,17 +64,14 @@ STATUTORY_TAX_TYPES = (
 
 class _RouteCase(unittest.TestCase):
     def setUp(self):
-        tax_server.app.config["TESTING"] = True
-        self.client = tax_server.app.test_client()
+        self.client = make_client()
 
 
 class TestStaticRoutes(_RouteCase):
     def test_index_serves_frontend(self):
-        # send_from_directory 把正文包成文件型响应，test client 不自动关；
-        # 不关就会在 `-W error::ResourceWarning` 下报未关闭文件句柄
-        with self.client.get("/") as r:
-            self.assertEqual(200, r.status_code)
-            self.assertIn(b"<html", r.data.lower())
+        r = self.client.get("/")
+        self.assertEqual(200, r.status_code)
+        self.assertIn(b"<html", r.content.lower())
 
     def test_quick_tax_types_are_exactly_the_taxonomy_keys(self):
         """首页税种栏＝归类词表的键，一一对应、不许多也不许少。
@@ -73,7 +84,7 @@ class TestStaticRoutes(_RouteCase):
         """
         r = self.client.get("/api/quick-tax-types")
         self.assertEqual(200, r.status_code)
-        items = r.get_json()
+        items = r.json()
         self.assertEqual([{"label": t, "keyword": t}
                           for t in tax_server.TAX_TYPE_KEYWORDS], items)
 
@@ -144,7 +155,7 @@ class TestStaticRoutes(_RouteCase):
                                return_value=("", "闸门没开")):
             r = self.client.get("/api/health")
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual("ok", body["status"])
         self.assertFalse(body["paid_llm"]["enabled"])
         self.assertEqual("闸门没开", body["paid_llm"]["explanation"])
@@ -152,7 +163,7 @@ class TestStaticRoutes(_RouteCase):
     def test_health_reports_gate_open(self):
         with mock.patch.object(tax_server.tax_llm, "channel",
                                return_value=("/usr/bin/model-cli", "")):
-            body = self.client.get("/api/health").get_json()
+            body = self.client.get("/api/health").json()
         self.assertTrue(body["paid_llm"]["enabled"])
 
 
@@ -168,7 +179,7 @@ class TestSearchRoute(_RouteCase):
         with mock.patch.object(tax_server, "search_tax") as m:
             r = self.client.post("/api/search", json={})
         self.assertEqual(400, r.status_code)
-        self.assertEqual("keyword required", r.get_json()["error"])
+        self.assertEqual("keyword required", r.json()["error"])
         m.assert_not_called()          # 参数没过关就不许去打源
 
     def test_rejects_blank_keyword(self):
@@ -196,7 +207,7 @@ class TestSearchRoute(_RouteCase):
                      mock.patch.object(tax_server, "search_fgk") as fgk:
                     r = self._post({"keyword": "增值税", "source": bad})
                 self.assertEqual(400, r.status_code)
-                self.assertIn("source", r.get_json()["error"])
+                self.assertIn("source", r.json()["error"])
                 npc.assert_not_called()
                 agg.assert_not_called()
                 s5.assert_not_called()
@@ -237,7 +248,7 @@ class TestSearchRoute(_RouteCase):
             r = self._post({"keyword": "增值税税率"}, tax_type=NPC_TAX_TYPE)
         self.assertEqual(200, r.status_code)
         self.assertEqual("中华人民共和国增值税法", m.call_args[0][0])
-        body = r.get_json()
+        body = r.json()
         self.assertEqual("增值税", body["tax_type"])
         # user_keyword 保留用户原话，只把内部检索词换成本体法名
         self.assertEqual("增值税税率", body["user_keyword"])
@@ -255,20 +266,20 @@ class TestSearchRoute(_RouteCase):
         """
         with mock.patch.object(tax_server, "search_tax", return_value={}):
             r = self._post({"keyword": "诉讼费用"}, tax_type=None)
-        self.assertEqual(tax_server.UNROUTED_NOTE, r.get_json()["result"]["_routed"])
+        self.assertEqual(tax_server.UNROUTED_NOTE, r.json()["result"]["_routed"])
 
     def test_flags_unrouted_in_aggregated_branch(self):
         """聚合走的是同一套换词逻辑，漏了这句就会只在单查时提示。"""
         with mock.patch.object(tax_server, "aggregate_search", return_value={}):
             r = self._post({"keyword": "诉讼费用", "source": "aggregated"},
                            tax_type=None)
-        self.assertEqual(tax_server.UNROUTED_NOTE, r.get_json()["result"]["_routed"])
+        self.assertEqual(tax_server.UNROUTED_NOTE, r.json()["result"]["_routed"])
 
     def test_routed_note_says_which_law_not_unrouted(self):
         """归类成功时不能同时冒出"未归类"，否则提示自相矛盾。"""
         with mock.patch.object(tax_server, "search_tax", return_value={}):
             r = self._post({"keyword": "增值税税率"}, tax_type=NPC_TAX_TYPE)
-        note = r.get_json()["result"]["_routed"]
+        note = r.json()["result"]["_routed"]
         self.assertNotEqual(tax_server.UNROUTED_NOTE, note)
         self.assertIn("中华人民共和国增值税法", note)
 
@@ -278,7 +289,7 @@ class TestSearchRoute(_RouteCase):
             r = self._post({"keyword": "转让定价"}, tax_type=STA_TAX_TYPE)
         self.assertEqual(200, r.status_code)
         self.assertEqual("特别纳税调整", m.call_args[0][0])
-        self.assertIn("总局专题", r.get_json()["result"]["_routed"])
+        self.assertIn("总局专题", r.json()["result"]["_routed"])
 
     def test_chinatax_source(self):
         with mock.patch.object(tax_server, "search_chinatax", return_value={}) as m:
@@ -328,7 +339,7 @@ class TestSearchRoute(_RouteCase):
         fake = {"total": 0, "results": [], "_filter_note": "叠加收窄维度后命中 0 条"}
         with mock.patch.object(tax_server, "search_chinatax", return_value=fake):
             r = self._post({"keyword": "增值税", "source": "chinatax"}, tax_type=None)
-        self.assertIn("_filter_note", r.get_json()["result"])
+        self.assertIn("_filter_note", r.json()["result"])
 
     def test_sta_topic_routed_to_fgk_carries_ui_filters(self):
         """sta 专题在 NPC 源下被自动换到法规库时，界面的日期/范围/排序也得跟过去。
@@ -392,7 +403,7 @@ class TestSearchRoute(_RouteCase):
         fake = {"total": 0, "results": [], "_error": "HTTP 500", "_fetch_failed": True}
         with mock.patch.object(tax_server, "search_chinatax", return_value=fake):
             r = self._post({"keyword": "增值税", "source": "chinatax"}, tax_type=None)
-        body = r.get_json()["result"]
+        body = r.json()["result"]
         self.assertTrue(body.get("_fetch_failed"))
 
     def test_aggregated_drops_npc_for_sta_topic(self):
@@ -430,7 +441,7 @@ class TestSearchRoute(_RouteCase):
                                            {"title": "a"}, {"title": "b"}]}) as m:
                     r = self._post({"keyword": "增值税", "source": source},
                                    tax_type=None)
-                got = [it.get("_source") for it in r.get_json()["result"]["results"]]
+                got = [it.get("_source") for it in r.json()["result"]["results"]]
                 self.assertEqual([source, source], got)
                 m.assert_called_once()
 
@@ -445,7 +456,7 @@ class TestSearchRoute(_RouteCase):
         with mock.patch.object(tax_server, "search_fgk", return_value=fake), \
              mock.patch.object(tax_server, "search_tax") as npc:
             r = self._post({"keyword": "转让定价"}, tax_type=STA_TAX_TYPE)
-        self.assertEqual("fgk", r.get_json()["result"]["results"][0]["_source"])
+        self.assertEqual("fgk", r.json()["result"]["results"][0]["_source"])
         npc.assert_not_called()
 
     def test_overseas_reroute_stamps_chinatax_on_every_ui_source(self):
@@ -466,7 +477,7 @@ class TestSearchRoute(_RouteCase):
                     r = self._post({"keyword": "支柱二对跨国企业的影响",
                                     "source": source}, tax_type=overseas)
                 self.assertEqual(
-                    "chinatax", r.get_json()["result"]["results"][0]["_source"])
+                    "chinatax", r.json()["result"]["results"][0]["_source"])
                 s5.assert_called_once()
                 npc.assert_not_called()
                 fgk.assert_not_called()
@@ -481,7 +492,7 @@ class TestSearchRoute(_RouteCase):
         with mock.patch.object(tax_server, "aggregate_search", return_value=fake):
             r = self._post({"keyword": "增值税", "source": "aggregated"},
                            tax_type=None)
-        self.assertEqual("shui5", r.get_json()["result"]["results"][0]["_source"])
+        self.assertEqual("shui5", r.json()["result"]["results"][0]["_source"])
 
     def test_province_is_echoed_but_not_used(self):
         """province 只回填。
@@ -491,7 +502,7 @@ class TestSearchRoute(_RouteCase):
         """
         with mock.patch.object(tax_server, "search_tax", return_value={}) as m:
             r = self._post({"keyword": "增值税", "province": "广东"}, tax_type=None)
-        self.assertEqual("广东", r.get_json()["province"])
+        self.assertEqual("广东", r.json()["province"])
         self.assertNotIn("广东", str(m.call_args))
 
     def test_size_and_page_domains(self):
@@ -510,7 +521,7 @@ class TestSearchRoute(_RouteCase):
                     mock.patch.object(tax_server, "search_tax") as m:
                 r = self._post(dict(keyword="增值税", **bad), tax_type=None)
             self.assertEqual(400, r.status_code)
-            self.assertIn("筛选参数不合法", r.get_json()["error"])
+            self.assertIn("筛选参数不合法", r.json()["error"])
             m.assert_not_called()
 
     def test_size_upper_bound_is_the_npc_layers_own(self):
@@ -539,8 +550,8 @@ class TestSearchRoute(_RouteCase):
             r = self._post({"keyword": "增值税", "page": 3, "size": 50}, tax_type=None)
         self.assertEqual(3, m.call_args.kwargs["page"])
         self.assertEqual(50, m.call_args.kwargs["size"])
-        self.assertEqual(3, r.get_json()["page"])
-        self.assertEqual(50, r.get_json()["size"])
+        self.assertEqual(3, r.json()["page"])
+        self.assertEqual(50, r.json()["size"])
         with mock.patch.object(tax_server, "search_chinatax",
                                return_value={}) as m:
             self._post({"keyword": "增值税", "source": "chinatax", "page": 2},
@@ -554,7 +565,7 @@ class TestSearchRoute(_RouteCase):
                 r = self._post({"keyword": "增值税", "source": src, "page": 2},
                                tax_type=None)
             self.assertNotIn("page", m.call_args.kwargs)
-            self.assertIn("第 2 页没有生效", r.get_json()["result"]["_page_note"])
+            self.assertIn("第 2 页没有生效", r.json()["result"]["_page_note"])
 
     def test_page_note_follows_the_layer_actually_called(self):
         """点的是 NPC，命中却被自动换到法规库时，页码说明要跟着那一层走。
@@ -567,7 +578,7 @@ class TestSearchRoute(_RouteCase):
         with mock.patch.object(tax_server, "search_fgk", return_value={}) as m:
             r = self._post({"keyword": "税收优惠", "page": 2}, tax_type=sta)
         self.assertNotIn("page", m.call_args.kwargs)
-        self.assertIn("第 2 页没有生效", r.get_json()["result"]["_page_note"])
+        self.assertIn("第 2 页没有生效", r.json()["result"]["_page_note"])
 
     def test_page_control_domain_matches_the_branches_that_forward_it(self):
         """前端那张"哪些源能翻页"的名单，逐源对着后端真实行为核一遍。
@@ -601,7 +612,7 @@ class TestSearchRoute(_RouteCase):
                 forwarded.append(src)
             else:
                 self.assertIn("第 2 页没有生效",
-                              r.get_json()["result"]["_page_note"])
+                              r.json()["result"]["_page_note"])
         self.assertEqual(claimed, sorted(forwarded))
 
     def test_count_note_separates_library_total_from_items_given(self):
@@ -616,17 +627,17 @@ class TestSearchRoute(_RouteCase):
         with mock.patch.object(tax_server, "search_tax", return_value=fake):
             r = self._post({"keyword": "增值税"}, tax_type=None)
         self.assertEqual("库内命中 45 条 · 本轮给出 20 条",
-                         r.get_json()["result"]["_count_note"])
+                         r.json()["result"]["_count_note"])
         fake = {"total": 3, "results": [{"title": "x%d" % i} for i in range(3)]}
         with mock.patch.object(tax_server, "search_tax", return_value=fake):
             r = self._post({"keyword": "增值税"}, tax_type=None)
         self.assertEqual("库内命中 3 条（已全部给出）",
-                         r.get_json()["result"]["_count_note"])
+                         r.json()["result"]["_count_note"])
         fake = {"total_items": 120, "items": [{"title": "x%d" % i} for i in range(60)]}
         with mock.patch.object(tax_server, "aggregate_search", return_value=fake):
             r = self._post({"keyword": "增值税", "source": "aggregated"}, tax_type=None)
         self.assertEqual("六源共收 120 条 · 本轮给出 60 条",
-                         r.get_json()["result"]["_count_note"])
+                         r.json()["result"]["_count_note"])
 
     def test_exact_control_reaches_the_aggregator(self):
         """界面上的「匹配」在聚合那一路也要传下去，不被本体法那条规则顶掉。
@@ -654,7 +665,7 @@ class TestSearchRoute(_RouteCase):
     def test_intent_label_is_translated(self):
         with mock.patch.object(tax_server, "search_tax", return_value={}):
             r = self._post({"keyword": "增值税"}, tax_type=None, intent="policy_lookup")
-        self.assertEqual("政策查询", r.get_json()["intent_label"])
+        self.assertEqual("政策查询", r.json()["intent_label"])
 
     def test_accounting_note_keys_on_the_raw_question_not_the_search_term(self):
         """税种归类会把关键词换成上位法名，会计缺口要按用户原话判。
@@ -667,9 +678,9 @@ class TestSearchRoute(_RouteCase):
                              tax_type={"type": "企业所得税", "aliases": [],
                                        "authority": "npc",
                                        "parent_law": "企业所得税法"},
-                             intent="policy_lookup").get_json()
+                             intent="policy_lookup").json()
             miss = self._post({"keyword": "小规模纳税人季度销售额30万元免征增值税吗"},
-                              tax_type=None, intent="policy_lookup").get_json()
+                              tax_type=None, intent="policy_lookup").json()
         self.assertIn("search_source/chenyiwei-bbs", hit["accounting_note"])
         self.assertEqual("", miss["accounting_note"])
 
@@ -684,9 +695,9 @@ class TestSearchRoute(_RouteCase):
                              tax_type={"type": "税收征管", "aliases": [],
                                        "authority": "npc",
                                        "parent_law": "中华人民共和国税收征收管理法"},
-                             intent="policy_lookup").get_json()
+                             intent="policy_lookup").json()
             miss = self._post({"keyword": "增值税的征税范围有哪些"},
-                              tax_type=None, intent="policy_lookup").get_json()
+                              tax_type=None, intent="policy_lookup").json()
         self.assertIn("立法过程文件", hit["legislative_note"])
         self.assertIn("现行有效版本", hit["legislative_note"])
         self.assertEqual("", miss["legislative_note"])
@@ -698,14 +709,14 @@ class TestDetailRoute(_RouteCase):
                                return_value={"title": "增值税法", "status_text": "现行有效"}):
             r = self.client.get("/api/detail/abc123")
         self.assertEqual(200, r.status_code)
-        self.assertEqual("增值税法", r.get_json()["detail"]["title"])
+        self.assertEqual("增值税法", r.json()["detail"]["title"])
 
     def test_upstream_error_becomes_500(self):
         with mock.patch.object(tax_server, "fetch_detail",
                                side_effect=RuntimeError("上游超时")):
             r = self.client.get("/api/detail/abc123")
         self.assertEqual(500, r.status_code)
-        self.assertIn("上游超时", r.get_json()["error"])
+        self.assertIn("上游超时", r.json()["error"])
 
 
 class TestTextRoute(_RouteCase):
@@ -715,7 +726,7 @@ class TestTextRoute(_RouteCase):
              mock.patch.object(tax_server, "_download_and_extract", return_value=paras):
             r = self.client.get("/api/text/abc123")
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual(3, body["total_paragraphs"])
         self.assertEqual(1, body["article_count"])
         self.assertEqual(["chapter", "article", "body"],
@@ -728,7 +739,7 @@ class TestTextRoute(_RouteCase):
              mock.patch.object(tax_server, "_download_and_extract", return_value=[]):
             r = self.client.get("/api/text/abc123")
         self.assertEqual(200, r.status_code)
-        self.assertEqual(0, r.get_json()["total_paragraphs"])
+        self.assertEqual(0, r.json()["total_paragraphs"])
 
 
 class TestAiInterpretRoute(_RouteCase):
@@ -739,7 +750,7 @@ class TestAiInterpretRoute(_RouteCase):
              mock.patch.object(tax_server.tax_llm, "ask") as m_ask:
             r = self.client.get("/api/ai-interpret/abc123")
         self.assertEqual(503, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual("paid_llm_disabled", body["code"])
         self.assertTrue(body["paid"])
         self.assertFalse(body["enabled"])
@@ -756,7 +767,7 @@ class TestAiInterpretRoute(_RouteCase):
                                return_value="解读正文") as m_ask:
             r = self.client.get("/api/ai-interpret/abc123?keyword=税率")
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual("解读正文", body["interpretation"])
         self.assertIn("model-cli", body["model"])
         self.assertEqual("增值税法", body["law_title"])
@@ -774,7 +785,7 @@ class TestAiInterpretRoute(_RouteCase):
                                side_effect=tax_server.tax_llm.QuotaExhausted("额度用完")) as m_ask:
             r = self.client.get("/api/ai-interpret/abc123")
         self.assertEqual(503, r.status_code)
-        self.assertEqual("quota_exhausted", r.get_json()["code"])
+        self.assertEqual("quota_exhausted", r.json()["code"])
         self.assertEqual(1, m_ask.call_count)
 
     def test_model_failure_is_502(self):
@@ -788,7 +799,7 @@ class TestAiInterpretRoute(_RouteCase):
                                side_effect=RuntimeError("CLI 挂了")):
             r = self.client.get("/api/ai-interpret/abc123")
         self.assertEqual(502, r.status_code)
-        self.assertEqual("model_error", r.get_json()["code"])
+        self.assertEqual("model_error", r.json()["code"])
 
     def test_500_when_no_article_extracted(self):
         with mock.patch.object(tax_server.tax_llm, "channel",
@@ -799,7 +810,7 @@ class TestAiInterpretRoute(_RouteCase):
                                return_value=["没有条号的段落"]):
             r = self.client.get("/api/ai-interpret/abc123")
         self.assertEqual(500, r.status_code)
-        self.assertIn("Could not extract", r.get_json()["error"])
+        self.assertIn("Could not extract", r.json()["error"])
 
     def test_404_when_law_missing(self):
         with mock.patch.object(tax_server.tax_llm, "channel",
@@ -819,13 +830,13 @@ class TestInterpretationsRoute(_RouteCase):
         self.assertEqual(200, r.status_code)
         self.assertEqual("增值税法", m.call_args[0][0])
         self.assertEqual("广东", m.call_args.kwargs["province"])
-        self.assertEqual("abc123", r.get_json()["law_id"])
+        self.assertEqual("abc123", r.json()["law_id"])
 
     def test_404_when_law_missing(self):
         with mock.patch.object(tax_server, "fetch_detail", return_value={}):
             r = self.client.get("/api/interpretations/abc123")
         self.assertEqual(404, r.status_code)
-        self.assertEqual("Law not found", r.get_json()["error"])
+        self.assertEqual("Law not found", r.json()["error"])
 
 
 class TestWebRelatedRoute(_RouteCase):
@@ -849,7 +860,7 @@ class TestWebRelatedRoute(_RouteCase):
         with p1 as _, p2 as m_practice, p3:
             r = self.client.get("/api/web-related/abc123?keyword=税率")
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual(2, body["total"])
         self.assertEqual(["https://a.test/1", "https://b.test/2"],
                          [s["url"] for s in body["sources"]])
@@ -861,7 +872,7 @@ class TestWebRelatedRoute(_RouteCase):
         p1, p2, p3 = self._patches([], [], web_error="360 被拦截")
         with p1, p2, p3:
             r = self.client.get("/api/web-related/abc123")
-        body = r.get_json()
+        body = r.json()
         self.assertEqual(0, body["total"])
         self.assertEqual("360 被拦截", body["engine_error"])
 
@@ -897,7 +908,7 @@ class TestWebRelatedRoute(_RouteCase):
             {"results": [], "total": 0, "_error": "搜狗与站内两路都没走成"},
             {"results": [], "total": 0, "_error": "返回的页面既没有结果块也没有无结果提示"})
         with p1, p2, p3, p4:
-            body = self.client.get("/api/web-related/abc123").get_json()
+            body = self.client.get("/api/web-related/abc123").json()
         err = body.get("engine_error", "")
         self.assertIn("税屋", err)
         self.assertIn("微信公众号", err)
@@ -910,7 +921,7 @@ class TestWebRelatedRoute(_RouteCase):
             {"results": [], "_error": "公众号被拦"},
             web_n=0)
         with p1, p2, p3, p4:
-            body = self.client.get("/api/web-related/abc123").get_json()
+            body = self.client.get("/api/web-related/abc123").json()
         err = body.get("engine_error", "")
         self.assertIn("税屋被 WAF 拦", err)
         self.assertIn("公众号被拦", err)
@@ -923,7 +934,7 @@ class TestWebRelatedRoute(_RouteCase):
         p1, p2, p3, p4 = self._practice_only({"results": [], "total": 0},
                                               {"results": [], "total": 0})
         with p1, p2, p3, p4:
-            body = self.client.get("/api/web-related/abc123").get_json()
+            body = self.client.get("/api/web-related/abc123").json()
         self.assertNotIn("engine_error", body)
         self.assertEqual(2, body["total"])
 
@@ -935,7 +946,7 @@ class TestWebRelatedRoute(_RouteCase):
             {"results": [{"title": "公众号的实务解读", "url": "https://mp.weixin.qq.com/s/1"}],
              "total": 1})
         with p1, p2, p3, p4:
-            body = self.client.get("/api/web-related/abc123").get_json()
+            body = self.client.get("/api/web-related/abc123").json()
         self.assertNotIn("engine_error", body)
         self.assertEqual({"https://www.shui5.cn/a/1.html", "https://mp.weixin.qq.com/s/1",
                           "https://x.test/0.html", "https://x.test/1.html"},
@@ -945,7 +956,7 @@ class TestWebRelatedRoute(_RouteCase):
         p1, p2, p3 = self._patches([{"title": "没有链接"}],
                                    [{"url": "https://b.test/2", "title": "B"}])
         with p1, p2, p3:
-            body = self.client.get("/api/web-related/abc123").get_json()
+            body = self.client.get("/api/web-related/abc123").json()
         self.assertEqual(1, body["total"])
 
     def test_404_when_law_missing(self):
@@ -980,7 +991,7 @@ class TestWebRelatedRoute(_RouteCase):
         """
         p1, p2, p3 = self._web_only(3)
         with p1, p2, p3:
-            body = self.client.get("/api/web-related/abc123").get_json()
+            body = self.client.get("/api/web-related/abc123").json()
         self.assertEqual(3, body["total"])
         self.assertEqual(["https://shui5.cn/a/0.html", "https://shui5.cn/a/1.html",
                           "https://shui5.cn/a/2.html"], [s["url"] for s in body["sources"]])
@@ -994,7 +1005,7 @@ class TestWebRelatedRoute(_RouteCase):
         with p1, p2, p3:
             r = self.client.get("/api/web-related/abc123")
         self.assertEqual(200, r.status_code)
-        self.assertEqual(2, r.get_json()["total"])
+        self.assertEqual(2, r.json()["total"])
 
     def test_shared_related_layer_merges_for_flask_and_adapters(self):
         """三路合并、去重、短标题与拦截说明都在 tax_related 这一层。
@@ -1041,7 +1052,7 @@ class TestCalcRoutes(_RouteCase):
     def test_get_lists_every_skeleton_from_the_engine(self):
         r = self.client.get("/api/calc")
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual(self.calc.DISCLAIMER, body["限制"])
         got = body["骨架"]
         self.assertEqual(list(self.calc.SKELETONS), [s["名称"] for s in got])
@@ -1062,7 +1073,7 @@ class TestCalcRoutes(_RouteCase):
         """
         spec = {s["名称"]: [p for p in self.calc.inputs_spec(s["名称"])
                             if p["形态"] == "税率表"][0]["列"]
-                for s in self.client.get("/api/calc").get_json()["骨架"]
+                for s in self.client.get("/api/calc").json()["骨架"]
                 if any(p["形态"] == "税率表" for p in self.calc.inputs_spec(s["名称"]))}
         self.assertEqual({"超额累进", "综合所得年度汇算", "超率累进"}, set(spec))
         self.assertEqual(self.calc.RATE_TABLE_COLUMNS["分段累进"], spec["超额累进"])
@@ -1118,7 +1129,7 @@ class TestCalcRoutes(_RouteCase):
                               {"上限": None, "税率": 0.45, "速算扣除数": 15160}],
                       "来源": "http://x/2"}}})
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual({"应纳税额"}, set(body["结果"]))
         self.assertEqual(7480.0, body["结果"]["应纳税额"])
         self.assertEqual(1, len(body["步骤"]))
@@ -1133,19 +1144,23 @@ class TestCalcRoutes(_RouteCase):
         r = self._post({"骨架": "从价计征",
                         "参数": {"计税依据": {"值": 100, "来源": "http://x"}, "税率": 0.04}})
         self.assertEqual(200, r.status_code)
-        self.assertEqual(["税率"], r.get_json()["无来源参数"])
+        self.assertEqual(["税率"], r.json()["无来源参数"])
 
     def test_post_never_leaves_the_process(self):
-        """这一路纯本地求值：把 socket 钉死也必须回 200。
+        """这一路纯本地求值：一次对外连接都不许发生。
 
         界面点「展开算式」不该产生任何对外请求，也不该碰付费闸门
         （/api/health 报的 paid_llm.enabled 与这一路无关）。
+
+        3.63.0 起服务跑在 ASGI 上，测试客户端要在本机端口上起一台服务器
+        （asyncio 事件循环自己还要 socketpair），所以不能像 Flask 时代那样
+        直接把 `socket.socket` 钉死——那会连测试通道一起打断。换成仓库自带
+        的离线闸门并放行回环：出本机的连接与域名解析照样当场翻脸。
         """
-        with mock.patch("socket.socket",
-                        side_effect=AssertionError("算式展开不许联网")):
+        with assert_offline(allow_local=True):
             r = self._post({"骨架": "从价计征", "参数": {"计税依据": 100, "税率": 0.04}})
         self.assertEqual(200, r.status_code)
-        self.assertEqual(4.0, r.get_json()["结果"]["应纳税额"])
+        self.assertEqual(4.0, r.json()["结果"]["应纳税额"])
 
     def test_post_rejects_unknown_param_names(self):
         """多给的参数名必须 400，不能让它进求值命名空间。
@@ -1162,22 +1177,22 @@ class TestCalcRoutes(_RouteCase):
                 r = self._post({"骨架": "增值税一般计税",
                                 "参数": dict(good, **{extra: value})})
                 self.assertEqual(400, r.status_code)
-                self.assertIn(extra, r.get_json()["error"])
+                self.assertIn(extra, r.json()["error"])
                 self.assertEqual(tax_server.tax_calc.inputs("增值税一般计税"),
-                                 r.get_json()["需要的参数"])
+                                 r.json()["需要的参数"])
 
     def test_post_lists_every_missing_param_at_once(self):
         r = self._post({"骨架": "增值税一般计税",
                         "参数": {"不含税销售额": 1, "适用税率": 0.13}})
         self.assertEqual(400, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual(["进项税额", "进项税额转出", "上期留抵税额"], body["缺的参数"])
 
     def test_post_rejects_a_skeleton_that_does_not_exist(self):
         """选错一项是请求问题，回 400 并给可选值；引擎这里抛的 KeyError 不能冒成 500。"""
         r = self._post({"骨架": "印花税计算", "参数": {}})
         self.assertEqual(400, r.status_code)
-        self.assertEqual(sorted(tax_server.tax_calc.SKELETONS), r.get_json()["可选"])
+        self.assertEqual(sorted(tax_server.tax_calc.SKELETONS), r.json()["可选"])
 
     def test_post_rejects_a_body_that_is_not_a_param_object(self):
         for payload in ({"骨架": "从价计征", "参数": [1, 2]},
@@ -1217,7 +1232,7 @@ class TestCalcRoutes(_RouteCase):
             with self.subTest(case=label):
                 r = self._post(payload)
                 self.assertEqual(400, r.status_code, label)
-                self.assertIn(needle, r.get_json()["error"], label)
+                self.assertIn(needle, r.json()["error"], label)
 
     def test_mutation_dropping_the_unknown_name_guard_is_caught(self):
         """这道闸买的是报错那句话，不是状态码——去掉它仍然 400，但那句话换了个人。
@@ -1235,7 +1250,7 @@ class TestCalcRoutes(_RouteCase):
         self.assertNotIn("max", str(cm.exception))
         r = self._post({"骨架": "增值税一般计税", "参数": payload})
         self.assertEqual(400, r.status_code)
-        self.assertIn("max", r.get_json()["error"])
+        self.assertIn("max", r.json()["error"])
 
 
 class TestAnalysisRoutes(_RouteCase):
@@ -1272,8 +1287,8 @@ class TestAnalysisRoutes(_RouteCase):
 
     def test_classify_rejects_a_non_object_body(self):
         with mock.patch.object(tax_server.tax_analyze, "analyze") as m:
-            r = self.client.post("/api/classify", data="不是 JSON",
-                                 content_type="text/plain")
+            r = self.client.post("/api/classify", content="不是 JSON",
+                                 headers={"content-type": "text/plain"})
         self.assertEqual(400, r.status_code)
         m.assert_not_called()
 
@@ -1297,7 +1312,7 @@ class TestAnalysisRoutes(_RouteCase):
     def test_coverage_unknown_qtype_is_400_with_the_engine_list(self):
         r = self.client.post("/api/coverage", json={"qtype": "不存在的题型"})
         self.assertEqual(400, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertIn("不存在的题型", body["error"])
         self.assertIn("lookup", body["可选题型"])
 
@@ -1306,7 +1321,7 @@ class TestAnalysisRoutes(_RouteCase):
                              json={"qtype": "lookup", "question": "研发费用加计扣除",
                                    "evidence": []})
         self.assertEqual(200, r.status_code)
-        self.assertIn("覆盖率", r.get_json())
+        self.assertIn("覆盖率", r.json())
 
     def test_coverage_rejects_wrong_container_shapes(self):
         for patch_body in ({"evidence": {}}, {"params": []}):
@@ -1325,7 +1340,7 @@ class TestAnswerRoutes(_RouteCase):
         r = self.client.post("/api/analysis/plan",
                              json={"question": "研发费用加计扣除比例是多少"})
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertIn("rounds", body)
         self.assertIn("type", body)
 
@@ -1369,7 +1384,7 @@ class TestAnswerRoutes(_RouteCase):
                                side_effect=RuntimeError("connection reset")):
             r = self.client.post("/api/analysis/gather", json={"question": "增值税"})
         self.assertEqual(502, r.status_code)
-        self.assertIn("connection reset", r.get_json()["error"])
+        self.assertIn("connection reset", r.json()["error"])
 
     def test_answer_composes_the_gathered_plan(self):
         plan = {"evidence": [{"title": "a"}], "rounds_done": ["r1"]}
@@ -1390,7 +1405,7 @@ class TestTemplateRoutes(_RouteCase):
     def test_index_lists_every_key_and_no_section_is_missing(self):
         r = self.client.get("/api/analysis/templates")
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual(len(tax_server.TEMPLATE_KEYS), body["count"])
         self.assertEqual(list(tax_server.TEMPLATE_KEYS),
                          [t["key"] for t in body["templates"]])
@@ -1400,15 +1415,15 @@ class TestTemplateRoutes(_RouteCase):
     def test_detail_returns_the_section_from_the_reference_file(self):
         r = self.client.get("/api/analysis/templates/analysis")
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertEqual("分析六段式", body["title"])
         self.assertIn("## 分析六段式", body["text"])
 
     def test_unknown_key_is_404_with_the_allowed_list(self):
         r = self.client.get("/api/analysis/templates/no-such-template")
         self.assertEqual(404, r.status_code)
-        self.assertIn("no-such-template", r.get_json()["error"])
-        self.assertEqual(list(tax_server.TEMPLATE_KEYS), r.get_json()["可选"])
+        self.assertIn("no-such-template", r.json()["error"])
+        self.assertEqual(list(tax_server.TEMPLATE_KEYS), r.json()["可选"])
 
 
 class TestCaseRoute(_RouteCase):
@@ -1438,7 +1453,7 @@ class TestCaseRoute(_RouteCase):
             r = self.client.post("/api/cases",
                                  json={"topic": "骗取出口退税", "order": "最新"})
         self.assertEqual(400, r.status_code)
-        self.assertIn("order", r.get_json()["error"])
+        self.assertIn("order", r.json()["error"])
         fetch.assert_not_called()
 
     def test_upstream_failure_is_502(self):
@@ -1446,7 +1461,7 @@ class TestCaseRoute(_RouteCase):
                                side_effect=RuntimeError("timed out")):
             r = self.client.post("/api/cases", json={"topic": "骗取出口退税"})
         self.assertEqual(502, r.status_code)
-        self.assertIn("timed out", r.get_json()["error"])
+        self.assertIn("timed out", r.json()["error"])
 
 
 class TestPaperRoute(_RouteCase):
@@ -1496,7 +1511,7 @@ class TestPaperRoute(_RouteCase):
                                           "search_paper") as f2:
                     r = self.client.post("/api/paper", json=body)
                 self.assertEqual(400, r.status_code)
-                self.assertIn("二选一", r.get_json()["error"])
+                self.assertIn("二选一", r.json()["error"])
                 f1.assert_not_called()
                 f2.assert_not_called()
 
@@ -1520,7 +1535,7 @@ class TestPaperRoute(_RouteCase):
                                          json={"keyword": "虚开",
                                                "editions": bad})
                 self.assertEqual(400, r.status_code)
-                self.assertIn("editions", r.get_json()["error"])
+                self.assertIn("editions", r.json()["error"])
                 f.assert_not_called()
 
     def test_upstream_failure_is_502(self):
@@ -1528,7 +1543,7 @@ class TestPaperRoute(_RouteCase):
                                side_effect=RuntimeError("connection reset")):
             r = self.client.post("/api/paper", json={"date": "2026-11-24"})
         self.assertEqual(502, r.status_code)
-        self.assertIn("connection reset", r.get_json()["error"])
+        self.assertIn("connection reset", r.json()["error"])
 
 
 class TestInspectionToolRoutes(_RouteCase):
@@ -1542,7 +1557,7 @@ class TestInspectionToolRoutes(_RouteCase):
     def test_ledger_scans_a_real_book(self):
         r = self.client.post("/api/ledger", json={"ledger": self.LEDGER})
         self.assertEqual(200, r.status_code)
-        body = r.get_json()
+        body = r.json()
         self.assertIn("风险条目", body)
         self.assertIn("规则", body)
 
@@ -1550,7 +1565,7 @@ class TestInspectionToolRoutes(_RouteCase):
         with mock.patch.object(tax_server.tax_ledger, "scan") as m:
             r = self.client.post("/api/ledger", json={})
         self.assertEqual(400, r.status_code)
-        self.assertIn("ledger", r.get_json()["error"])
+        self.assertIn("ledger", r.json()["error"])
         m.assert_not_called()
 
     def test_ledger_rejects_out_of_range_or_non_numeric_tolerance(self):
@@ -1563,7 +1578,7 @@ class TestInspectionToolRoutes(_RouteCase):
     def test_inspection_runs_on_empty_answers(self):
         r = self.client.post("/api/inspection", json={})
         self.assertEqual(200, r.status_code)
-        self.assertIn("问询", r.get_json())
+        self.assertIn("问询", r.json())
 
     def test_inspection_rejects_bad_containers_and_tolerance(self):
         for body in ({"answers": []}, {"tolerance": 1.5}):
@@ -1574,31 +1589,31 @@ class TestInspectionToolRoutes(_RouteCase):
     def test_blank_intake_is_fillable_and_postable(self):
         r = self.client.get("/api/intake/blank")
         self.assertEqual(200, r.status_code)
-        doc = r.get_json()["document"]
+        doc = r.json()["document"]
         self.assertEqual(["CT-1"], [c["代号"] for c in doc["合同"]])
         self.assertEqual(["U1"], [u["代号"] for u in doc["判断单元"]])
 
         doc["合同"][0]["名称"] = "采购合同"
         r = self.client.post("/api/intake", json={"document": doc})
         self.assertEqual(200, r.status_code)
-        self.assertEqual(9, r.get_json()["缺维度数"])
+        self.assertEqual(9, r.json()["缺维度数"])
 
         r = self.client.post("/api/reconcile", json={"document": doc})
         self.assertEqual(200, r.status_code)
-        self.assertIn("核对", r.get_json())
+        self.assertIn("核对", r.json())
 
     def test_intake_without_a_contract_name_is_400(self):
         doc = tax_server.tax_intake.blank()
         r = self.client.post("/api/intake", json={"document": doc})
         self.assertEqual(400, r.status_code)
-        self.assertIn("名称", r.get_json()["error"])
+        self.assertIn("名称", r.json()["error"])
 
     def test_intake_and_reconcile_require_the_document_object(self):
         for url in ("/api/intake", "/api/reconcile"):
             with self.subTest(url=url):
                 r = self.client.post(url, json={})
                 self.assertEqual(400, r.status_code)
-                self.assertIn("document", r.get_json()["error"])
+                self.assertIn("document", r.json()["error"])
 
     def test_controls_need_a_diagnosis_or_assumptions(self):
         r = self.client.post("/api/controls", json={})
@@ -1607,7 +1622,7 @@ class TestInspectionToolRoutes(_RouteCase):
         r = self.client.post("/api/controls",
                              json={"assumptions": ["缺少书面合同"]})
         self.assertEqual(200, r.status_code)
-        self.assertIn("控制活动", r.get_json())
+        self.assertIn("控制活动", r.json())
 
     def test_controls_rejects_a_scalar_diagnosis(self):
         r = self.client.post("/api/controls", json={"diagnosis": "缺口"})

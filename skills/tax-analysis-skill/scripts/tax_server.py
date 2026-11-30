@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Flask API server for tax-analysis-skill frontend."""
+"""HTTP API server for tax-analysis-skill frontend。
+
+3.63.0 起这不再是一台 Flask 应用：路由体原样留着，`Flask`/`request`/`jsonify`/
+`send_from_directory` 四件由 scripts/taxapi/flask_compat.py 供，整套路由挂进
+FastAPI（见 scripts/taxapi/app.py）。判据与返回体形状都在这份文件里，没搬走。
+"""
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
@@ -49,7 +54,7 @@ import tax_ledger
 import tax_llm
 import tax_paper
 
-from flask import Flask, request, jsonify, send_from_directory
+from taxapi.flask_compat import Flask, request, jsonify, send_from_directory
 import urllib3
 urllib3.disable_warnings()
 
@@ -322,7 +327,7 @@ def _count_note(result: dict, source: str, page: int) -> str:
 _text_cache = {}
 
 # 相关网页的三路组合、垃圾过滤与来源标签都在 tax_related 里。
-# 这一层只留转出，Flask 与三个适配器才用的是同一份判据。
+# 这一层只留转出，页面接口与命令行／接口／MCP 各端才用的是同一份判据。
 _is_garbage_result = tax_related.is_garbage_result
 
 # ── Interpretation Search Engine ─────────────────────────────────────────
@@ -479,7 +484,13 @@ def _download_and_extract(bbbs_id: str) -> list[str]:
 
 @app.route("/")
 def index():
-    return send_from_directory(str(FRONTEND_DIR), "index.html")
+    # 3.63.0 起首页由 scripts/taxweb/pages.py 用 FastHTML 组件装配（骨架是组件，
+    # CSS 与应用 JS 原样注入），渲染结果与 frontend/index.html 逐字节相同——
+    # 那条等价由 tests/test_frontend_pages.py 钉着。这里刻意延迟 import：
+    # 命令行与 MCP 两端都要 import 本模块，不该为一次页面请求付 fasthtml 的导入成本。
+    from taxweb.pages import page_response
+
+    return page_response()
 
 
 @app.route("/api/search", methods=["POST"])

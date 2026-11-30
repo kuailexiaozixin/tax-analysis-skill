@@ -1,3 +1,8 @@
 requests>=2.25.0,<3
 urllib3>=1.26.0,<3
-flask>=3.0,<4
+fastapi>=0.115,<1
+python-fasthtml>=0.6.0,<1
+typer>=0.12,<1
+fastmcp>=4.0.8,<5
+pywebview>=5.0,<7
+uvicorn>=0.30,<1

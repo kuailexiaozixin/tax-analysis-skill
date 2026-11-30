@@ -507,6 +507,28 @@ python scripts/tax_aggregator.py "<关键词>" --sources npc,chinatax,sogou,shui
 python scripts/tax_aggregator.py "<关键词>" --from 2024-01-01 --to 2026-12-31   # 按源分两种口径，见 L1 的 --from/--to 说明
 ```
 
+### 内嵌四端（3.63.0 起，不用另装包）
+
+上面这些命令是**单源的取数入口**。四种使用方式共用同一份服务层
+（`scripts/tax_service.py`），命令形态如下：
+
+```bash
+# Web／API：26 条 /api/* 路由，默认 http://127.0.0.1:5080
+python scripts/taxapi/app.py                    # 只起服务
+python scripts/taxweb/shell.py                  # 起服务并开桌面窗口（pywebview）
+
+# 命令行：22 枚子命令，--json 出结构化，退出码 0/2/3/1
+python scripts/taxcli/app.py --help
+python scripts/taxcli/app.py classify "研发费用加计扣除比例是多少"
+python scripts/taxcli/app.py calc run 从价计征 --params "{\"计税依据\":100,\"税率\":0.05}"
+
+# MCP：20 工具 / 3 资源 / 11 prompt，默认 stdio
+python scripts/taxmcp/server.py                 # TAX_MCP_TRANSPORT=http 走 8765
+```
+
+判据分散在四份文档：命令行见 `references/commands.md`「命令一览」本节，
+Web 与 API 见 `references/web_interface.md`，MCP 见 `references/mcp_contract.md`。
+
 ## NPC 限流：已由代码强制串行
 
 NPC 触发限流有三种表现，**都不返回 429**：直接断连（`RemoteDisconnected`）、

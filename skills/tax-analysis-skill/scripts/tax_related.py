@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """法规的实务相关网页：税屋、微信公众号与搜狗全网三路合并。
 
-Flask 的 /api/web-related/<bbbs_id> 与三个适配器的 web_related 共用这一份
+页面接口的 /api/web-related/<bbbs_id> 与命令行／MCP 各端的 web_related 共用这一份
 组合逻辑。此前它长在 tax_server.py 里，适配器要用就得再抄一遍；两处各判一次
 垃圾域名与来源标签，迟早会出现同一篇解读在网页上叫"实务解读"、在命令行里
 叫"官方来源"。
@@ -184,7 +184,7 @@ def collect_related(law_title: str, keyword: str = "", *,
                     practice_fetch=None, web_fetch=None) -> dict:
     """按法规标题合并实务源与全网结果，返回可直接进 JSON 的载荷。
 
-    practice_fetch / web_fetch 只给测试与 Flask 的现有打桩点留入口；不传时
+    practice_fetch / web_fetch 只给测试与页面接口的现有打桩点留入口；不传时
     用本模块的两条真实检索。两路并发跑，任意一路抛异常都只让那一路上报，
     另一路照常返回。两路都交回 (条目, 取数说明) 二元组，形状一致；桩形与
     真实返回形不一致会让这一路在测试里永远绿（见 `test_server_routes` 的

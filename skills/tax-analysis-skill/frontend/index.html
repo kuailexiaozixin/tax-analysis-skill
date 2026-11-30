@@ -2225,7 +2225,7 @@ function switchTab(tab){
 
 async function refreshAiGate(){
   // 点按钮之前就把"这次会不会花钱、能不能花"说清楚。闸门状态只能从服务端问：
-  // 环境变量在 Flask 进程里，浏览器看不到，前端自己猜必然猜错。
+  // 环境变量在服务进程里，浏览器看不到，前端自己猜必然猜错。
   const note=document.getElementById('aiGateNote');
   if(!note)return;
   const round=beginRound('aiGate');

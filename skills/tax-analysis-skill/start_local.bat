@@ -20,7 +20,7 @@ if %ERRORLEVEL% neq 0 (
 )
 
 echo Checking dependencies...
-python -c "import flask,requests" >nul 2>&1
+python -c "import fastapi,fasthtml,typer,fastmcp,webview,requests" >nul 2>&1
 if %ERRORLEVEL% equ 0 goto :deps_ready
 echo Installing dependencies (first run only)...
 python -m pip install -r requirements.txt -q
@@ -30,16 +30,16 @@ if %ERRORLEVEL% neq 0 (
     pause
     exit /b 1
 )
-python -c "import flask,requests" >nul 2>&1
+python -c "import fastapi,fasthtml,typer,fastmcp,webview,requests" >nul 2>&1
 if %ERRORLEVEL% neq 0 (
-    echo [ERROR] pip reported success but flask is still not importable.
+    echo [ERROR] pip reported success but dependencies are still not importable.
     echo         Probably multiple Python installs; check: where python
     pause
     exit /b 1
 )
 :deps_ready
 
-REM Address and port follow tax_server.py: TAX_BIND default 127.0.0.1,
+REM Address and port follow scripts/taxapi/app.py: TAX_BIND default 127.0.0.1,
 REM TAX_PORT default 5080. A wildcard bind is not a browsable address,
 REM so the probe and the browser still go to loopback in that case.
 set HOST=127.0.0.1
@@ -63,9 +63,9 @@ if %ERRORLEVEL% equ 0 (
 )
 
 REM Start the server in a separate window; closing that window stops it.
-REM tax_server.py sets its own console code page, so no nested cmd /k is needed.
+REM taxapi/app.py sets its own console code page, so no nested cmd /k is needed.
 REM Set TAX_BIND to listen on another interface; the browser URL below follows it.
-start "tax-analysis-skill server" python scripts\tax_server.py
+start "tax-analysis-skill server" python scripts\taxapi\app.py
 
 REM Wait for the port before opening the browser.
 REM Each failed probe can take about 1.5 seconds; 40 probes allow about 1 minute.

@@ -210,8 +210,8 @@ class TestLauncherLineEndings(unittest.TestCase):
 
     def test_dependency_gate_is_not_silent(self):
         text = START_BAT.decode("ascii")
-        self.assertIn("import flask", text,
-                      "先探一次 import，别每次启动都无条件跑 pip")
+        self.assertIn("import fastapi,fasthtml,typer,fastmcp,webview,requests", text,
+                      "先探一次内嵌四端的 import，别每次启动都无条件跑 pip")
         self.assertRegex(text, r"pip install -r requirements\.txt")
         for marker in ("Dependency install failed", "still not importable"):
             self.assertIn(marker, text,

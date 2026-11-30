@@ -33,6 +33,15 @@ import tax_answer as AN           # noqa: E402
 import tax_search as T            # noqa: E402
 import tax_server                 # noqa: E402
 
+
+def taxapi_test_client():
+    # 3.63.0 起走 taxapi（ASGI）；Flask 的 test_client 退役
+    from starlette.testclient import TestClient
+
+    from taxapi.app import create_app
+
+    return TestClient(create_app())
+
 KEY = "全球最低税"
 QUESTION = "支柱二对跨国企业有什么影响"
 
@@ -164,14 +173,14 @@ def test_server_aggregated_route_switches_layer_and_drops_npc():
     with mock.patch.object(tax_server, "resolve_tax_type",
                            return_value=dict(T.TAX_TYPE_KEYWORDS[KEY], type=KEY)), \
          mock.patch.object(tax_server, "aggregate_search", return_value=_ok(3)) as m:
-        r = tax_server.app.test_client().post(
+        r = taxapi_test_client().post(
             "/api/search", json={"keyword": QUESTION, "source": "aggregated"})
-    assert r.status_code == 200, r.data
+    assert r.status_code == 200, r.content
     kwargs = m.call_args.kwargs
     assert kwargs["file_only"] is False, kwargs
     assert "npc" not in kwargs["sources"], kwargs["sources"]
     assert m.call_args[0][0] == "支柱二", m.call_args
-    routed = r.get_json()["result"]["_routed"]
+    routed = r.json()["result"]["_routed"]
     assert "境外辖区" in routed and "全站层" in routed, routed
 
 
@@ -187,13 +196,13 @@ def test_server_single_source_routes_reopen_the_layer():
              mock.patch.object(tax_server, "search_chinatax", return_value=_ok(3)) as m, \
              mock.patch.object(tax_server, "search_fgk", return_value=_ok(3)) as f, \
              mock.patch.object(tax_server, "search_tax", return_value=_ok(3)) as n:
-            r = tax_server.app.test_client().post(
+            r = taxapi_test_client().post(
                 "/api/search", json={"keyword": QUESTION, "source": src})
-        assert r.status_code == 200, (src, r.data)
+        assert r.status_code == 200, (src, r.content)
         assert m.call_args.kwargs["file_only"] is False, (src, m.call_args)
         assert m.call_args[0][0] == "支柱二", (src, m.call_args)
         assert not f.called and not n.called, (src, "换层后还打了文件类标签那一层")
-        payload = r.get_json()
+        payload = r.json()
         assert payload["authority"] == "overseas", payload["authority"]
         assert "境外辖区" in payload["overseas_note"], payload["overseas_note"]
         assert "全站层" in payload["result"]["_routed"], payload["result"]["_routed"]

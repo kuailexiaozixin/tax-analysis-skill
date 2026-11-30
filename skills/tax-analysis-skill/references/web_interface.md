@@ -1,7 +1,8 @@
 # 网页可视化界面
 
-> 本文件是 `SKILL.md` ⑫ 的下沉版。网页（`frontend/index.html`，由
-> `scripts/tax_server.py` 托管）是同一套后端的**可视化界面层**，与命令行脚本共用
+> 本文件是 `SKILL.md` ⑫ 的下沉版。网页（页面骨架由 `scripts/taxweb/pages.py` 用
+> FastHTML 装配，内容与 `frontend/index.html` 逐字节相同；那枚文件仍是页面源与
+> 六枚前端尺的读法基准）是同一套后端的**可视化界面层**，与命令行脚本共用
 > 六源。**网页只是呈现方式不同，不构成绕过工作流的理由**——顶层约束一律照常执行。
 
 ## 目录
@@ -27,9 +28,18 @@
 # 方式 A（推荐，一键）：探依赖（缺了才装、装不上当场报错退出）+ 启动服务 + 打开浏览器
 start_local.bat
 
-# 方式 B（手动）：直接启动 Flask 服务
-python scripts/tax_server.py
+# 方式 B（手动，只起服务不开原生窗）
+python scripts/taxapi/app.py
+
+# 方式 C（桌面壳）：起服务并套进 pywebview 原生窗口
+python scripts/taxweb/shell.py
 ```
+
+三种方式跑的是同一台服务（另有第四端 MCP，起法与工具目录见 `references/mcp_contract.md`「怎么起」）。3.63.0 起后端是 FastAPI，`scripts/tax_server.py` 的路由体
+经由 `scripts/taxapi/flask_compat.py` 挂到 ASGI 上，不再是 Flask）。方式 C 的壳只在
+回环上服务：`--host` 给 `0.0.0.0` 这类对外地址时它退回 `127.0.0.1` 并说明原因——
+把本机服务默认摆进局域网不是这层该有的行为；`--no-window`（或 `SERVER_ONLY=1`）
+只起服务并打印地址，供脚本与没有 WebView2 运行时的机器用。
 
 监听地址与端口由 `TAX_BIND`（默认 `127.0.0.1`）与 `TAX_PORT`（默认 `5080`）决定，
 `start_local.bat` 里那两发探活与随后打开的浏览器都跟随同一组值；把 `TAX_BIND` 设成
@@ -98,7 +108,7 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
      不重试。两者的 `error` 都是照着能敲的开启步骤
    - `GET /api/health` — 除 `status` 外还回 `paid_llm`：`enabled` 是闸门开没开，
      `explanation` 是没开时的原因与开启方法。前端在用户点按钮之前就要读它，
-     因为环境变量在 Flask 进程里，浏览器猜不到
+     因为环境变量在服务进程里，浏览器猜不到
    - `GET /api/web-related/<bbbs_id>?keyword=` — 相关网页，列表字段也是 `sources`
    - `GET /api/quick-tax-types` — 快捷税种清单，整份由 `tax_search.TAX_TYPE_KEYWORDS`
      渲出（现有 33 项），每项只有 `label` 与 `keyword` 两枚字段且同值：点下去发的就是
@@ -271,7 +281,10 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
   一张表），最末一行的句子是 `tax_calc.DISCLAIMER`（引擎只做算式展开，不含任何现行税率
   与扣除标准，要改口径改的是参数来源）。`无来源参数` 非空时单独一行提醒数值要对着一份
   检回来的文件核、页面不替你判断它出自哪份文件。这一路**纯本地**：
-  `TestCalcRoutes.test_post_never_leaves_the_process` 把 `socket.socket` 钉死仍回 200，
+  `TestCalcRoutes.test_post_never_leaves_the_process` 在离线闸门里跑这一趟仍回 200
+  （3.63.0 起不再钉 `socket.socket`：ASGI 测试客户端要起真事件循环，而事件循环自己
+  就要建 socketpair。改用的 `assert_offline(allow_local=True)` 仍拦外线、仍把回环记账，
+  见 `tests/test_offline_guard.py`），
   与 `/api/health` 报的 `paid_llm.enabled` 无关；它输出的性质是"按你给的这些数展开的
   算式"，不是"系统判定该缴多少"，接出去引用时仍要排在时效核对过的那几条依据后面
 - **分析工作台**（页头那枚「分析工作台」，`toggleWorkbench`）：与智能引导、算式展开

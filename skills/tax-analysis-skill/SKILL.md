@@ -1,7 +1,7 @@
 ---
 name: tax-analysis-skill
 description: "税务问题分析引擎：先判定问题类型与缺失前提，再从上位法逐层向下检索到行政法规、地方口径与实务案例，多源聚合后按规范层级、时效与角色给每条依据定级（三根轴各判各的，不折算成分数），最后输出带限制条件的分析结论。适用于一切涉及税与费的问题——某个税怎么算、能不能享受优惠、该按什么税目归类、怎么办理、多久之内办、有什么风险、两个方案选哪个，以及法规原文的条款填空与选项判断、政策与案例检索。回答前一律实时联网核查，不使用训练数据中的政策记忆。"
-version: "3.62.62"
+version: "3.63.0"
 ---
 
 # 税务问题分析引擎 (Tax Analysis Engine)
@@ -40,6 +40,7 @@ version: "3.62.62"
 | 想知道源缺陷由哪段代码保证、还剩哪些边界 | ⑩ | `references/source_defects.md` |
 | 了解各数据源性质与覆盖 | ⑪ | 本节表格只到「这一源给什么、接主线哪一步」；边界登记在 `references/source_defects.md`「由代码保证的源缺陷」，不在 L1–L4 的那四层与其选路在 `references/out_of_library_layers.md`，各站取数机制在 `search_source/<站>/`（3.62.24 起站点子技能在这一根，`subskills/` 只留业务专题） |
 | 启动网页界面做可视化呈现 | ⑫ | `references/web_interface.md` |
+| 用别的程序调这套能力（页面／接口／命令行／MCP） | 端 | `references/web_interface.md`（页面与 26 条接口）· `references/mcp_contract.md`「二十枚工具」（20 工具 / 3 资源 / 11 prompt） |
 | 跑评测、看指标含义与判读标准 | ⑬ | `references/evaluation.md` |
 
 一条命令拿主线底稿：

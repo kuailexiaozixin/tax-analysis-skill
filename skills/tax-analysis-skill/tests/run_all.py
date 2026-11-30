@@ -159,6 +159,8 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_cli_embedded.py")]),
     ("MCP端（内嵌）（裸脚本直跑/20 工具 3 资源 11 prompt 目录齐全/错误 [code] 形/联网边界在发请求前/参数逐枚转达）",
      [PY, str(TESTS_DIR / "test_mcp_embedded.py")]),
+    ("文档指针落地用例（README/SKILL/references/十一源/两枚业务专题里 443 枚反引号指针逐个验存在，含一枚变异自钉）",
+     [PY, str(TESTS_DIR / "test_doc_pointers.py")]),
     ("文档内部契约用例（目录锚点/⑥形态清单/前向指针/归属表符号/⑦红线归属登记表/子技能指针小节）",
      [PY, str(TESTS_DIR / "test_doc_contract.py")]),
     ("子技能自成一体用例（两份文档齐全/不引主技能私有编号/路径与编号指针落地/符号可 import）",

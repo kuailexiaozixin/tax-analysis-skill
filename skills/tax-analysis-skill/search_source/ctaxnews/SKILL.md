@@ -135,12 +135,12 @@ python search_source/ctaxnews/tax_ctax.py --find-doc "财政部 税务总局公�
 python search_source/ctaxnews/tax_ctax.py --list 税案通报 --pages 2     # 不检索，按栏目列表页取清单（交回 0 行不等于这一栏没内容）
 python search_source/ctaxnews/tax_ctax.py --columns                                # 打印本地栏目表，不发请求
 python search_source/ctaxnews/tax_ctax.py --update-columns                         # 重建栏目表（逐栏目空词计数，声明 102 次＝当期一轮实发，随站点节点数与父栏目数浮动）
-python search_source/ctaxnews/probe_ctaxnews.py                         # 全项复测（声明 221 次请求，第 6、7、8、10、12 项按站点当期读数浮动）
-python search_source/ctaxnews/probe_ctaxnews.py --fast                  # 同上但不重建栏目表（119 次）
+python search_source/ctaxnews/probe_ctaxnews.py                         # 全项复测（声明 222 次请求，第 6、7、8、10、12、13 项按站点当期读数浮动）
+python search_source/ctaxnews/probe_ctaxnews.py --fast                  # 同上但不重建栏目表（120 次）
 python search_source/ctaxnews/probe_ctaxnews.py --items 3,5 --keyword 留抵退税   # 只跑值域与栏目两档
 ```
 
-命令行与函数同一份判据。`--channel 0` 在本层等于不提交这一枚，拿到的是网站与触屏的并集；
+命令行与函数同一份判据。`--channel 0` 在本层等于不提交这一枚；旧读数里省略这一枚拿到的是两端并集，**2026-12-01 触屏端整档回 0 行，省略与 `channel=1` 同数——那条加法在 0 上恒真，不再能当「两端都在」的证据**；
 `--channel 3` 这类站点不认的值现在发不出去（`_status` 以「没走成」开头，零请求），
 那一份 37 字节的空结构只在直接给 `_search_once` 传越界值时才拿得到——站点侧的这一档记在
 `NOTE.md`，读的时候不要把它当成"这一词没命中"。
@@ -163,7 +163,7 @@ python search_source/ctaxnews/probe_ctaxnews.py --items 3,5 --keyword 留抵退�
 ## 栏目页这一档只回答"最新一段"
 
 栏目列表页是 `/<目录>/node_<id>[_<页>].html`，翻页控件 `div.pagelist` 把总页数写在
-`<ul pages='N' current='M'>` 的属性上。`N` 最大读到 10：税案通报一栏检索报 1,648 行，
+`<ul pages='N' current='M'>` 的属性上。`N` 最大读到 10：税案通报一栏检索报 1,648 行（2026-12-01 索引窗口换后只剩 981 行），
 栏目页第 11 页回 HTTP 500。栏目页每页交回几行随模板浮动（见上一节那六档），
 所以 `--list` 只当"读这一栏最新一段"用，读到 0 行不等于这一栏没有内容——
 要整栏清单回 `search_ctax(node=…)` 按 foundNum 翻。
@@ -201,11 +201,12 @@ python search_source/ctaxnews/probe_ctaxnews.py --items 3,5 --keyword 留抵退�
    写明取了多少行、总条数是多少与撞到的是哪一枚上限，不把"取到的这一段"读成"这一词只有这些"。
 4. **不给 2023-02 之前的正文**：那一年的行地址缺栏目目录段，取不到（取样 2,617 行里 1,834 行如此）。
    题录字段仍可取，正文回官方库或后来的转载件。
-5. **不给触屏端**：`channel=2` 那一路空词只有 18 行，16 行挂「总局微信内容」、2 行挂「测试栏目」，
-   日期跨 2018-07-06 至 2019-10-10，且行内地址全是缺目录段的三段老形态，取不到正文，
-   所以 `CHANNEL_WEB` 是默认值。省略 `channel` 是两端并集，同一枚词的 foundNum 会多出触屏端那几行：
-   「增值税」多 18 行（46,889 对 46,871），「出口退税」多 4 行（9,804 对 9,800），
-   多几行随词变，别按固定值估。
+5. **不给触屏端**：`channel=2` 那一路旧读数空词只有 18 行（16 行挂「总局微信内容」、2 行挂
+   「测试栏目」，日期跨 2018-07-06 至 2019-10-10，行内地址全是缺目录段的三段老形态，取不到正文），
+   **2026-12-01 这一档整档回 0 行**——`CHANNEL_WEB` 是默认值这条因此更站得住。
+   省略 `channel` 旧读数是两端并集（「增值税」多 18 行 46,889 对 46,871、「出口退税」多 4 行
+   9,804 对 9,800，多几行随词变）；当期省略与网站端同数，**别把这种相等读成触屏端也在**，
+   要证两端收不收得单独看 `channel=2` 回几行。
 6. **不给时效结论**：`liability` 与 `tag` 只站点自己标，标没标、多久更新没跟官方库对过，
    接进判据就把"站点没标"读成"这份还有效"；空值也只是没标。
 7. **不给"文号没对上就是引错"的结论**：实务材料里的文号回官方库逐条核对

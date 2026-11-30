@@ -339,7 +339,7 @@ JSON 接口 `GET /xy/Search.do`，无 WAF、不校验 UA、不需要凭据，也
 翻页只认 `pageNo`（`start`/`page`/`pageNum`/`p`/`offset`/`currentPage` 六枚别名一律被忽略，
 提交它们等于反复取第一页）；匹配域靠"提交哪一枚参数名"表达，`q` 与 `title` 同发时 `q` 会把
 `title` 盖掉；栏目限定只认叶节点，给父节点回 0 条而它下面确实挂着文章，这一句会写进
-`_filter_note`；`channel=0` 在这一层等于不提交那一枚、拿到网站与触屏的并集，只有站点不认的
+`_filter_note`；`channel=0` 在这一层等于不提交那一枚（旧读数是网站与触屏的并集；2026-12-01 触屏端整档回 0 行，省略与 `channel=1` 同数，这种相等不再证明两端都在），只有站点不认的
 值才打到那份 37 字节的空结构。三种越界的回法（HTTP 500、静默按缺省、回空结构）逐档记在
 `search_source/ctaxnews/NOTE.md`，取数前判据在 `search_source/ctaxnews/SKILL.md`。
 `match`、`channel`、`size`、`max_rows`、`--pages` 这五枚的取值域在本层是**发出之前**判的：

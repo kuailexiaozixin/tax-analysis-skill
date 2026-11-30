@@ -6860,8 +6860,8 @@ class TestCtaxSubSkillDocHooks(unittest.TestCase):
         for n in cost:
             self.assertEqual(cost[n], table[n], "第 %d 项的请求数对不上" % n)
         total, fast = sum(cost.values()), sum(cost.values()) - cost[10]
-        self.assertEqual(221, total, "探针的 COST 合计与文档那两个数不等，先核对哪一侧改了")
-        self.assertEqual(119, fast, "去掉第 10 项（栏目表重建）之后的合计对不上")
+        self.assertEqual(222, total, "探针的 COST 合计与文档那两个数不等，先核对哪一侧改了")
+        self.assertEqual(120, fast, "去掉第 10 项（栏目表重建）之后的合计对不上")
         # 同一对合计复述在六处文字里：NOTE 的复测入口那一行、表下面那一行、单轮耗时那一行，
         # 子技能 SKILL 命令行那两条注释，README 目录树那一行，台账登记那一行。
         # 这六处都在用例够得着的路径上——改了表不改它们，读者按文字发请求就会数错。

@@ -160,6 +160,8 @@ def item2(session, kw):
 # 站点换排序时总数不变，只有首行那枚编号会变。
 def item3(session, kw):
     print("[3] 越界取值是 500、空结构还是 0 条")
+    nochan = _q(kw)
+    nochan.pop("channel")                                # 站点自己的表单里就没这一枚时要发的那档
     cases = (
         ("sort=date（基准）", _q(kw)),
         ("sort=score", _q(kw, sort="score")),
@@ -172,6 +174,7 @@ def item3(session, kw):
         ("只给 endDate", _q(kw, endDate="2025-12-31")),
         ("起止倒挂", _q(kw, startDate="2026-12-31", endDate="2026-01-01")),
         ("channel=0", _q(kw, channel=0)),
+        ("省略 channel", nochan),
         ("channel=3", _q(kw, channel=3)),
         ("channel=20", _q(kw, channel=20)),
         ("channel=-1", _q(kw, channel=-1)),
@@ -208,9 +211,12 @@ def item3(session, kw):
             _line(label, "请求失败：%s" % e)
         time.sleep(C.SEARCH_MIN_GAP)
     print("  => 期望：日期给毫秒或斜杠回 500；倒挂 foundNum=0；单侧日期照常收；"
-          "channel 0/3/20/-1 与 siteID 1/3 回 37 字节空结构。sort 看「与基准不同序」——"
+          "channel 0/3/20/-1 与 siteID 1/3 回 37 字节空结构；省略 channel 与 channel=1 同数同序。"
+          "sort 看「与基准不同序」——"
           "换序说明站点收这个值，「sort 只认 date」那条判据作废；只有回 500 才叫越界；"
-          "空串与 orderbypubtime 是壳里注释掉的那个下拉框的两枚取值，纸面 ID 两档看是否收窄")
+          "空串与 orderbypubtime 是壳里注释掉的那个下拉框的两枚取值，纸面 ID 两档看是否收窄。"
+          "另：省略 channel 的那枚数若等于 channel=1 加 channel=2 的和，别把它读成「两端都在」——"
+          "2026-12-01 触屏端整档回 0，加法在 0 上恒真；要证两端都收，得单独看 channel=2 取回几行。")
 
 
 # ---------------------------------------------------------------------------
@@ -712,7 +718,9 @@ def item11(session, kw):
           % (rows2, tail_no - 1, expect2, "对得上" if rows2 == expect2 else "对不上"))
     dates = [r.get("date") for r in ((j2 or {}).get("article") or []) if r.get("date")]
     _line("末段日期跨度", "%s 至 %s" % (min(dates), max(dates)) if dates else "无")
-    print("  => 期望：首页取满 5,000 行、末段取到零头，跨度起于 1980 年；"
+    print("  => 期望：首页取满 5,000 行、末段取到零头。**跨度起于哪一年别照抄旧读数**——"
+          "2026-10-19 与 11-26 两轮末段都起于 1980-06-29，2026-12-01 这轮全站只剩 2021-01-04 起"
+          "（索引窗口换了，见 NOTE「触屏端与整站规模」）；跨度左沿要每轮现算，它不是判据。"
           "pageNo 从 1 起算时末段位次等于总数除以 pageSize 向上取整")
 
 
@@ -832,17 +840,22 @@ def item13(session, kw):
             time.sleep(C.READ_INTERVAL)
     print("  => 期望：urlpad 补的是 `news` 段、行行不同址，但 http 与 https 两式都回 500。"
           "任何一式回 200 就说明触屏端能接进取正文，`CHANNEL_TOUCH` 那条边界与 "
-          "`search_ctax` 的 channel 说明要改")
+          "`search_ctax` 的 channel 说明要改。"
+          "**若 foundNum 直接回 0（2026-12-01 这轮就是）——这一项只发得出 1 发而不是 5 发**，"
+          "后面四发取样没有行可取；这时别把「少发」读成探针坏了，也**别把旧那两档"
+          "「16 行总局微信 + 2 行测试栏目」当成触屏端现在还有内容**。")
 
 
 # 第 6 项含单跑时补取行池的 1 次检索，第 7 项含尾段取样的 2 次检索。
+# 第 3 项含「省略 channel」那一发（2026-12-01 起，19⇒20）——旧记录那句「并集 = 网站 + 触屏」
+# 是靠触屏端掉到 0 成立的加法，这一发配合 channel=2 那一档才验得出两端到底收不收。
 # 第 5 项含日期区间两发正控与父栏目页 1 次；第 12 项含首页外链脚本逐份取回（7 份，按站点当期清单浮动）。
 # 第 4 项含多词语义那四发正控；第 8 项含按目录段全扫的那一批（本地栏目表 14 枚目录段，
 # 定点三页已覆盖 3 枚，其余 11 枚各取一栏；某目录下取不到合格叶栏时这一项会少发），
 # 外加 2026-12-01 具名单列补的两页（`/policy` 段的叶栏 node_8030 与父栏目页 node_24——
 # 段级去重取不到它们，见 item8 的注释）；
 # 第 9 项两栏各一次栏目页加一次检索集，`_column_id_set` 那发已由 `_col_ids` 计入。
-COST = {1: 2, 2: 9, 3: 19, 4: 20, 5: 10, 6: 7, 7: 9, 8: 17, 9: 4, 10: 102, 11: 2, 12: 15, 13: 5}
+COST = {1: 2, 2: 9, 3: 20, 4: 20, 5: 10, 6: 7, 7: 9, 8: 17, 9: 4, 10: 102, 11: 2, 12: 15, 13: 5}
 
 def main():
     ap = argparse.ArgumentParser(description="中国税网站点体检（只读，不调模型）")
@@ -872,7 +885,7 @@ def main():
         ran[n] = HEAD["请求数"] - before
         print("")
     print("实发 / 声明 逐项：%s" % "、".join(
-        "第 %d 项 %d/%d（差 %+d，第 6、7、8、10、12 项按站点当期读数浮动）"
+        "第 %d 项 %d/%d（差 %+d，第 6、7、8、10、12、13 项按站点当期读数浮动）"
         % (n, ran[n], COST[n], ran[n] - COST[n])
         for n in want if ran[n] != COST[n]) or "全部对上")
     # 第 8 项的声明值是从当期那张发货栏目表算出来的，表一变它就过期。这里零请求

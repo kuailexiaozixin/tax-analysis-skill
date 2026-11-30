@@ -971,6 +971,169 @@ class TestSubskillPointers(unittest.TestCase):
         self.assertEqual([target], script_command_gaps([target], docs), "两份都改了名却不报红")
 
 
+class TestCheckupWiring(unittest.TestCase):
+    """⑥ 的「整体体检」是一条编排线，它说的四块必须与 `scripts/checkup.py` 真输出的一致。
+
+    这条线是 3.63.2 新加的，两边都是文字：SKILL ⑥ 那五行说「串跑受理→巡检→问询→整改、
+    落点是四个既有条件块」，脚本 `plan()` 输出四步的 `环节`/`module`/`command`/`landing`。
+    任一边改了名而另一边不动，读者照着 SKILL 去跑就会拿到对不上的落点，或照脚本命令去
+    找模板小节却找不到——所以这里比对三件事：模块线名字与顺序、每块落点在模板里真存在、
+    脚本给出的每一条命令行在对应引擎的 argparse 里认得。红线第 28 条（不许折成总分）
+    也在这里钉归属：它跨四块，全文必须留在 ⑦，别处只许引编号。
+    """
+
+    LINES = ["稽查模拟", "内控生成", "账套巡检", "多合同受理", "整体体检"]
+    MODULES = ["tax_intake", "tax_ledger", "tax_inspect", "tax_control"]
+
+    @classmethod
+    def setUpClass(cls):
+        import checkup
+        cls.checkup = checkup
+        cls.skill = SKILL.read_text(encoding="utf-8")
+        cls.tpl = (REF_DIR / "output_templates.md").read_text(encoding="utf-8")
+        m = re.search(r"(?ms)^## ⑥\b.*?(?=^## ⑦)", cls.skill)
+        assert m, "SKILL.md 里找不到 ⑥ 那一节"
+        cls.sec6 = m.group(0)
+        cls.out = checkup.plan({"materials": {k: ["给一点"] for k in checkup.MATERIAL_KEYS}})
+
+    def test_the_five_module_lines_are_registered_in_order(self):
+        got = re.findall(r"^- \*\*([^*]+)\*\*", self.sec6, re.M)
+        self.assertEqual(self.LINES, got,
+                         "⑥ 的模块线清单与登记值不等（编排线说的话就没人核对过了）")
+
+    def test_plan_steps_are_the_four_engines_in_that_order(self):
+        steps = self.out["steps"]
+        self.assertEqual(self.MODULES, [s["module"] for s in steps],
+                         "checkup.py 的四块与 ⑥ 那四条模块线不等：编排线与文档分家")
+        self.assertEqual([1, 2, 3, 4], [s["order"] for s in steps])
+        for s in steps:
+            self.assertIn(s["环节"], self.LINES, "环节名 %r 不在 ⑥ 的模块线里" % s["环节"])
+
+    def test_every_landing_names_a_real_section(self):
+        """`landing` 里的**每一段汉字名**（括号内与括号外）都要在模板里出现。
+
+        只查「」内那一段会漏——四枚落点里三段是尾巴上的 `…条件块`／`…问询式`：
+        把落点换成 `「风险自检专用输出」合同比对条件块` 时，括号里那枚还在，
+        尺照绿（变异核验就是这么漏过一次）。
+        """
+        for s in self.out["steps"]:
+            names = [n for n in re.findall(r"[一-鿿]{4,}", s["landing"]) if n != "六段式的"]
+            self.assertTrue(names, "%s 的落点没提出小节名" % s["module"])
+            for name in names:
+                self.assertIn(name, self.tpl,
+                              "%s 的落点引了模板里没有的小节：%s" % (s["module"], name))
+            if "六段式" in s["landing"]:
+                self.assertIn("## 分析六段式", self.tpl, "落点说的六段式那一节不见了")
+
+    def test_mutation_landing_renamed_to_a_missing_section_is_caught(self):
+        """自检：落点尾巴那枚小节名换成模板里没有的，上那条判据要报红。"""
+        target = "多合同受理条件块"
+        self.assertIn(target, self.tpl, "注入锚不在模板里")
+        self.assertNotIn("合同比对条件块", self.tpl, "注入用的假名居然在模板里")
+        broken = {"steps": [dict(s, landing=s["landing"].replace(target, "合同比对条件块"))
+                            for s in self.out["steps"]]}
+        hit = [s["module"] for s in broken["steps"]
+               for name in re.findall(r"[一-鿿]{4,}", s["landing"])
+               if name not in self.tpl]
+        self.assertEqual(["tax_intake"], hit, "落点改名后没有一块被判为对不上")
+
+    def test_command_lines_use_flags_the_engine_accepts(self):
+        """脚本给出的每条命令行，那个引擎的 argparse 里都得真有这枚开关。"""
+        for src in (self.out["steps"], self.out["pending"]):
+            for row in src:
+                for cmd in (row.get("command"), row.get("next_command")):
+                    if not cmd:
+                        continue
+                    m = re.search(r"scripts/([a-z_]+\.py)(.*)", cmd)
+                    self.assertTrue(m, "命令行认不出来：%s" % cmd)
+                    name, rest = m.group(1), m.group(2)
+                    path = ROOT / "scripts" / name
+                    self.assertTrue(path.exists(), "命令行指向不存在的脚本：%s" % name)
+                    flags = re.findall(r"--[a-z-]+", rest)
+                    text = path.read_text(encoding="utf-8")
+                    for f in flags:
+                        self.assertIn('add_argument("%s"' % f, text,
+                                      "%s 没有 %s 这个开关（命令照抄会炸）" % (name, f))
+
+    # 红线第一条的粗体段是「禁止猜前提」（5 字），别按 6 字起筛——那会让枚数与 TOTAL 对不上。
+    BOLD = re.compile(r"\*\*([^*]{4,})\*\*")
+
+    def test_the_orchestration_line_quotes_no_red_line_text(self):
+        """⑥ 那条编排线**只引编号**：红线的正文与粗体标题都不许出现在它身上。
+
+        判据要拿**粗体里那一段短标题**，不能用 `red_line_map.title_of()`：那个函数只在带
+        「正文见」指针的行上截得干净，第 28 条没有指针，用它抽出来的是整条正文，
+        注入怎么打都「不在 ⑥ 里」＝假自检（变异核验第一版就在这儿绿过一次）。
+        """
+        titles = []
+        for n, chunk, sunk in red_line_map.entries(self.skill):
+            body = re.sub(r"^\d+\.\s*", "", chunk.strip())
+            self.assertNotIn(body, self.sec6, "⑥ 抄了第 %d 条的正文" % n)
+            bold = self.BOLD.search(chunk)
+            if bold:
+                titles.append((n, bold.group(1)))
+        self.assertEqual(red_line_map.TOTAL, len(titles),
+                         "抽到的粗体标题枚数与红线条数不等，注入锚不稳")
+        for n, title in titles:
+            self.assertNotIn(title, self.sec6,
+                             "⑥ 重述了第 %d 条的标题：%s" % (n, title[:24]))
+
+    def test_red_line_28_lives_in_the_skill_forbidden_list(self):
+        got = red_line_map.holders(self.skill, red_line_map.read_refs())
+        self.assertEqual(28, red_line_map.TOTAL, "红线登记条数与第 28 条不同步")
+        self.assertEqual(("SKILL.md", "⑦ 禁止行为清单"), got[28][:2],
+                         "第 28 条被搬出 ⑦：它跨四块，全文只能有一份在禁止清单里")
+        self.assertIn("总分", got[28][2], "第 28 条正文不再提「折成总分」，编排线那句就空了")
+
+    def _chunk(self, n: int) -> str:
+        return dict((k, c) for k, c, _ in red_line_map.entries(self.skill))[n]
+
+    def _bold(self, n: int) -> str:
+        m = self.BOLD.search(self._chunk(n))
+        assert m, "第 %d 条没有粗体标题" % n
+        return m.group(1)
+
+    def test_mutation_red_line_28_restated_in_six_is_caught(self):
+        """自检：把第 28 条的粗体标题抄进 ⑥，上那条判据要报红（登记表只数全文出现次数，抓不到重述）。"""
+        title28 = self._bold(28)
+        self.assertNotIn(title28, self.sec6, "现状就已经把标题抄进 ⑥ 了")
+        broken = self.sec6.replace("- **整体体检**（", "- **整体体检**（%s：多类材料，" % title28, 1)
+        self.assertNotEqual(broken, self.sec6, "注入锚不在 ⑥ 里")
+        self.assertIn(title28, broken, "注入没生效")
+        hit = [n for n in range(1, red_line_map.TOTAL + 1) if self._bold(n) in broken]
+        self.assertEqual([28], hit, "注入第 28 条标题后被判重述的编号不是它：%s" % hit)
+
+    def test_mutation_renamed_module_line_is_caught(self):
+        """自检：⑥ 某条模块线改名，两处判据都得报红。
+
+        改名对象挑**四引擎之一**（这里用「账套巡检」），不是编排线本身：编排线改名只会
+        打掉清单相等那条，而脚本四步的环节名各自对应一条引擎线，改引擎线才会让「环节名
+        不在清单里」那条真判据跟着炸——首版拿编排线做注入，那条断言恒空＝假自检。
+        """
+        broken = self.sec6.replace("- **账套巡检**（", "- **台账巡检**（", 1)
+        self.assertNotEqual(broken, self.sec6, "注入锚不在 ⑥ 里，先改注入点")
+        got = re.findall(r"^- \*\*([^*]+)\*\*", broken, re.M)
+        self.assertNotEqual(self.LINES, got, "模块线改名却不报红")
+        missing = [s["环节"] for s in self.out["steps"] if s["环节"] not in got]
+        self.assertEqual(["账套巡检"], missing, "脚本环节名与改名后的清单对不上，判据没接上")
+
+    def test_mutation_landing_section_renamed_is_caught(self):
+        """自检：模板里那枚条件块改名而 `landing` 不动，落点判据要报红。
+
+        注入必须**全量替换**：`风险自检专用输出` 在模板里出现 5 次，只替第一处时后面四次
+        还在，落点串照样「找得到」——那是假自检（首版就这么绿过一次）。
+        """
+        target = "风险自检专用输出"
+        self.assertIn(target, self.tpl, "注入锚不在模板里")
+        broken = self.tpl.replace(target, "风险自检输出")
+        self.assertNotEqual(broken, self.tpl, "注入没生效")
+        self.assertNotIn(target, broken, "注入只替了部分出现，落点判据没被逼到")
+        hit = [s["module"] for s in self.out["steps"]
+               for name in re.findall(r"[「『]([^」』]+)[」』]", s["landing"])
+               if name not in broken]
+        self.assertTrue(hit, "小节改名后没有一块的落点被判为对不上")
+
+
 def _cn_count(token: str) -> int:
     table = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
              "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}

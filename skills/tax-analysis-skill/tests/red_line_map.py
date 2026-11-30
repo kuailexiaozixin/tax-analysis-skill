@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILL = ROOT / "SKILL.md"
 REF_DIR = ROOT / "references"
-TOTAL = 27                      # ⑦ 现有条数；加一条红线要同时改这里
+TOTAL = 28                      # ⑦ 现有条数；加一条红线要同时改这里
 
 ANCHOR = "【⑦ 第 {n} 条正文】"
 POINTER = re.compile(

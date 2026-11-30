@@ -24,6 +24,7 @@ probe34a-run.txt`、`probe34b-run.txt`、`probe34c-run.txt`、`probe34d-run.txt`
 - **两本翻页基准，别混用。** 本模块（`search_source/fgk/tax_fgk.py`）的 `page` 从 **1** 起算；总局站内 search5（`search_source/chinatax/tax_web_search.py`，见 `search_source/chinatax/SKILL.md`）的 `pageNum` 从 **0** 起算。
 - 基准用错时的实测很隐蔽：检索「特别纳税调整实施办法」，按 1 起算发出去取回的是真实的第二屏，目标文件落在第 5 屏；按 0 起算后它就是第一屏的首条。清单不为空、看起来一切正常，只是少了一屏——这类错不会报错，只会让"没找到"变成结论。
   - 2026-11-26 复核这一维的三枚数（`probe34c-run.txt`）：原始 `pageNum=0` 与 `pageNum=1` 各回 10 与 6 行、两屏 url 交集 **0** 枚；生产 `page=1` 交回的 10 条与原始 `pageNum=0` 那屏交集 **10/10**——减 1 这一步是对的。目标文件「特别纳税调整实施办法（试行）」就在第 0 屏首条，文号 `国税发〔2009〕2号`。旧句"按 1 起算取回的是真实的第二屏"这一轮没重造（要故意发错基准才能看到，本轮没发错的那一档）。
+  - 2026-12-01 补上没重造的那一档（`.tmp-inspect\probe_v_fgkpage-run.txt`）：**只走生产路径**发 `search_chinatax("特别纳税调整实施办法", page=1/2, size=10)` 各一发（`pageNum = page - 1` 在 `search_source/chinatax/tax_web_search.py:440`，所以"按 1 起算"的第一屏就是这里的 `page=2`；手写 `GET .../search5` 会撞上 404 错误页、误判端点失效，见 `references/source_defects.md` 那一行）。读数：`page=1` 交回 **10 行**、`total` 16、目标文件在**首条**；`page=2` 交回 **6 行**、`total` 仍是 16、**屏上没有目标**（首条是「一带一路」那则通知）；**两屏 url 交集 0 枚**。两屏 `total` 同值就是它不报错的成因——那一格来自整轮检索，不来自当前这一屏。旧句成立，与 2026-11-26 那轮一字不差。
 - 自适应收尾：连续 `IDLE_PAGE_LIMIT`(3) 页没捞到新的法规库条目就停。范围已经是文件类标签，还连着几页空手，剩下的只是沾词的别的文件。给 `--pages N` 则关掉自适应严格翻满。
   - 2026-11-26 复核：`_scan_list("转让定价", 30, 8, adaptive=True, file_only=False)` 交回 results=0、total_hits=186、pages_scanned=3、`stopped_early=True`，并带那句写明"翻完前 3 页未筛出法规库条目"的 `_error`；同一词 `file_only=True` 交回 results=18、pages_scanned=3、`stopped_early=False`。停在第 3 页正是 `IDLE_PAGE_LIMIT` 的值。
 

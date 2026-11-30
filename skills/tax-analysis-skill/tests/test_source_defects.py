@@ -6575,17 +6575,18 @@ class TestCtaxColumnPageRows(unittest.TestCase):
     def _page(self, own=(), extra=(), header=True):
         """extra 那几行放进 layout-380 里面，是侧栏推荐位；
         own 那几行是本栏列表，其中目录段不对的属于"留在段内的外来行"。
-        外壳类名 `tabList` 是合成的：站点这一批 14 份栏目页副本里它 0 处命中
-        （见 NOTE.md「栏目页的行形态」），故意挑一枚站点没发过的名字，
-        才能验出 `_page_rows` 根本不读类名。"""
+        外壳类名用 `tabList`：站点 `/policy/node_8030` 那页的行就包在这枚容器里
+        （2026-12-01 真机验过，见 NOTE.md「栏目页的行形态」），但这一批发给
+        `_page_rows` 的页是夹具拼的，不是那份副本——挑一枚发货代码没按它取过行的
+        名字，才验得出 `_page_rows` 根本不读类名，只按地址形状取行。"""
         head = '<div class="column-header-1">税案通报</div>' if header else ""
         return ('<html><body>%s<ul class="tabList">%s</ul>'
                 '<div class="layout-380">侧栏推荐%s</div></body></html>'
                 % (head, "".join(own), "".join(extra)))
 
     def test_rows_come_from_the_href_shape_not_a_container_class(self):
-        """这一页的行包在合成类名 `ul.tabList` 里，没有 div.newsList-item：
-        按类名取行的话读出 0 行，按地址形状取照样交回 2 行。"""
+        """这一页的行包在 `ul.tabList` 里（类名站点真有，这一页仍是夹具拼的），
+        没有 div.newsList-item：按类名取行的话读出 0 行，按地址形状取照样交回 2 行。"""
         page = self._page(own=[self._li("sswfaj", "2026-06", "22", "111", "某案通报"),
                                self._li("sswfaj", "2026-05", "08", "222", "另一案通报")])
         rows, off_col, sliced, off_set = CT._page_rows(page, "sswfaj", "税案通报")
@@ -6844,8 +6845,8 @@ class TestCtaxSubSkillDocHooks(unittest.TestCase):
         for n in cost:
             self.assertEqual(cost[n], table[n], "第 %d 项的请求数对不上" % n)
         total, fast = sum(cost.values()), sum(cost.values()) - cost[10]
-        self.assertEqual(219, total, "探针的 COST 合计与文档那两个数不等，先核对哪一侧改了")
-        self.assertEqual(117, fast, "去掉第 10 项（栏目表重建）之后的合计对不上")
+        self.assertEqual(221, total, "探针的 COST 合计与文档那两个数不等，先核对哪一侧改了")
+        self.assertEqual(119, fast, "去掉第 10 项（栏目表重建）之后的合计对不上")
         # 同一对合计复述在六处文字里：NOTE 的复测入口那一行、表下面那一行、单轮耗时那一行，
         # 子技能 SKILL 命令行那两条注释，README 目录树那一行，台账登记那一行。
         # 这六处都在用例够得着的路径上——改了表不改它们，读者按文字发请求就会数错。

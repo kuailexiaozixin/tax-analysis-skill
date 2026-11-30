@@ -135,8 +135,8 @@ python search_source/ctaxnews/tax_ctax.py --find-doc "财政部 税务总局公�
 python search_source/ctaxnews/tax_ctax.py --list 税案通报 --pages 2     # 不检索，按栏目列表页取清单（交回 0 行不等于这一栏没内容）
 python search_source/ctaxnews/tax_ctax.py --columns                                # 打印本地栏目表，不发请求
 python search_source/ctaxnews/tax_ctax.py --update-columns                         # 重建栏目表（逐栏目空词计数，声明 102 次＝当期一轮实发，随站点节点数与父栏目数浮动）
-python search_source/ctaxnews/probe_ctaxnews.py                         # 全项复测（声明 219 次请求，第 6、7、8、10、12 项按站点当期读数浮动）
-python search_source/ctaxnews/probe_ctaxnews.py --fast                  # 同上但不重建栏目表（117 次）
+python search_source/ctaxnews/probe_ctaxnews.py                         # 全项复测（声明 221 次请求，第 6、7、8、10、12 项按站点当期读数浮动）
+python search_source/ctaxnews/probe_ctaxnews.py --fast                  # 同上但不重建栏目表（119 次）
 python search_source/ctaxnews/probe_ctaxnews.py --items 3,5 --keyword 留抵退税   # 只跑值域与栏目两档
 ```
 
@@ -167,10 +167,12 @@ python search_source/ctaxnews/probe_ctaxnews.py --items 3,5 --keyword 留抵退�
 栏目页第 11 页回 HTTP 500。栏目页每页交回几行随模板浮动（见上一节那六档），
 所以 `--list` 只当"读这一栏最新一段"用，读到 0 行不等于这一栏没有内容——
 要整栏清单回 `search_ctax(node=…)` 按 foundNum 翻。
-取行**不认列表容器的类名**：站点实测出现的容器有三枚（`div.newsList-item`、`ul.onlyTitleList`、
-`ul.ztNews-list-main`），14 份副本里 `a.hsqj-list` 与 `ul.tabList` 两处 0 命中，早先把它们
-列为"五种形态"的两枚不算数；而 `newsList-item` 那一枚在页面上写成 `newsList-item clearfix`，
-按精确类名匹配的话 14 页全读 0 行。`_page_rows` 因此按**地址形状**取行——每一行的地址一律写成
+取行**不认列表容器的类名**：站点实测出现的容器有四枚（`div.newsList-item`、`ul.onlyTitleList`、
+`ul.ztNews-list-main`，外加 2026-12-01 补取 `/policy/node_8030` 后确认的 `ul.tabList`——它本身就是
+行容器，内含 12 枚 `<li>`；此前「0 命中、只在夹具里」那句是段级取样把它折掉造成的假阴性），
+16 份副本里 `a.hsqj-list` 一枚 0 命中，早先把它们
+列为"五种形态"的那枚不算数；而 `newsList-item` 那一枚在页面上写成 `newsList-item clearfix`，
+按精确类名匹配的话 16 页全读 0 行。`_page_rows` 因此按**地址形状**取行——每一行的地址一律写成
 `/<目录>/<yyyy-mm>/<dd>/content_<id>.html`，发布日期就在这条路径里
 （取样的 200 行检索样本里，路径日期与行内 `date` 逐字符相同 200/200）。
 归属判据分两道：页面能切出本栏标题（`column-header-1`）时只在那一段里取行，

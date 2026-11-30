@@ -566,9 +566,31 @@ def item8(session, kw):
         except Exception as e:                                         # noqa: BLE001
             _line("%s（/%s/node_%s）" % (name, d, nid), "取不到：%s" % e)
         time.sleep(C.READ_INTERVAL)
+    # 段级取样会把同一目录段里的多栏折成一栏。2026-12-01 实测证明模板**不是**严格按目录段
+    # 分配：`/policy` 段里 node_63 的行包在 `ul.onlyTitleList`、node_8030 的行包在
+    # `ul.tabList`（12 枚 <li>、12 枚文章地址，同页其余四枚候选名全 0 处），父栏目页
+    # node_24 又切不出本栏段。这三枚形状都是「每段取一栏」取不到的，具名单列补上，
+    # 且不写进 `covered`——写进去就把该段的段首叶（node_63）挤掉了。
+    for nid, dir_, name in (("8030", "policy", "增值税"), ("24", "policy", "政策（父栏目页）")):
+        try:
+            r = _get(C.column_page_url(nid, dir_=dir_), session)
+            if r.status_code != 200:
+                _line("%s（/%s/node_%s）" % (name, dir_, nid),
+                      "HTTP %s，%d 字节" % (r.status_code, len(r.content)))
+                continue
+            _measure(nid, dir_, name, r.text)
+        except Exception as e:                                         # noqa: BLE001
+            _line("%s（/%s/node_%s）" % (name, dir_, nid), "取不到：%s" % e)
+        time.sleep(C.READ_INTERVAL)
+    allcols = [c for c in C.load_columns() if (c.get("dir") or "").lower()]
     _line("本轮量到的页 / 覆盖的目录段", "%d 页 / %d 枚（%s）"
           % (n_pages, len(covered) + len(todo),
              " ".join(sorted(covered | set(todo)))))
+    # 上一行那句「每段一栏」的覆盖面有多大，在这里说死：表里 79 枚有目录段的栏目，
+    # 本轮量到 16 枚，同段被折掉的数目直接打出来——「这 16 页上 0 处命中」因此
+    # 只能读成「 sampled 的这些页没有」，读不成「全站没这种写法」。
+    _line("取样覆盖 / 本地栏目表", "%d 枚 / %d 枚（同段被段级去重折掉 %d 枚）"
+          % (n_pages, len(allcols), max(len(allcols) - n_pages, 0)))
     _line("五枚候选类名各在几页出现",
           " ".join("%s=%d" % (k, v) for k, v in hit_pages.items()))
     _line("各页交回行数档位 / 控件 pages 档位",
@@ -582,7 +604,7 @@ def item8(session, kw):
              " ".join(str(v) for v in date_anchor_pages)))
     print("  => 期望：第 11 页 500（翻页控件 pages 最大 10）；容器数与交回行数不等是常态，"
           "取行按地址形状不按类名。精确串与「各页交回行数档位」「控件 pages 档位」三行是文档里"
-          "「每页 10 行」「五种形态」两条说法的复现处——两档都随目录段浮动，取到几档就写几档。"
+          "「每页 10 行」与容器形态两条说法的复现处——两档都随目录段浮动，取到几档就写几档。"
           "精确串随写法浮动——行容器写成 clearfix 那种就数不中，"
           "只当形态统计，不当取行判据。"
           "「标题与日期写在同一枚锚里的行」那一档是 `_row_title` 那道剔除的复现处：0 处说明"
@@ -791,9 +813,11 @@ def item13(session, kw):
 # 第 6 项含单跑时补取行池的 1 次检索，第 7 项含尾段取样的 2 次检索。
 # 第 5 项含日期区间两发正控与父栏目页 1 次；第 12 项含首页外链脚本逐份取回（7 份，按站点当期清单浮动）。
 # 第 4 项含多词语义那四发正控；第 8 项含按目录段全扫的那一批（本地栏目表 14 枚目录段，
-# 定点三页已覆盖 3 枚，其余 11 枚各取一栏；某目录下取不到合格叶栏时这一项会少发）；
+# 定点三页已覆盖 3 枚，其余 11 枚各取一栏；某目录下取不到合格叶栏时这一项会少发），
+# 外加 2026-12-01 具名单列补的两页（`/policy` 段的叶栏 node_8030 与父栏目页 node_24——
+# 段级去重取不到它们，见 item8 的注释）；
 # 第 9 项两栏各一次栏目页加一次检索集，`_column_id_set` 那发已由 `_col_ids` 计入。
-COST = {1: 2, 2: 9, 3: 19, 4: 20, 5: 10, 6: 7, 7: 9, 8: 15, 9: 4, 10: 102, 11: 2, 12: 15, 13: 5}
+COST = {1: 2, 2: 9, 3: 19, 4: 20, 5: 10, 6: 7, 7: 9, 8: 17, 9: 4, 10: 102, 11: 2, 12: 15, 13: 5}
 
 def main():
     ap = argparse.ArgumentParser(description="中国税网站点体检（只读，不调模型）")

@@ -483,6 +483,36 @@ def _guess_urls(url):
 # 只要它们在任何一个目录下 0 处命中，文档里那一句就得改。
 _ROW_FORMS = ("newsList-item", "onlyTitleList", "ztNews-list-main", "hsqj-list", "tabList")
 
+# 第 8 项的取样集三档，写成数据而不是散在循环里：`COST[8]` 是当期那张发货栏目表上
+# 算出来的值，表一变它就过期——`tests/test_source_defects.py` 用下面这两个函数按
+# `tax_ctax.load_columns()` 重算一遍（一次被 max_nodes 截断的重建会少整段，见 NOTE
+# 「栏目表的重建读数」）。
+ITEM8_FIXED = (("8131", "zt", "合规案例"), ("31", "csll", "财税理论"),
+               ("23", "sswfaj", "税案通报"))
+# 具名补取的两枚：段级去重取不到它们（`/policy` 段的名额被段首叶 node_63 占了），
+# 且不写进 covered——写进去就把该段的段首叶挤掉了。
+ITEM8_NAMED = (("8030", "policy", "增值税"), ("24", "policy", "政策（父栏目页）"))
+
+
+def item8_todo(cols, covered=()):
+    """按目录段各取一栏的那一路，交回 [(目录段, (nodeid, 栏名))]，按段名排序。
+
+    判据：有目录段、不是父栏目行、空词计数 > 0、定点三页覆盖过的段跳过、一段只取表序第一枚。
+    """
+    skip = set(covered) | {c[1] for c in ITEM8_FIXED}
+    picked = {}
+    for col in cols:
+        d = (col.get("dir") or "").lower()
+        if (d and d not in skip and not col.get("parent")
+                and int(col.get("foundNum") or 0) > 0 and d not in picked):
+            picked[d] = (col["nodeid"], col["name"])
+    return sorted(picked.items())
+
+
+def item8_request_count(cols):
+    """第 8 项按这张栏目表该发几发：定点三页 + 第 11 页那一发 + 按段取样 + 具名两页。"""
+    return len(ITEM8_FIXED) + 1 + len(item8_todo(cols)) + len(ITEM8_NAMED)
+
 
 def _row_counts(page):
     """一栏目页的四档行计数：`class="newsList-item"` 精确串、同串前缀（写成 clearfix 那种也算）、
@@ -530,8 +560,7 @@ def item8(session, kw):
                  date_anchor_pages[-1]))
         laid.append(len(rows))
 
-    for nid, dir_, name in (("8131", "zt", "合规案例"), ("31", "csll", "财税理论"),
-                            ("23", "sswfaj", "税案通报")):
+    for nid, dir_, name in ITEM8_FIXED:
         pno = "2" if nid == "31" else "1"
         url = C.column_page_url(nid, page=int(pno), dir_=dir_)
         covered.add(dir_)
@@ -548,13 +577,9 @@ def item8(session, kw):
         _line("node_23_11.html", "请求失败：%s" % e)
     # 「行容器有几种形态」这条判据的复现处：本地栏目表里**每一枚目录段**各取一栏（定点三页
     # 已覆盖的目录段跳过），逐页量 `_row_counts` 那四档。按目录段取而不是按栏目取，
-    # 是因为建站模板按目录段分配——覆盖全目录段才算把形态数尽。
-    todo = {}
-    for col in C.load_columns():
-        d = (col.get("dir") or "").lower()
-        if (d and d not in covered and not col.get("parent")
-                and int(col.get("foundNum") or 0) > 0 and d not in todo):
-            todo[d] = (col["nodeid"], col["name"])
+    # 是因为建站模板按目录段分配——覆盖全目录段才算把形态数尽。取样判据本身抽在
+    # `item8_todo()` 里，让尺能拿另一张表重算（见上面的注释）。
+    todo = dict(item8_todo(C.load_columns(), covered))
     for d, (nid, name) in sorted(todo.items()):
         try:
             r = _get(C.column_page_url(nid, dir_=d), session)
@@ -571,7 +596,7 @@ def item8(session, kw):
     # `ul.tabList`（12 枚 <li>、12 枚文章地址，同页其余四枚候选名全 0 处），父栏目页
     # node_24 又切不出本栏段。这三枚形状都是「每段取一栏」取不到的，具名单列补上，
     # 且不写进 `covered`——写进去就把该段的段首叶（node_63）挤掉了。
-    for nid, dir_, name in (("8030", "policy", "增值税"), ("24", "policy", "政策（父栏目页）")):
+    for nid, dir_, name in ITEM8_NAMED:
         try:
             r = _get(C.column_page_url(nid, dir_=dir_), session)
             if r.status_code != 200:
@@ -850,6 +875,16 @@ def main():
         "第 %d 项 %d/%d（差 %+d，第 6、7、8、10、12 项按站点当期读数浮动）"
         % (n, ran[n], COST[n], ran[n] - COST[n])
         for n in want if ran[n] != COST[n]) or "全部对上")
+    # 第 8 项的声明值是从当期那张发货栏目表算出来的，表一变它就过期。这里零请求
+    # 重算一遍：不一致就直接说，别等实发对账时才发现少发/多发了一发。
+    if 8 in want:
+        try:
+            need = item8_request_count(C.load_columns())
+        except Exception:                                              # noqa: BLE001
+            need = None
+        if need is not None and need != COST[8]:
+            print("第 8 项按当期栏目表重算应发 %d 发，COST 写的是 %d 发——"
+                  "栏目表被重建过，COST 与文档里那几处合计要一起改口" % (need, COST[8]))
     print("实际发出 %d 次请求（声明合计 %d 次）；"
           "第 6 项按行池能凑出几篇浮动、第 8 项按本地栏目表的目录段数浮动、"
           "第 10 项按站点节点数与父栏目数浮动、第 12 项按首页当期外链脚本次数浮动"

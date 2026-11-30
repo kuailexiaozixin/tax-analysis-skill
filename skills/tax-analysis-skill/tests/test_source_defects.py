@@ -6817,6 +6817,21 @@ class TestCtaxSubSkillDocHooks(unittest.TestCase):
 
     DOC_DIR = ROOT / "search_source" / "ctaxnews"
 
+    def _probe(self):
+        """按文件路径载入探针本体（它会自行挂 scripts/ 与本目录到 sys.path）。
+
+        只 `read_text` 不足以核取样判据——那只能比常数与文档表，比不了「按当期这张
+        栏目表重算该发几发」。这里要的是可调用，所以真载入模块。
+        """
+        import importlib.util
+        if str(SCRIPTS_DIR) not in sys.path:
+            sys.path.insert(0, str(SCRIPTS_DIR))
+        spec = importlib.util.spec_from_file_location(
+            "probe_ctaxnews_for_shape", self.DOC_DIR / "probe_ctaxnews.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
     def test_named_symbols_exist(self):
         named = set()
         for name in ("SKILL.md", "NOTE.md"):
@@ -6876,6 +6891,43 @@ class TestCtaxSubSkillDocHooks(unittest.TestCase):
             n = rel.read_text(encoding="utf-8").count(phrase)
             self.assertEqual(1, n, "%s 里 %r 要与表相等且只出现一次，实际 %d 次"
                              % (rel.name, phrase, n))
+
+    def test_the_cost_matches_a_recount_from_the_shipped_table(self):
+        """COST[8] 不是抄来的数：按**发货那张栏目表**跑一遍取样判据，必须一模一样。
+
+        上面那枚只比「常数 vs NOTE 里的表」，两处一起改口它就照样绿。这一枚比的是
+        常数 vs 判据本身——栏目表被重建过（`max_nodes` 截断、父栏目取不到、站点换季
+        下架）而 COST 没跟着改，这里就红。判据与探针同一份（`item8_request_count`
+        就在 `probe_ctaxnews.py` 里），不复述。
+        """
+        probe = self._probe()
+        cols = CT.load_columns()
+        self.assertTrue(cols, "栏目表读出来是空的，这枚尺就没有可比的东西")
+        # 先核取样集覆盖：少一段就是少一发，也是 tabList 那枚假阴性的成因。这条放在
+        # 枚数比对之前——枚数不等只报「差几发」，这条报「差在哪几段」。
+        segs = {(c.get("dir") or "").lower() for c in cols
+                if c.get("dir") and not c.get("parent")
+                and int(c.get("foundNum") or 0) > 0}
+        got = {d for d, _ in probe.item8_todo(cols)} | \
+             {c[1] for c in probe.ITEM8_FIXED} | {c[1] for c in probe.ITEM8_NAMED}
+        self.assertEqual(set(), segs - got,
+                         "这些目录段在栏目表里有可取的栏目，第 8 项却没去量：%s" % sorted(segs - got))
+        need = probe.item8_request_count(cols)
+        self.assertEqual(probe.COST[8], need,
+                         "第 8 项按发货栏目表重算应发 %d 发，COST 写的是 %d 发——"
+                         "栏目表变了而 COST 与文档里那几处合计没改口" % (need, probe.COST[8]))
+
+    def test_a_truncated_table_changes_the_recount(self):
+        """变异自检：喂一张被截断的表，重算必须算出别的数（否则上一枚是恒等式）。"""
+        probe = self._probe()
+        cols = CT.load_columns()
+        full = probe.item8_request_count(cols)
+        # 按 nodeid 序砍掉前 20 行——模拟一次 max_nodes 截断的重建（NOTE「栏目表的重建
+        # 读数」那一档：cap 45 那轮进表 38 行，比发货的 79 行少一半还多）
+        cut = cols[20:]
+        self.assertTrue(cut, "砍完就空了，这枚自检测不到东西")
+        self.assertNotEqual(full, probe.item8_request_count(cut),
+                            "栏目表少 20 行而第 8 项的发数一点没变——取样判据没在算表")
 
     def test_the_route_is_wired_into_the_aggregator(self):
         """这一路是 ④ 的第 6 源：六处登记一处不缺，日期走服务端而不是本地补筛。

@@ -8,16 +8,20 @@
 只核对「盘上这份 == NOTE 声明的那串」，管不到上游今天还回不回同一份字节。结果就是
 NOTE 教的同步动作（`curl -o` 直接覆盖）会把一份**更全**的文档换成一份**更旧**的。
 
-本探针干两件事：
+本探针干三件事：
   1. 取上游那份，与盘上这份逐字节比，报出行数/字节/哈希与差异行数；
+  1b. 取介绍页（HTML），报它的端点集合与上游 SKILL.md 的差集——NOTE 那句
+      「介绍页接口表比 SKILL.md 多一枚 related」就是从这页读出来的，2026-11-30
+      复量两边同为 7 枚、related 出现 0 次，上游已把下线端点从两份文档里清掉；
   2. 把两份文档接口表里出现的每一枚端点各发一发，记下今天的状态码与顶层键。
 
-请求数固定 1 + len(ENDPOINT_PROBES)，上限 MAX_REQUESTS；超出直接拒跑。
+请求数固定 2 + len(ENDPOINT_PROBES)，上限 MAX_REQUESTS；超出直接拒跑。
 读数写进 stdout，NOTE.md 的「实测校正」引用的是本文件某一次的输出。
 """
 import sys
 import time
 import json
+import re
 import hashlib
 import pathlib
 import argparse
@@ -30,6 +34,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 MIRROR = HERE / "SKILL.md"
 BASE = "https://bbs.auditdog.cn"
 UPSTREAM_PATH = "/chenyiwei-skill/SKILL.md"
+# 介绍页也进探针：NOTE 那句「介绍页接口表 8 枚、比 SKILL.md 多一枚 related」就是从这页
+# 读出来的，而 [1] 段此前只比两份 SKILL.md——没人复算的那句话活了两个月，2026-11-30 量到
+# 两边同为 7 枚、related 在两份文档里都出现 0 次（端点 2026-11-20 下线后上游把文档一起清了）。
+INTRO_PATH = "/chenyiwei-skill/"
 MAX_REQUESTS = 20
 GAP = 1.5
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -98,15 +106,32 @@ def declared_in(text):
     return out
 
 
+# 介绍页是 HTML，没有 markdown 表格，只能按路径字面扫。这两枚前缀与上游两份文档里
+# 实际出现的端点命名一致（/api/public/* 与 /api/learn/*）。
+HTML_EP = re.compile(r"/api/(?:public|learn)/[A-Za-z0-9_/{}-]*")
+
+
+def endpoints_in_html(text):
+    """HTML 里出现过的 /api/ 端点集合，截到 `{` 与前缀为止，与 declared_in 同口径。"""
+    out = set()
+    for m in HTML_EP.finditer(text):
+        t = m.group(0)
+        out.add(t.split("{")[0].rstrip("/") or t)
+    return out
+
+
 def main(dry=False):
     disk = MIRROR.read_bytes()
     disk_text = disk.decode("utf-8", "replace")
-    total = 1 + len(ENDPOINT_PROBES)
+    total = 2 + len(ENDPOINT_PROBES)
     print("取样日期：%s" % time.strftime("%Y-%m-%d %H:%M:%S"))
-    print("方法：上游 %s%s 一发 + 端点逐枚各一发，共 %d 发（上限 %d），间隔 %.1f 秒；"
-          "全部只发 HTTP，零模型调用。" % (BASE, UPSTREAM_PATH, total, MAX_REQUESTS, GAP))
+    print("方法：上游 %s%s 一发 + 介绍页 %s 一发 + 端点逐枚各一发，共 %d 发（上限 %d），间隔 %.1f 秒；"
+          "全部只发 HTTP，零模型调用。" % (BASE, UPSTREAM_PATH, INTRO_PATH,
+                                          total, MAX_REQUESTS, GAP))
     if dry:
         print("（--dry-run：只列计划，不发请求，台账不得据此更新）")
+        print("  GET %s%s" % (BASE, UPSTREAM_PATH))
+        print("  GET %s%s" % (BASE, INTRO_PATH))
         for p, params in ENDPOINT_PROBES:
             print("  GET %s%s %s" % (BASE, p, json.dumps(params, ensure_ascii=False)))
         return 0
@@ -137,6 +162,29 @@ def main(dry=False):
         print("  接口表端点数 上游=%d 盘上=%d" % (len(de), len(dd)))
         print("  盘上有而上游没有的：%s" % (",".join(sorted(dd - de)) or "无"))
         print("  上游有而盘上没有的：%s" % (",".join(sorted(de - dd)) or "无"))
+    time.sleep(GAP)
+
+    # 介绍页那一发：它不是镜像件，但 NOTE 里关于上游端点集合的说法有一半是从这页读来的。
+    # 字节数只打出来当**当日读数**，不许拿它当分叉判据——这页是拼装页（含导航与页脚），
+    # 改版就跟着变；2026-11-30 量到 41,759，而 2026-11-26 那次记的是 45,153。
+    print("\n== [1b] 介绍页（HTML，端点集合与当日字节数）")
+    it = get(INTRO_PATH)
+    if "err" in it:
+        print("  介绍页取不到：%s —— 这一发失败，[1b] 没有读数" % it["err"])
+    else:
+        ih = it["content"].decode("utf-8", "replace")
+        ie = endpoints_in_html(ih)
+        print("  介绍页 HTTP %s %d 字节（当日读数，不是判据）%.1fs ctype=%s"
+              % (it["status"], it["bytes"], it["secs"], it["ctype"]))
+        print("  介绍页端点数=%d：%s" % (len(ie), ",".join(sorted(ie)) or "无"))
+        if up_text is not None:
+            ue = endpoints_in_html(up_text)
+            print("  与上游 SKILL.md 的端点差集 介绍页有而上游没有：%s"
+                  % (",".join(sorted(ie - ue)) or "无"))
+            print("  与上游 SKILL.md 的端点差集 上游有而介绍页没有：%s"
+                  % (",".join(sorted(ue - ie)) or "无"))
+        print("  related 在介绍页出现 %d 次（0＝上游已把这枚下线端点从文档清掉）"
+              % ih.count("related"))
     time.sleep(GAP)
 
     print("\n== [2] 端点逐枚可用性（今天还认不认）")

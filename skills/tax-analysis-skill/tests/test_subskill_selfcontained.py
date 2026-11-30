@@ -18,7 +18,7 @@
      读法、R&D-Expenses 的三条能力线）；要自数到第五项就改用 `1.` 的阿拉伯
      数字列表。
   3. **路径指针存在**：文档里 `references/…`、`scripts/…`、`tests/…`、`frontend/…`、
-那 225 处指针（3.62.43 那轮由 213→214，3.62.44、3.62.45 与 3.62.46 三轮复扫均仍 214，3.62.47 那轮由 214→216，3.62.48 那轮由 216→218，3.62.49 那轮由 218→216：wechat/NOTE.md 整篇重写把重复的两枚 tests/probe_rate_limit.py 指针并成一份流程；3.62.50 轮复扫仍 216；3.62.51 轮由 216→217：shui5/NOTE.md 缺陷登记第 9 条新增一枚 tests/test_tax_search.py::test_shui5_batch_read 路径；3.62.52 轮复扫仍 217；3.62.53 轮由 217→218；3.62.54 轮由 218→219；3.62.57 轮由 219→220：source_defects.md 那枚 3.62.57 行点 `tests/test_tax_fgk.py`（关联接口那层的尺所在），一枚真实路径指针；3.62.58 轮由 220→225：`search_source/shui5/NOTE.md` +4——挑战页那行与新增复量段点名 `search_source/chinatax/NOTE.md` 两处、`scripts/tax_shui5.py` 与 `references/source_defects.md` 各一处（后者由 1→2）；`search_source/chinatax/NOTE.md` +1——分档句回指 `search_source/shui5/NOTE.md`）
+那 226 处指针（3.62.43 那轮由 213→214，3.62.44、3.62.45 与 3.62.46 三轮复扫均仍 214，3.62.47 那轮由 214→216，3.62.48 那轮由 216→218，3.62.49 那轮由 218→216：wechat/NOTE.md 整篇重写把重复的两枚 tests/probe_rate_limit.py 指针并成一份流程；3.62.50 轮复扫仍 216；3.62.51 轮由 216→217：shui5/NOTE.md 缺陷登记第 9 条新增一枚 tests/test_tax_search.py::test_shui5_batch_read 路径；3.62.52 轮复扫仍 217；3.62.53 轮由 217→218；3.62.54 轮由 218→219；3.62.57 轮由 219→220：source_defects.md 那枚 3.62.57 行点 `tests/test_tax_fgk.py`（关联接口那层的尺所在），一枚真实路径指针；3.62.58 轮由 220→225：`search_source/shui5/NOTE.md` +4——挑战页那行与新增复量段点名 `search_source/chinatax/NOTE.md` 两处、`scripts/tax_shui5.py` 与 `references/source_defects.md` 各一处（后者由 1→2）；`search_source/chinatax/NOTE.md` +1——分档句回指 `search_source/shui5/NOTE.md`；3.62.59 轮由 225→226：`search_source/chenyiwei-bbs/NOTE.md` 那节介绍页的读数补了回指，点名 `search_source/chinatax/NOTE.md` 一枚（同一课——拼装页的字节数不能当复测指纹））
      见下面"计数"），先按子技能
      目录解、再按仓库根解。R&D-Expenses 有自己的 `references/`，母技能那一份
      在仓库根，两套都算落地；写成 `scripts/tax_browser.BrowserSession` 那种带符号名
@@ -33,9 +33,9 @@
      该模块且模块有该属性。子技能说"值域常量在 `tax_web_search.FILE_LABELS`"而那个
      名字已漂走，读者按图索骥会扑空，而这句话在文档里读起来完全正常。
 
-计数口径（2026-11-30 的 3.62.58 轮复扫；上一轮 3.62.57 扫到路径 220／符号 125／编号 113；本轮 path 由 220→225——分档句在 chinatax/NOTE.md 回指 shui5/NOTE.md 一枚、shui5/NOTE.md 新段点名四枚路径字面，符号与编号两枚没动：那一刀只改注释与文档判据句）：语料 = `search_source/*/*.md` + `subskills/*/*.md` 共 29 份
+计数口径（2026-11-30 的 3.62.59 轮复扫；上一轮 3.62.58 扫到路径 225／符号 125／编号 113；本轮 path 由 225→226——只有一枚：chenyiwei-bbs/NOTE.md 把介绍页那处读数改成带回指的写法，点了 chinatax/NOTE.md 那同一课。符号与编号两枚没动：探针与用例不在文档语料里，NOTE 新增的散文也没按 `` `tax_模块.符号` `` 那形引符号、没新增「第X步／第X节」自指）：语料 = `search_source/*/*.md` + `subskills/*/*.md` 共 29 份
 （15 个目录：13 个搜索源目录各 2 份、R&D-Expenses 只 1 份 SKILL.md、tax-preference 2 份）；
-路径指针 225 处（3.62.43 轮 213→214，3.62.47 轮 214→216，3.62.48 轮 216→218，3.62.49 轮 218→216；3.62.50 轮复扫仍 216；3.62.51 轮第一段（WAF 复用）仍 216、第二段 216→217；3.62.51 同日第二枚（税屋回链页型）在 NOTE 缺陷登记第 9 条里新增了 `tests/test_tax_search.py::test_shui5_batch_read` 一枚路径指针（216→217）；3.62.52 轮复扫仍 217、3.62.53 轮 217→218、3.62.54 轮 218→219；3.62.57 轮 219→220；3.62.58 轮 220→225）、符号引用 124 处（3.62.43 轮 114→117，3.62.46 轮 117→118，3.62.48 轮 118→119；3.62.49、3.62.50 与 3.62.51 三轮复扫仍 119；3.62.52 轮 119→123、3.62.53 轮 123→124；3.62.54 轮复扫仍 124、3.62.55 轮 124→125）、编号指针 113 处（3.62.55 轮复扫仍 113；3.62.43 轮 98→100，3.62.44 轮 100→103，3.62.47 轮 103→105，步一直 21、节 79→84；3.62.48 轮复扫仍 105；3.62.49 轮 105→110、节 84→89；3.62.50、3.62.51 与 3.62.52 三轮复扫仍 110；3.62.53 轮 110→112、节 89→91；3.62.54 轮 112→113、节 91→92）。3.62.44 这一刀只动 `npc-flk` 两份文档：NOTE 第二节新增「第四枚数组 sxrq：接口收但不筛」小节，把散在别处的「第二节／第五节」指称补齐，净差 2 枚节指针；SKILL 第三步那一行拆开 sxrq 与 gbrqYear，净差 1 枚节指针——path 与 sym 两枚计数本轮未变。3.62.43 轮与另一刀（微信那一路改走元宝入口）的逐枚归因照旧：`sogou/NOTE.md` 新增 `tests/test_source_defects.py` 两枚与 `tests/fixtures/msogou_dataisland_20261126.html` 两枚路径，给 `chinatax/NOTE.md` 新增 `tax_web_search.suggest_fgk` 一枚符号（第四节「联想」那行整段重写，节指针随之 22→23）；元宝那一刀重写 `wechat/NOTE.md`（路径 −5、符号 −3）、`wechat/SKILL.md`（路径 +2、符号 +3、节 +1），并给 `sogou/SKILL.md` 新增 `tax_wechat.yuanbao_gate`、`tax_sogou._sogou_gate` 两枚符号。净数是几刀相加的结果，不是某一刀的功劳。3.62.45 那一刀只动 `chinatax/NOTE.md`：第二节那张单发表添了一行 `likeDoc=0` 的当日读数、第四节「固定项」那一格里「界面实际渲染出的是哪一份本机没对过」那句换成源码级判据（现读 `getSearch.js` 的 `dataParms` 十九枚键与地址栏取参那一式）——新行不含新指针、那段引的是文件名字面，所以三枚计数一处未增。3.62.46 那一刀同样只动 `chinatax/NOTE.md`：第二节末新增「端点按 UA 字面量给 403 还是 200」小节，其中那一枚 `` `tax_web_search.HEADERS` `` 是本轮唯一新增的符号引用（117→118 净差 1；path 与编号指针两处未动）。3.62.47 那一刀动的是行业维（`--industry` 接进 `build_filters`），文档侧改 `chinatax/NOTE.md` 与 `chinatax/SKILL.md` 两份：NOTE 第三节末新增「行业那一维接进来时按页面控件给值域」小节并把第五节复测入口从六步加到七步（新加的那两行命令行是本轮 +2 处路径指针的来源，都是 `scripts/tax_web_search.py`）、`SKILL.md` 那一行改写把「仍未接」改成「已接」并新增一枚指向 NOTE 第三节的节指针（+1 节）；`commands.md` 不在语料里。符号引用本轮未变——`INDUSTRY_VALUES` 写在代码注释与命令行回显里，文档没按 `` `tax_模块.符号` `` 那形引用它。3.62.48 那一刀动的是中国税网的匹配域（`MATCH_POSITIONS` 加第五枚 `doc_number`→站点的 `subtitle=`，`find_by_doc_number` 先走窄档）：`ctaxnews/NOTE.md` 的 `paperID` 那一行整行重写、机制里点名版面页那条链在另一主机由 `scripts/tax_paper.py` 负责（+1 路径），新增的「文号定位的窄档」小节按 `` `tax_ctax.find_by_doc_number` `` 那形引用了一枚符号（+1 符号），`ctaxnews/SKILL.md` 命令块新增 `--match doc_number` 那一行带出 `scripts/tax_ctax.py`（+1 路径）；编号指针未变——新小节用的是具名标题（「文号回站内定位与一稿多发」末）而不是「第X节」，`commands.md` 与主 `README.md` 不在语料里。3.62.49 那一刀动的是元宝通道（主路由 GET SSR 换成 POST next-page 三档阶梯）：`wechat/NOTE.md` 整篇重写为七节，旧版里重复出现的两枚 `tests/probe_rate_limit.py` 并成一份流程（−2 路径），新版新增「第一／二／六节」三枚自指（+3 节）；`wechat/SKILL.md` 按薄版重写，六节流程逐条点名（+2 节）；符号引用未变——两枚 `tax_wechat.*` 与 `tax_sogou.*` 的原名都还在册。3.62.50 那一刀只动元宝时间筛的语义（垂直档不执行 `sp.timeFilter`，改由本地按发布日期筛）：`wechat/NOTE.md` 第一节末条与第五、六节就地改写，`wechat/SKILL.md` 步骤 1 补一句、「不负责什么」补一条——两枚路径、三枚节指针、119 枚符号一处未增（本轮复扫 path 216／sym 119／sec 110 与 3.62.49 轮相同）。3.62.51 那一刀动的是税屋 WAF 的复用（`_pass_waf` 拆成 `_harvest_waf` 与进程内 `_waf_cache`）：`shui5/NOTE.md`「WAF 与凭据」节末补一段复用契约、`shui5/SKILL.md` 第二步补一句、`README.md` 税屋那格补一句、本文件新增那一行缺陷登记——`shui5` 两份文档里没新增路径指针、没新增 `` `tax_模块.符号` `` 引用、没新增「第X节」式编号（NOTE 那一节是具名标题「WAF 与凭据」，新段沿用同一个），故这一刀三枚计数一处未增。同日第二刀动的是税屋回链的页型（搜狗索引给税屋的回链有时是栏目分页清单页，读正文那路改成认页型后按标题回查一跳）：`shui5/NOTE.md` 缺陷登记新增第 9 条并把旧末条改号、节标题一句，`references/source_defects.md` 另起一行台账——这一刀路径 216→217（新增的就是第 9 条里那枚 `tests/test_tax_search.py::test_shui5_batch_read`），符号 119、编号 110 两处未动（第 9 条写在具名节「缺陷登记」里，没有「第X节」式自指）。3.62.52 那一刀动的是取数节奏（税屋站内清单缓存 + 搜狗预算按检索轮扣 + gather 轮内并发）：`sogou/NOTE.md` 第三节新增两段，按 `` `tax_模块.符号` `` 那形点名 `tax_aggregator.aggregate_search`、`tax_answer.gather`、`tax_related.collect_related` 三枚真符号（sym 119→122 的那三枚）；`shui5/NOTE.md` 缓存那段另引了一枚 `tax_fgk.py` 文件名形（宽松口径第 123 枚，用例按严格口径数时不计它，同一批严格口径是 111 处）；路径指针与编号指针两处未动——新增两段都写在具名节里，没有「第X节」式自指。3.62.53 那一刀（按 skill-creator 规范薄化母 SKILL.md：索引尾段、③ 四外层、⑤ 五条硬规矩、⑥ 四条模块线、⑧ 定级四段、⑨⑩⑪⑫ 各压一截，细节整块摘进 `commands.md`、`evidence_grading.md`、`out_of_library_layers.md` 与两份站点 NOTE）语料内只动两份 NOTE，三枚计数各涨这两份的量：`ctaxnews/NOTE.md` 补「同一篇稿在两端各有一个副标题」那段点名 `search_source/netpaper/NOTE.md`（+1 路径）并自指「第四节」（+1 编号）；`netpaper/NOTE.md` 补「`_status` 是四档不是一档」那小节引了 `tax_paper.fetch_edition`（+1 符号）并自指「第五节」（+1 编号）。母 SKILL.md 被摘掉的指针（路径 −2、符号 −7）与薄化时补写的那四枚 references 都不进这三枚数——守卫语料只扫 `search_source/*/*.md` 与 `subskills/*/*.md` 两级目录（L91 那句「只扫两级」是本轮薄化的安全边界：往 references 搬内容不会动摇指针计数，反过来也说明薄化绝不能靠删 references 减体量）。3.62.54 那一轮只动 `netpaper/NOTE.md` 一份：第三节改口时新增一段写期次清单，点名 `scripts/tax_paper.py` 四枚符号（+1 路径）并自指「第三节」（+1 编号）；第五节复测入口加了两行命令与一枚 curl 址。检索接口的死法读数（TLS 掐断→TCP 不通）只改了已有句子的措辞，不添新指针——上一轮判读「期次清单有」推翻了本文件 L116 「无版面清单 API」那句，这一轮把两处旧句同轮改口并登记于此。3.62.55 轮那 +1 出在 `search_source/szse-lawrules/NOTE.md`：11-30 那节改口时点名了 `tax_browser.BrowserSession`（浏览器路降为兜底后仍要写明入口），路径与编号两枚数不变——该节只加了一段散文，没新增文件路径也没新建小节。
+路径指针 226 处（3.62.43 轮 213→214，3.62.47 轮 214→216，3.62.48 轮 216→218，3.62.49 轮 218→216；3.62.50 轮复扫仍 216；3.62.51 轮第一段（WAF 复用）仍 216、第二段 216→217；3.62.51 同日第二枚（税屋回链页型）在 NOTE 缺陷登记第 9 条里新增了 `tests/test_tax_search.py::test_shui5_batch_read` 一枚路径指针（216→217）；3.62.52 轮复扫仍 217、3.62.53 轮 217→218、3.62.54 轮 218→219；3.62.57 轮 219→220；3.62.58 轮 220→225；3.62.59 轮 225→226）、符号引用 124 处（3.62.43 轮 114→117，3.62.46 轮 117→118，3.62.48 轮 118→119；3.62.49、3.62.50 与 3.62.51 三轮复扫仍 119；3.62.52 轮 119→123、3.62.53 轮 123→124；3.62.54 轮复扫仍 124、3.62.55 轮 124→125）、编号指针 113 处（3.62.55 轮复扫仍 113；3.62.43 轮 98→100，3.62.44 轮 100→103，3.62.47 轮 103→105，步一直 21、节 79→84；3.62.48 轮复扫仍 105；3.62.49 轮 105→110、节 84→89；3.62.50、3.62.51 与 3.62.52 三轮复扫仍 110；3.62.53 轮 110→112、节 89→91；3.62.54 轮 112→113、节 91→92）。3.62.44 这一刀只动 `npc-flk` 两份文档：NOTE 第二节新增「第四枚数组 sxrq：接口收但不筛」小节，把散在别处的「第二节／第五节」指称补齐，净差 2 枚节指针；SKILL 第三步那一行拆开 sxrq 与 gbrqYear，净差 1 枚节指针——path 与 sym 两枚计数本轮未变。3.62.43 轮与另一刀（微信那一路改走元宝入口）的逐枚归因照旧：`sogou/NOTE.md` 新增 `tests/test_source_defects.py` 两枚与 `tests/fixtures/msogou_dataisland_20261126.html` 两枚路径，给 `chinatax/NOTE.md` 新增 `tax_web_search.suggest_fgk` 一枚符号（第四节「联想」那行整段重写，节指针随之 22→23）；元宝那一刀重写 `wechat/NOTE.md`（路径 −5、符号 −3）、`wechat/SKILL.md`（路径 +2、符号 +3、节 +1），并给 `sogou/SKILL.md` 新增 `tax_wechat.yuanbao_gate`、`tax_sogou._sogou_gate` 两枚符号。净数是几刀相加的结果，不是某一刀的功劳。3.62.45 那一刀只动 `chinatax/NOTE.md`：第二节那张单发表添了一行 `likeDoc=0` 的当日读数、第四节「固定项」那一格里「界面实际渲染出的是哪一份本机没对过」那句换成源码级判据（现读 `getSearch.js` 的 `dataParms` 十九枚键与地址栏取参那一式）——新行不含新指针、那段引的是文件名字面，所以三枚计数一处未增。3.62.46 那一刀同样只动 `chinatax/NOTE.md`：第二节末新增「端点按 UA 字面量给 403 还是 200」小节，其中那一枚 `` `tax_web_search.HEADERS` `` 是本轮唯一新增的符号引用（117→118 净差 1；path 与编号指针两处未动）。3.62.47 那一刀动的是行业维（`--industry` 接进 `build_filters`），文档侧改 `chinatax/NOTE.md` 与 `chinatax/SKILL.md` 两份：NOTE 第三节末新增「行业那一维接进来时按页面控件给值域」小节并把第五节复测入口从六步加到七步（新加的那两行命令行是本轮 +2 处路径指针的来源，都是 `scripts/tax_web_search.py`）、`SKILL.md` 那一行改写把「仍未接」改成「已接」并新增一枚指向 NOTE 第三节的节指针（+1 节）；`commands.md` 不在语料里。符号引用本轮未变——`INDUSTRY_VALUES` 写在代码注释与命令行回显里，文档没按 `` `tax_模块.符号` `` 那形引用它。3.62.48 那一刀动的是中国税网的匹配域（`MATCH_POSITIONS` 加第五枚 `doc_number`→站点的 `subtitle=`，`find_by_doc_number` 先走窄档）：`ctaxnews/NOTE.md` 的 `paperID` 那一行整行重写、机制里点名版面页那条链在另一主机由 `scripts/tax_paper.py` 负责（+1 路径），新增的「文号定位的窄档」小节按 `` `tax_ctax.find_by_doc_number` `` 那形引用了一枚符号（+1 符号），`ctaxnews/SKILL.md` 命令块新增 `--match doc_number` 那一行带出 `scripts/tax_ctax.py`（+1 路径）；编号指针未变——新小节用的是具名标题（「文号回站内定位与一稿多发」末）而不是「第X节」，`commands.md` 与主 `README.md` 不在语料里。3.62.49 那一刀动的是元宝通道（主路由 GET SSR 换成 POST next-page 三档阶梯）：`wechat/NOTE.md` 整篇重写为七节，旧版里重复出现的两枚 `tests/probe_rate_limit.py` 并成一份流程（−2 路径），新版新增「第一／二／六节」三枚自指（+3 节）；`wechat/SKILL.md` 按薄版重写，六节流程逐条点名（+2 节）；符号引用未变——两枚 `tax_wechat.*` 与 `tax_sogou.*` 的原名都还在册。3.62.50 那一刀只动元宝时间筛的语义（垂直档不执行 `sp.timeFilter`，改由本地按发布日期筛）：`wechat/NOTE.md` 第一节末条与第五、六节就地改写，`wechat/SKILL.md` 步骤 1 补一句、「不负责什么」补一条——两枚路径、三枚节指针、119 枚符号一处未增（本轮复扫 path 216／sym 119／sec 110 与 3.62.49 轮相同）。3.62.51 那一刀动的是税屋 WAF 的复用（`_pass_waf` 拆成 `_harvest_waf` 与进程内 `_waf_cache`）：`shui5/NOTE.md`「WAF 与凭据」节末补一段复用契约、`shui5/SKILL.md` 第二步补一句、`README.md` 税屋那格补一句、本文件新增那一行缺陷登记——`shui5` 两份文档里没新增路径指针、没新增 `` `tax_模块.符号` `` 引用、没新增「第X节」式编号（NOTE 那一节是具名标题「WAF 与凭据」，新段沿用同一个），故这一刀三枚计数一处未增。同日第二刀动的是税屋回链的页型（搜狗索引给税屋的回链有时是栏目分页清单页，读正文那路改成认页型后按标题回查一跳）：`shui5/NOTE.md` 缺陷登记新增第 9 条并把旧末条改号、节标题一句，`references/source_defects.md` 另起一行台账——这一刀路径 216→217（新增的就是第 9 条里那枚 `tests/test_tax_search.py::test_shui5_batch_read`），符号 119、编号 110 两处未动（第 9 条写在具名节「缺陷登记」里，没有「第X节」式自指）。3.62.52 那一刀动的是取数节奏（税屋站内清单缓存 + 搜狗预算按检索轮扣 + gather 轮内并发）：`sogou/NOTE.md` 第三节新增两段，按 `` `tax_模块.符号` `` 那形点名 `tax_aggregator.aggregate_search`、`tax_answer.gather`、`tax_related.collect_related` 三枚真符号（sym 119→122 的那三枚）；`shui5/NOTE.md` 缓存那段另引了一枚 `tax_fgk.py` 文件名形（宽松口径第 123 枚，用例按严格口径数时不计它，同一批严格口径是 111 处）；路径指针与编号指针两处未动——新增两段都写在具名节里，没有「第X节」式自指。3.62.53 那一刀（按 skill-creator 规范薄化母 SKILL.md：索引尾段、③ 四外层、⑤ 五条硬规矩、⑥ 四条模块线、⑧ 定级四段、⑨⑩⑪⑫ 各压一截，细节整块摘进 `commands.md`、`evidence_grading.md`、`out_of_library_layers.md` 与两份站点 NOTE）语料内只动两份 NOTE，三枚计数各涨这两份的量：`ctaxnews/NOTE.md` 补「同一篇稿在两端各有一个副标题」那段点名 `search_source/netpaper/NOTE.md`（+1 路径）并自指「第四节」（+1 编号）；`netpaper/NOTE.md` 补「`_status` 是四档不是一档」那小节引了 `tax_paper.fetch_edition`（+1 符号）并自指「第五节」（+1 编号）。母 SKILL.md 被摘掉的指针（路径 −2、符号 −7）与薄化时补写的那四枚 references 都不进这三枚数——守卫语料只扫 `search_source/*/*.md` 与 `subskills/*/*.md` 两级目录（L91 那句「只扫两级」是本轮薄化的安全边界：往 references 搬内容不会动摇指针计数，反过来也说明薄化绝不能靠删 references 减体量）。3.62.54 那一轮只动 `netpaper/NOTE.md` 一份：第三节改口时新增一段写期次清单，点名 `scripts/tax_paper.py` 四枚符号（+1 路径）并自指「第三节」（+1 编号）；第五节复测入口加了两行命令与一枚 curl 址。检索接口的死法读数（TLS 掐断→TCP 不通）只改了已有句子的措辞，不添新指针——上一轮判读「期次清单有」推翻了本文件 L116 「无版面清单 API」那句，这一轮把两处旧句同轮改口并登记于此。3.62.55 轮那 +1 出在 `search_source/szse-lawrules/NOTE.md`：11-30 那节改口时点名了 `tax_browser.BrowserSession`（浏览器路降为兜底后仍要写明入口），路径与编号两枚数不变——该节只加了一段散文，没新增文件路径也没新建小节。
 这三枚数在本文件里各有一条用例下限盯着，检查规则一旦漏抓（正则被改窄、语料被改空）
 就会报红，而不是安静地少查。
 
@@ -731,6 +731,34 @@ def probe_plan(path):
     return plan, cap
 
 
+def probe_extra_shots(path):
+    """探针在端点清单之外固定发几发（上游镜像件、介绍页）。
+
+    从 main() 里那行 `total = N + len(ENDPOINT_PROBES)` 解，不写死——2026-11-30
+    介绍页进探针时这里跟着变成 2，写死的尺会漏掉那一发。
+    """
+    m = re.search(r"total\s*=\s*(\d+)\s*\+\s*len\(ENDPOINT_PROBES\)",
+                  path.read_text(encoding="utf-8"))
+    return int(m.group(1)) if m else 1
+
+
+def probe_symbols(path):
+    """探针里模块级定义的常量名与函数名（按 ast 解，不按字面子串搜）。
+
+    为什么要 ast：只搜字面的话，把 `INTRO_PATH = …` 改名成 `INTRO_PATH_REMOVED = …`
+    仍然"含 INTRO_PATH"，尺照样绿——而那发实际已经发不出去了。
+    """
+    names = set()
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign):
+            for tg in node.targets:
+                if isinstance(tg, ast.Name):
+                    names.add(tg.id)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names.add(node.name)
+    return names
+
+
 class TestSzseApiChannel(unittest.TestCase):
     """深交所业务规则通道改走站内列表接口（3.62.55 翻案那轮的尺）。
 
@@ -915,16 +943,46 @@ class TestMirrorClaimBackedByReadings(unittest.TestCase):
         self.assertEqual([], undated, "这些行没有日期，等于没量过：%s" % undated)
 
     def test_the_probe_plan_matches_the_request_count_the_note_promises(self):
-        """NOTE 教的复测入口写了几发，探针就得计划几发（上游一发 + 端点逐枚一发）。"""
+        """NOTE 教的复测入口写了几发，探针就得计划几发（上游一发 + 介绍页一发 + 端点逐枚一发）。
+
+        只认「复测入口」代码块里那条 `# N 发` 注释行——正文里的历史串（"由 14 发变 15 发"）
+        也含「14 发」，全文匹配会让探针把介绍页那一发删掉还照样绿。
+        """
         plan, cap = probe_plan(self.probe)
         self.assertTrue(plan, "探针里没有 ENDPOINT_PROBES 这张表")
         self.assertTrue(cap, "探针里没有 MAX_REQUESTS 这个上限")
-        total = 1 + len(plan)
+        extra = probe_extra_shots(self.probe)
+        total = extra + len(plan)
         self.assertLessEqual(total, cap, "计划 %d 发超过上限 %d" % (total, cap))
-        entry = [ln for ln in self.note.splitlines() if "%d 发" % total in ln]
-        self.assertTrue(entry,
-                        "NOTE 里没有「%d 发」这句（探针计划 1 发上游 + %d 枚端点）"
-                        % (total, len(plan)))
+        entry = [ln for ln in self.note.splitlines()
+                 if re.match(r"^\s*#\s*\d+ 发", ln) and "%d 发" % total in ln]
+        self.assertEqual(1, len(entry),
+                         "复测入口那条「%d 发」的注释行不在位（探针计划 %d 发文档件 + %d 枚端点；"
+                         "命中 %d 行）" % (total, extra, len(plan), len(entry)))
+
+    def test_the_intro_page_is_in_the_probe(self):
+        """介绍页那发必须在探针里。
+
+        NOTE 那句「介绍页接口表 8 枚、比 SKILL.md 多一枚 related」是从这页读来的，
+        而 [1] 段只比两份 SKILL.md——这句话活了两个月没有任何可复跑的东西量过它。
+        2026-11-30 复量：介绍页与上游 SKILL.md 同为 7 枚、related 两处都出现 0 次。
+        """
+        syms = probe_symbols(self.probe)
+        self.assertIn("INTRO_PATH", syms,
+                      "介绍页不在探针里——NOTE 关于上游端点集合的那半句没人能复算")
+        self.assertIn("endpoints_in_html", syms,
+                      "介绍页只取了字节数、没解端点集合，那句话照样复算不出来")
+        self.assertGreaterEqual(probe_extra_shots(self.probe), 2,
+                                "固定发数没算介绍页那一发（应 ≥2：上游镜像件 + 介绍页）")
+
+    def test_the_note_does_not_keep_the_intro_page_byte_count_as_a_criterion(self):
+        """介绍页是拼装页，字节数只作当日读数，不许当分叉判据（3.62.57/58 那两轮的同一课）。"""
+        bad = [ln.strip()[:70] for ln in self.note.splitlines()
+               if "介绍页" in ln and "字节" in ln and not DATE_RE.search(ln)]
+        self.assertEqual([], bad, "这几行把介绍页字节数写成了无日期的判据：%s" % bad)
+        for ln in self.note.splitlines():
+            if "介绍页" in ln and "字节" in ln:
+                self.assertTrue(DATE_RE.search(ln), "介绍页字节数那行没带日期：%s" % ln[:60])
 
     def test_the_wider_docs_do_not_repeat_the_byte_identity_claim(self):
         for rel in ("README.md", "references/out_of_library_layers.md"):

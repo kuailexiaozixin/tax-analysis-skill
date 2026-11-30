@@ -7046,6 +7046,132 @@ class TestProbeSelfInjury(unittest.TestCase):
         self.assertIn("page_note", bad)
 
 
+# ── `/s/` 专栏那三枚 0：文档写七枚，探针就必须七枚逐枚量 ────────────────────
+SHUI5_PROBE = ROOT / "search_source" / "shui5" / "probe_shui5.py"
+SHUI5_NOTE = ROOT / "search_source" / "shui5" / "NOTE.md"
+# 判据符号（发货代码里的三枚行/控件/分页地址正则）——文档那三句 0 就是拿它们量的
+SHUI5_CRITERIA = ("_ROW_SPLIT_RE", "_COL_CTRL_RE", "_COL_PAGE_LINK_RE")
+
+
+def _column_gate(src):
+    """读 `special_columns` 的源码，交回「它有没有逐枚量」的问题清单（空＝没问题）。
+
+    这一枚尺要防的是 2026-11-26 那类账：NOTE 写着「7 个专栏……xwt2 行 0 个、控件 0 处、
+    分页地址 0 条」，实际只按 `/s/qysdssw/` 一枚复算就落笔（与 ctaxnews 的 `tabList`
+    「0 页命中」同型——按类型折样取单枚，别的形态被折掉了）。所以判据是三条：
+      1. 枚举到的专栏**整批**进循环（`for p in cols`，不是 `cols[:1]` 之类截断）；
+      2. 循环体里三枚行判据都是从 `tax_shui5` 取的属性（探针不另立第二份正则）；
+      3. 每一枚的结果都单独落账：量到的与取不到的两支各自往「逐枚」里 append 一次
+         （只留一支＝有一类枚数不进账，聚合出来的「N 枚全 0」就成了猜）。
+    """
+    tree = ast.parse(src)
+    fn = [n for n in tree.body
+          if isinstance(n, ast.FunctionDef) and n.name == "special_columns"]
+    if not fn:
+        return ["探针里没有 special_columns 这一枚函数"]
+    body = fn[0]
+    problems = []
+
+    loops = [n for n in ast.walk(body) if isinstance(n, ast.For)]
+    row_loop = [n for n in loops
+                if isinstance(n.target, ast.Name) and n.target.id == "p"]
+    if not row_loop:
+        return ["special_columns 里没有按专栏逐个走的循环（枚与枚没分开量）"]
+    loop = row_loop[0]
+    if not isinstance(loop.iter, ast.Name):
+        seg = ast.dump(loop.iter)
+        if "Slice" in seg or "Subscript" in seg:
+            problems.append("逐枚循环被截断成一部分专栏（%s）——文档里那句「N 枚全 0」就不成立"
+                            % _gate_shape(loop.iter))
+        else:
+            problems.append("逐枚循环取的不是枚举出来那一整批：%s" % seg[:80])
+
+    attrs = {n.attr for n in ast.walk(loop) if isinstance(n, ast.Attribute)}
+    missing = [c for c in SHUI5_CRITERIA if c not in attrs]
+    if missing:
+        problems.append("循环体里没用到发货代码的这几枚判据：%s（探针自己另立判据＝量的不是 tax_shui5 看到的）"
+                        % "、".join(missing))
+
+    appended = [n for n in ast.walk(loop) if isinstance(n, ast.Attribute)
+                and n.attr == "append"]
+    if len(appended) < 2:
+        problems.append("逐枚账只剩一支（取到的或取不到的一类没落账）：本轮应有两支 append，实读 %d 支"
+                        % len(appended))
+    return problems
+
+
+def _gate_shape(node):
+    """把被截断的那个迭代对象拼回一句人话，供报错用（`cols[:1]` 一类）。"""
+    if isinstance(node, ast.Subscript):
+        base = node.value.id if isinstance(node.value, ast.Name) else "?"
+        return "%s[…]" % base
+    return ast.dump(node)[:60]
+
+
+class TestShui5SpecialColumnGate(unittest.TestCase):
+    """NOTE「栏目与正文形态」专栏那行的三枚 0，必须是七枚逐枚量出来的。"""
+
+    def test_the_probe_walks_every_column_it_enumerates(self):
+        self.assertTrue(SHUI5_PROBE.exists(), "探针文件不在：%s" % SHUI5_PROBE)
+        src = SHUI5_PROBE.read_text(encoding="utf-8")
+        self.assertEqual([], _column_gate(src),
+                         "专栏那三枚 0 又要靠一枚样本落笔了（2026-12-01 补的第 11 项被改回去）")
+
+    def test_the_criterion_symbols_are_the_shipped_ones(self):
+        for name in SHUI5_CRITERIA:
+            with self.subTest(symbol=name):
+                self.assertTrue(hasattr(SH, name), "发货代码里没这枚判据：%s" % name)
+                self.assertIsInstance(getattr(SH, name), re.Pattern)
+        self.assertIn('class="xwt2"', SH._ROW_SPLIT_RE.pattern)
+        src = SHUI5_PROBE.read_text(encoding="utf-8")
+        # 探针只许引用，不许在本文件里再编一份 xwt2 正则（两处判据会各自漂）
+        self.assertEqual(
+            [], [m for m in re.finditer(r"re\.compile\([^)]*xwt2", src)],
+            "探针里另立了一份 xwt2 正则——发货代码改了它不会跟着改")
+
+    def test_the_note_states_a_per_column_count_matching_the_columns_named(self):
+        note = SHUI5_NOTE.read_text(encoding="utf-8")
+        rows = [l for l in note.split("\n") if l.startswith("| 专栏 |")]
+        self.assertEqual(1, len(rows), "NOTE 里那行专栏形态应当只有一处，现读到 %d 处" % len(rows))
+        row = rows[0]
+        # 站点只在前一枚上写全 `/s/`，其余是裸名（`/s/fcssw`、`grsdssw`…），所以取那一段逐个剥
+        seg = re.search(r"(\d+) 个，[^：]*：([^；]+)", row)
+        self.assertTrue(seg, "NOTE 那行没写出「N 个，……：/s/xxx、yyy…」这批专栏名")
+        stated = int(seg.group(1))
+        named = [x.strip().strip("`").replace("/s/", "").strip("/")
+                 for x in seg.group(2).split("、")]
+        named = [n for n in named if n]
+        self.assertEqual(stated, len(named),
+                         "NOTE 那行说 %d 个专栏，实际点名 %d 枚：%s" % (stated, len(named), named))
+        self.assertEqual(7, stated, "NOTE 点名的 /s/ 专栏枚数不再是 7：%s" % named)
+        claims = re.findall(r"(\d+) 枚全 0", row)
+        self.assertTrue(claims, "NOTE 那行没写「N 枚全 0」这类逐枚计数（一枚推七枚的老写法回来了）")
+        self.assertEqual([str(stated)] * len(claims), claims,
+                         "NOTE 点名的专栏有 %d 枚，那三句 0 却写着 %s——枚数与计数对不上"
+                         % (stated, "、".join(claims)))
+        self.assertIn("逐枚", row, "NOTE 那行没说明这是逐枚量的")
+
+    def test_a_probe_that_measures_one_column_is_caught(self):
+        # 反证：把逐枚循环改成只走第一枚（正是 11-26 那轮的实际形态），尺必须报问题
+        src = SHUI5_PROBE.read_text(encoding="utf-8")
+        broken = src.replace("for p in cols:", "for p in cols[:1]:", 1)
+        self.assertNotEqual(broken, src, "注入锚没命中，反证不成立")
+        problems = _column_gate(broken)
+        self.assertTrue(problems, "把逐枚改成只量一枚，尺没抓到")
+        self.assertIn("截断", "".join(problems))
+        # 另注一枚：把三枚判据换成探针自立的字面，也要被抓
+        dropped = src.replace("len(SH._ROW_SPLIT_RE.findall(page))", "len(re.findall('xwt2', page))", 1)
+        self.assertNotEqual(dropped, src, "判据注入锚没命中")
+        self.assertTrue(any("发货代码" in p for p in _column_gate(dropped)),
+                        "探针改用自立判据，尺没抓到")
+        # 第三枚：取不到那一支不落了账 ⇒ 「七枚全 0」其实只量了取回的那几枚
+        uncounted = src.replace('out["逐枚"].append({"专栏": p, "错误": err})',
+                                'out["取不到"] = out.get("取不到", 0) + 1', 1)
+        self.assertNotEqual(uncounted, src, "落账注入锚没命中")
+        self.assertTrue(any("一支" in p for p in _column_gate(uncounted)),
+                        "取不到的那类专栏不进账，尺没抓到")
+
+
 # ── flk 的 total 随参数换值：回显不许把它当命中数或可达页数 ──────────────────
 class _NoCache:
     def _key(self, *parts):

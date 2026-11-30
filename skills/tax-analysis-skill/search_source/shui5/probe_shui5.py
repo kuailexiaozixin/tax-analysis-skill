@@ -6,7 +6,7 @@
 还开不开、栏目目录有没有改版。这些事实写在文档里就成了会过期的声明。有了这个探针，
 下一次怀疑文档过期时重跑一遍即可对照，不必靠"上次是谁说的"。
 
-它只读、不调模型、不下载文件；全项约 30 个请求，逐篇之间留间隔（站内检索那几档
+它只读、不调模型、不下载文件；全项约 38 个请求，逐篇之间留间隔（站内检索那几档
 每次隔 `tax_shui5.SEARCH_MIN_GAP` = 3 秒，站点自己声明的是 2 秒）。
 放行 cookie 只在本机内存里传递，不落盘。`--no-browser` 只跑不需要放行的第 1 项。
 
@@ -16,7 +16,8 @@
   2. 检索与清单入口：站内搜索（帝国 CMS tempid=2）、搜狗的 site: 检索、栏目列表页翻页。
   3. 正文形态：arcContent 能不能取到、有没有 $N 后续页、尾部有没有混进分享控件。
   4. 限定与取数入口：站内检索的栏目、发布日期区间、匹配域各收窄到哪一档、
-     栏目表与页面是否同源、标签页 `&page=` 还翻不翻得动。
+     栏目表与页面是否同源、标签页 `&page=` 还翻不翻得动、七枚 `/s/` 专栏落地页
+     逐枚量行判据（第 11 项，3.63.5 起——旧读数只量过一枚就写下七枚的取舍）。
 
 Usage:
   python search_source/shui5/probe_shui5.py                       # 全项体检
@@ -471,6 +472,50 @@ def column_table_check(column: str, session: requests.Session, tag: str = "") ->
     return out
 
 
+def special_columns(session: requests.Session) -> dict:
+    """七枚 `/s/` 专栏落地页逐枚量一遍行判据——不是只量一枚就写下七枚的取舍。
+
+    NOTE「栏目与正文形态」专栏那行的三枚 0（xwt2 行、控件、分页地址）当初按
+    `/s/qysdssw/` 一枚存证复算就落笔；ctaxnews 那枚 `tabList`「0 页命中」的教训是
+    按类型折样取单枚会把别的形态折掉。这里枚举首页上全部 `/s/` 页，逐枚量四档：
+    xwt2 行、`_COL_CTRL_RE` 控件、`<classid>_<页>.html` 分页地址、文章链接（按 ID
+    去重）。判据全部取发货代码（`SH._ROW_SPLIT_RE` 等），不另立一份。
+    """
+    out: dict = {"专栏枚数": 0, "逐枚": []}
+    home, e = SH._read_page(session, SITE)
+    if e:
+        return {"错误": f"首页取不到：{e}"}
+    paths = {re.sub(r"^https?://[^/]+", "", urljoin(SITE, h)).split("?")[0]
+             for h in A_HREF_RE.findall(home)}
+    cols = sorted(p for p in paths if re.match(r"^/s/[^/]+/?$", p))
+    out["专栏枚数"] = len(cols)
+    art = re.compile(r"/article/([^/]+)/(\d+)(?:\$(\d+))?\.html")
+    for p in cols:
+        page, err = SH._read_page(session, SITE + p.strip("/") + "/")
+        if err:
+            out["逐枚"].append({"专栏": p, "错误": err})
+            time.sleep(GAP)
+            continue
+        arts = art.findall(page)
+        ids = {m[1] for m in arts}
+        ctrl = SH._COL_CTRL_RE.findall(page)
+        row = {"专栏": p,
+               "xwt2行": len(SH._ROW_SPLIT_RE.findall(page)),
+               "控件": ctrl,
+               "classid_页地址": len(set(SH._COL_PAGE_LINK_RE.findall(page))),
+               "文章链接(去重)": len(ids)}
+        out["逐枚"].append(row)
+        time.sleep(GAP)
+    rows = [r for r in out["逐枚"] if "错误" not in r]
+    out["有 xwt2 行的枚数"] = sum(1 for r in rows if r["xwt2行"])
+    out["有控件的枚数"] = sum(1 for r in rows if r["控件"])
+    out["有分页地址的枚数"] = sum(1 for r in rows if r["classid_页地址"])
+    out["判据"] = ("七枚全是专题落地页：行判据取不出结构化行，取数按词走 search_native"
+                   if rows and out["有 xwt2 行的枚数"] == 0
+                   else "有专栏落出结构化行——「7 个专栏都不收」那句要改口")
+    return out
+
+
 def report(keyword: str, column: str, use_browser: bool,
            column2: str = "深圳", tag: str = "") -> dict:
     out: dict = {"取样时刻": time.strftime("%Y-%m-%d %H:%M:%S"), "站点": SITE}
@@ -512,11 +557,13 @@ def report(keyword: str, column: str, use_browser: bool,
         try:
             out["9 站内过滤参数"] = scoped_filters(keyword, column, column2, s)
             out["10 栏目表与标签翻页"] = column_table_check(column, s, tag)
+            out["11 专栏落地页"] = special_columns(s)
         finally:
             s.close()
     else:
         out["9 站内过滤参数"] = {"跳过": "无放行 cookie（--no-browser）"}
         out["10 栏目表与标签翻页"] = {"跳过": "无放行 cookie（--no-browser）"}
+        out["11 专栏落地页"] = {"跳过": "无放行 cookie（--no-browser）"}
     return out
 
 

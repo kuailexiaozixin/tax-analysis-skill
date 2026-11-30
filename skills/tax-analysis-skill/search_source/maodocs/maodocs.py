@@ -105,6 +105,9 @@ def search(alias: str, keyword: str, size: int = 10) -> dict:
     Returns:
         {"alias","path","keyword","total","results":[{"title","url","href"}]}
         匹配不到时 results 为空、total=0；索引页取不回时带 _error。
+
+        total 是「返回条数」不是「命中总数」——search 不做第二页，想列全
+        就把 size 给大（2026-11-30 实测 size=3 时 total=3、size=200 时 total=44）。
     """
     path = CATEGORIES.get(alias)
     if not path:
@@ -119,6 +122,10 @@ def search(alias: str, keyword: str, size: int = 10) -> dict:
 
     seen, results = set(), []
     native = "/" + path + "/"
+    # 索引页把同一批子条目挂两遍（目录一处、正文列表一处）⇒ 去重是必须的；
+    # total 与 results 都数去重后的条目，40+ 枚的类（cas/csa）要配大 size 才列得全。
+    # 2026-11-30 复量 /accounting/ent/cas/：本类原始链接 88 枚、去重后 44 枚、
+    # 每枚恰好出现两遍、空标题 0 枚 ⇒ 44 不是丢条目，就是全量。
     for href, raw in _LINK.findall(page):
         # 只认本分类前缀下的条目：索引页里还挂着站点全局导航（会计法/证券法
         # 等），不滤掉的话"准则""法"这类词会把导航项当命中带回。

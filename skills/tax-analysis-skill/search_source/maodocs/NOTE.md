@@ -1,7 +1,11 @@
 # maodocs 子技能：来源、实测取证与硬约束
 
 本目录收录的是**本项目自行编写**的子技能（与上游字节一致的 chenyiwei-bbs 不同，
-docs.maoyanqing.com 只是一个内容站，官方没有提供技能件，所以取法由本项目按站内实测写）。
+docs.maoyanqing.com 只是一个内容站，官方没有提供技能件——这句 2026-11-30 复测过：
+9 枚技能件候选路径（`/SKILL.md`、`/skill.md`、`/skills/SKILL.md`、`/llms.txt`、
+`/llms-full.txt`、`/agents.md`、`/AGENTS.md`、`/.well-known/skill.md`、`/ai-plugin.json`）
+全 404 回同一份 4,096 字节 VuePress 404 页，sitemap 1,242 枚 loc 里带
+skill/llms/agents/readme/manifest 字样的 0 枚，所以取法由本项目按站内实测写）。
 
 用来把母技能的「专业口径缺口」那一层（`references/out_of_library_layers.md`，在 L1–L4 之外）
 从"只有会计准则"扩到**会计 / 审计 / 内控 /
@@ -16,16 +20,19 @@ docs.maoyanqing.com 只是一个内容站，官方没有提供技能件，所以
 | sitemap.xml | 1,242 页（2026-11-26 复点 loc 数；旧记 1,249 是 2026-09-29 那天的数），逐页带 `lastmod`、`changefreq=daily`（1242 枚全 daily）；整站 Last-Modified 现为 2026-11-24（旧记 2026-09-28）⇒ 站点在维护这一条成立，日期要跟着换 |
 | 五大域页数 | 2026-11-26 复点：accounting 607 / auditing 342 / control 112 / appraisal 90 / securities 90（合计 1241，与 loc 1242 差 1 枚是非五域路径）；旧记 612/342/112/92/90 是 2026-09-29 的数 |
 | 本目录文件 | `SKILL.md`（技能说明）、`maodocs.py`（纯标准库取文脚本） |
-| `maodocs.py` SHA-256 | `b8e54c4915ea4b6fb44fae39f200828dc5d867b74ddb8ed2d813693fc00be480`（2026-11-26 现算）|
+| `maodocs.py` SHA-256 | `8db4277dbeb70d46be9e18db96c8bd9a9694794c323e855daf477a2acd955e81`（2026-11-30 现算；上一枚 `b8e54c49…` 是 2026-11-26 那份，本轮只改了 `search` 的 total 语义注释与去重说明，取数行为没动）|
 | 依赖 | 仅 Python 标准库 + HTTPS 出站；**不调用任何模型，不消费任何模型额度** |
 | 抓取时间 | 2026-09-29；2026-11-26 站点面复量一轮（`.tmp-inspect/probe35a-run.txt`、`probe35d-run.txt`、`probe35e-run.txt`）|
 
 ## 与税屋取法的区别（为什么这里没有过 WAF 那一段）
 
 税屋（`scripts/tax_shui5.py`）前置阿里云 WAF，正文要点真浏览器实跑 JS 才放行。
-MaoDocs **无前置防护**：直连 curl/urllib 即返 200 带全文。实测两个准则页
-（`/auditing/csa/1101.html`、`/accounting/ent/cas/`）HTML 里都含真实条文、且 WAF
-挑战位恒为 `False`。所以本脚本没有 `BrowserSession`、没有 `acw_sc__v2`、没有 Jina
+MaoDocs **无前置防护**（指没有 WAF 挑战页：直连 curl/urllib 即返 200 带全文，两个
+准则页 `/auditing/csa/1101.html`、`/accounting/ent/cas/` 的 WAF 挑战位恒为 `False`）。
+但**连读过量会掐 TLS**，这是 2026-11-30 才量到的一档：4 秒×14 发里 1 枚被
+`ssl.SSLEOFError(8, 'UNEXPECTED_EOF_WHILE_READING')` 掐掉（HTTP 层无状态码可拿），
+紧接 6 发全成、再发 1 枚又被掐，隔 26 秒恢复；且被掐按 **host** 计不按路径计——
+同一刻 robots.txt 与首页仍 200。批量取文要按 26 秒间隔单发，别按 4 秒连打。所以本脚本没有 `BrowserSession`、没有 `acw_sc__v2`、没有 Jina
 兜底——那三段对本站是多余的。脚本仍保留一处 WAF 检测，是为将来站方若上防护时能在
 正文缺失时说清"是被拦不是空页"，而不是静默返回空。
 
@@ -35,7 +42,10 @@ MaoDocs **无前置防护**：直连 curl/urllib 即返 200 带全文。实测�
 |---|---|---|
 | **文号不证明版次** | `cas/02.html` 标题带"（财会〔2014〕14号）"、正文是 2014 修订后措辞；同分类 `cas/01.html` 仍带"（财会〔2006〕3号）" | 引用只写规范名＋条款号；与 chenyiwei-bbs 的 `docNo` 陷阱同源，见该目录 NOTE.md |
 | **"时效性：现行有效"是站方录入** | 详情页发文信息块带"时效性：现行有效"文字，非接口状态位、无修订链 | 不接进 `tax_evidence.judge_validity`；别据此写"经判定现行有效" |
-| **索引页混挂全局导航** | 分类索引页 HTML 同时含站点全局导航与本类子条目（2026-11-26 复点 `/accounting/ent/cas/`：`<a>….html` 93 枚，本类前缀内 88、前缀外 5） | 脚本 `search` 只认 `/{分类前缀}/` 下的链接；反事实实测（同一天）：不滤前缀时含「法」的会带回 4 条导航——会计法/注册会计师法/证券法/资产评估法，含「制度」带回 1 条（企业会计制度），含「准则」44 条全在本类内；生产 `search("cas","法")` total=0 ⇒ 过滤真的在挡东西 |
+| **索引页混挂全局导航** | 分类索引页 HTML 同时含站点全局导航与本类子条目（2026-11-26 复点 `/accounting/ent/cas/`：`<a>….html` 93 枚，本类前缀内 88、前缀外 5；
+2026-11-30 再量同页：仍是 93/88/5，但 **88 是去重前原始计数——每枚条目恰好挂两遍**
+（目录一处、正文列表一处），去重后 44 枚、空标题 0 枚 ⇒ `search` 的 total=44 不是丢条目，
+是全量；`search("cas",kw)` 匹配不到时先怀疑 size，再怀疑站内没有） | 脚本 `search` 只认 `/{分类前缀}/` 下的链接；反事实实测（同一天）：不滤前缀时含「法」的会带回 4 条导航——会计法/注册会计师法/证券法/资产评估法，含「制度」带回 1 条（企业会计制度），含「准则」44 条全在本类内；生产 `search("cas","法")` total=0 ⇒ 过滤真的在挡东西 |
 | **一个准则可能是一整篇、不按主题分页** | `cass`（小企业会计准则）本类只有 2 页：正文 + 附录（会计科目/账务处理/报表）；搜"存货"返回 0 是**确实没有单独存货篇**，不是失败 | 空结果先按分类粒度判断，别当取数失败；要按主题找应先确认该系列是否分篇 |
 | **`garr` 是跨专题大类** | `securities/garr/` 下按 accounting/auditing/appraisal/issuing/listing/overseas… 分子目录，原生 38 篇；搜"减持"返回 0 因该站此分类无此标题篇 | 命中不稳时先 `search garr ""` 列全类再定位；不要退回 搜狗 broad-web |
 | **Git Bash 路径改写** | `fetch "/accounting/ent/cas/02.html"` 里以 `/` 开头的参数被 MSYS 改写成 `D:/Git/accounting/...` → 404 | 相对路径要配 `MSYS_NO_PATHCONV=1`，或直接传完整 URL（脚本对 `http` 开头不做拼接） |

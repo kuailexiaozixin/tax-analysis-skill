@@ -631,16 +631,31 @@ FGK_RESULT = {
 }
 
 
+CHINATAX_RESULT = {
+    "keyword": "增值税", "total": 3,
+    "results": [dict(CHINATAX_ITEM)],
+    "sources_searched": ["chinatax"],
+}
+
+
 @contextlib.contextmanager
 def stub_layers():
     """四条分支的取数桩（上下文管理器）。少挂一枚就是拿真网络当被测对象
-    （3.64.6 漏挂一枚实务桩，整套慢 20 倍还差点假绿）。"""
+    （3.64.6 漏挂一枚实务桩，整套慢 20 倍还差点假绿）。
+
+    四条＝`search_tax`(NPC)／`aggregate_search`(聚合)／`search_chinatax`(税务总局
+    全站层)／`search_fgk`(法规库)。`_search_core` 有四条分支，用例只要允许
+    `source=chinatax` 或换层到全站层，就必须吃得到第三枚桩——本批第一次写
+    「时效那一栏只对 search5 两路生效」的用例时就漏了它。
+    """
     with contextlib.ExitStack() as stack:
         for patcher in (
                 mock.patch.object(tax_server, "search_tax",
                                   return_value=dict(SEARCH_RESULT)),
                 mock.patch.object(tax_server, "aggregate_search",
                                   return_value=dict(AGG_RESULT)),
+                mock.patch.object(tax_server, "search_chinatax",
+                                  return_value=dict(CHINATAX_RESULT)),
                 mock.patch.object(tax_server, "search_fgk",
                                   return_value=dict(FGK_RESULT)),
                 mock.patch.object(tax_server, "detect_intent", return_value=None),
@@ -1083,6 +1098,112 @@ class TestCarriedAbilities(unittest.TestCase):
         self.assertFalse(ctrl.called, "问询失败还去跑内控，等于拿空 diagnosis 生成制度")
 
 
+#: 时效这一根轴在两条链路上是**两套值域**（`_ui_filters` 的 docstring 写明）：NPC 与
+#: 聚合发数字 `status`，税务总局与法规库发文本 `aging`。筛选栏把两栏都摆出来，
+#: 后端却各吃一枚——填了不吃的那一枚，清单照回 200，读者只能以为筛干净了。
+#: 3.64.7 只写进了控件的 title（悬停才看得见，且截图/打印里没有），这一批改成交回
+#: 结果时**在页面上写一句**，判据照 `_count_note` 那一批：整句由后端给，界面只照抄。
+#: 回执要说两件事：这一轮时效**按哪一栏收的**，与另一栏是不是空转。只说后半句，
+#: 读者仍不知道自己那点筛选到底落没落——所以前半句也得断。
+AGING_DEAD = "时效文本那一栏这一轮没生效"
+STATUS_DEAD = "状态码那一栏这一轮没生效"
+STATUS_LIVE = "时效按状态码收窄："
+AGING_LIVE = "时效按文本收窄："
+AGG_HALF = "状态码只约束走 NPC 的那一路"
+
+
+class TestDimensionReceipt(unittest.TestCase):
+    """填了不吃的那一栏，页面上要说出来。
+
+    这一组的三条判据各挡一种沉默：①只填了本路吃的栏时不许啰嗦（否则每轮都冒一句
+    废话，读者很快学会无视它）；②填了不吃的栏时必须点名是哪一栏；③自动换层那一档
+    要按**实际跑的那一层**说，不按读者点的那一源说——点到的是 NPC、归类成总局专题
+    后实际走法规库，这时失效的是 `status` 而不是 `aging`，写反比不写更坏。
+    """
+
+    def _post(self, payload):
+        with stub_layers():
+            return client().post("/ui/results", json=payload).text
+
+    def test_a_dead_control_is_named(self):
+        html = self._post({"keyword": "增值税", "source": "npc",
+                           "aging": "全文失效"})
+        self.assertIn(AGING_DEAD, html,
+                      "NPC 这一路不吃 aging，页面没说出那一栏是空转的")
+        # 同时要说清这一轮时效真按什么收的（默认 status=3 现行有效）
+        self.assertIn(STATUS_LIVE, html)
+        self.assertIn("现行有效", html)
+
+    def test_an_untouched_control_is_not_complained_about(self):
+        # 没填那一栏就没有「空转」可言。每轮都冒一句，读者学会无视整行说明。
+        html = self._post({"keyword": "增值税", "source": "npc"})
+        self.assertNotIn(AGING_DEAD, html,
+                         "时效文本栏是空的，不该报它没生效")
+        self.assertNotIn(STATUS_DEAD, html)
+        # 默认 status=3 也是收窄，这一句照旧要给
+        self.assertIn(STATUS_LIVE, html)
+
+    def test_the_other_way_round_is_named_too(self):
+        html = self._post({"keyword": "增值税", "source": "chinatax",
+                           "status": "2", "aging": "全文有效"})
+        self.assertIn(STATUS_DEAD, html,
+                      "税务总局这一路不吃 status，页面没说出来")
+        self.assertIn(AGING_LIVE, html, "这一轮没写明时效按文本收窄")
+        self.assertIn("全文有效", html)
+
+    def test_a_round_that_fills_neither_aging_says_nothing_about_it(self):
+        # 两栏都没填：既不报空转，也不假装收窄过。这一轮时效就是没收。
+        html = self._post({"keyword": "增值税", "source": "chinatax"})
+        self.assertNotIn(STATUS_DEAD, html)
+        self.assertNotIn(AGING_DEAD, html)
+        self.assertNotIn(AGING_LIVE, html)
+        self.assertIn("这一轮没按时效收窄", html)
+
+    def test_the_receipt_follows_the_layer_that_actually_ran(self):
+        # 归类成总局专题（转让定价）时这一轮实际走法规库：失效的是 status。
+        # 判据读 `effective_source`，不读表单里的 source——写反就是拿假回执骗读者。
+        routed = {"type": "转让定价", "authority": "sta",
+                  "search_term": "特别纳税调整", "aliases": []}
+        with mock.patch.object(tax_server, "search_tax",
+                               return_value=dict(SEARCH_RESULT)), \
+             mock.patch.object(tax_server, "aggregate_search",
+                               return_value=dict(AGG_RESULT)), \
+             mock.patch.object(tax_server, "search_fgk",
+                               return_value=dict(FGK_RESULT)), \
+             mock.patch.object(tax_server, "detect_intent", return_value=None), \
+             mock.patch.object(tax_server, "resolve_tax_type",
+                               return_value=routed):
+            html = client().post("/ui/results", json={
+                "keyword": "转让定价", "source": "npc", "status": "2",
+                "aging": "全文有效"}).text
+        self.assertIn("已改查法规库", html, "这一轮没写明实际换了层")
+        self.assertIn(STATUS_DEAD, html,
+                      "换层后吃的是 aging，回执却还按读者点的那一源说 status 生效")
+        self.assertNotIn(AGING_DEAD, html,
+                         "aging 在法规库那一路是真生效的，不该报它空转")
+
+    def test_aggregation_says_the_status_only_covers_one_source(self):
+        # `aggregate_search` 只把 status 往下发给 npc 那一条 future（docstring L382：
+        # `submit(search_tax, …, status=status, …)`，其余五路没有这个参数）。所以聚合
+        # 这一档既不是「全吃」也不是「全不吃」，要说是半吃——否则读者以为六路都按
+        # 现行有效收过，实际另外五路给的是各源自己那一份清单。
+        html = self._post({"keyword": "增值税", "source": "aggregated",
+                           "status": "2", "aging": "全文有效"})
+        self.assertIn(AGG_HALF, html)
+        self.assertIn(AGING_DEAD, html, "聚合这一路也不吃 aging，得一并说出")
+
+    def test_the_receipt_is_one_line_not_three_scattered(self):
+        # 整句由服务端算、界面照抄（与 `_count_note`/`_page_note` 同一口径）：
+        # 界面自己拼 status/aging 就一定与后端那套值域漂开。既然只有一枚键，
+        # 这一条也只可能占一行——把三枚控件各写一行会把这屏说明撑成流水账。
+        html = self._post({"keyword": "增值税", "source": "npc", "status": "2",
+                           "aging": "全文有效"})
+        notes = re.findall(r'<div class="meta-note">(.*?)</div>', html, re.S)
+        hits = [n for n in notes if "时效" in n]
+        self.assertEqual(1, len(hits),
+                         "时效的回执被拆成了多行：%r" % (hits,))
+
+
 class TestCarriedDetails(unittest.TestCase):
     """旧页三处细节：AI 切段锚、取数占位、模板下拉的标题与缺档。
 
@@ -1154,6 +1275,7 @@ TESTS = [
     ("页面装配", TestUiPage),
     ("结果片段", TestResultsPartial),
     ("筛选三维", TestFilterDimensions),
+    ("筛选生效回执", TestDimensionReceipt),
     ("说明行照抄", TestResultNotes),
     ("聚合键", TestAggregatedItemsKey),
     ("垃圾标题", TestJunkTitles),

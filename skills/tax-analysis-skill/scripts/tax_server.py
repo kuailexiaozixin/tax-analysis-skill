@@ -328,6 +328,49 @@ def _count_note(result: dict, source: str, page: int) -> str:
     return f"{head} {lib} 条 · 本轮给出 {len(items)} 条{tail}"
 
 
+def _aging_note(data: dict, source: str, effective: str, status) -> str:
+    """把「这一轮时效到底按哪一栏收的」写成整句，前端只照抄。
+
+    时效这一根轴在两条链路上是两套值域（判据见 `_ui_filters` 的 docstring）：NPC 与
+    聚合发数字 `status`，税务总局与法规库发文本 `aging`。筛选栏把两栏同时摆出来，
+    后端却各吃一枚——填了本路不吃的那一枚，清单照回 200，读者只能以为筛干净了。
+    3.64.7 只在控件的 title 里写了生效范围：悬停才看得见，截图与打印里没有。
+
+    整句在这里算而不是让界面拼，有两个原因：①值域与默认值住在后端（`status` 缺省
+    是 3＝现行有效，界面自己不知道），②**换层以后吃哪一栏变了**——用户点 NPC、
+    归类成总局专题时实际走的是法规库，界面拿表单里那枚 source 判就会把回执写反，
+    写反比不写更坏。
+    """
+    filled_status = data.get("status") not in (None, "")
+    filled_aging = bool(str(data.get("aging") or "").strip())
+    try:
+        label = SXX_MAP.get(int(status), "不限")
+    except (TypeError, ValueError):
+        label = "不限"
+
+    if source == "aggregated":
+        # 聚合层只把 status 转给 NPC 那一条 future（tax_aggregator.aggregate_search
+        # 往下只有 `submit(search_tax, …, status=status…)` 带这一枚），aging 这一维
+        # 聚合层根本没接。
+        parts = [f"状态码只约束走 NPC 的那一路（本轮 {label}），其余各路按各自库内清单交回"]
+        if filled_aging:
+            parts.append("时效文本那一栏这一轮没生效：多源聚合没有这一维，"
+                         "税务总局与法规库按各自默认时效取回")
+        return "；".join(parts)
+
+    if effective in ("chinatax", "fgk"):
+        parts = [f"时效按文本收窄：{data.get('aging')}" if filled_aging
+                 else "这一轮没按时效收窄"]
+        if filled_status:
+            parts.append("状态码那一栏这一轮没生效：税务总局与法规库只认时效文本")
+        return "；".join(parts)
+
+    parts = [f"时效按状态码收窄：{label}"]
+    if filled_aging:
+        parts.append("时效文本那一栏这一轮没生效：NPC 库这一路只认状态码")
+    return "；".join(parts)
+
+
 _text_cache = {}
 
 # 相关网页的三路组合、垃圾过滤与来源标签都在 tax_related 里。
@@ -748,6 +791,9 @@ def _search_core(data):
             f"第 {page} 页没有生效：税务法规库这一层没有页码，它是一次连扫若干页再按本轮条数"
             "截断，这份清单仍是本轮扫到的那一批；要按页翻请切到 NPC 或税务总局")
     result["_count_note"] = _count_note(result, source, page)
+    # 时效那一维的生效回执，与 `_page_note` 同一处判定：换层那两档要吃的是实际跑的那
+    # 一层（`effective`），不是读者点的那一源（`source`）。
+    result["_aging_note"] = _aging_note(data, source, effective, status)
 
     # 会计口径缺口这句话由 tax_analyze 写成整句，前端只照抄——不在界面里自己
     # 判断准则能不能当依据（判据在 SKILL.md ③ 末）。按用户原话判，不看被改写后

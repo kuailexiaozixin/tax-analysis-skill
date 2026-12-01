@@ -600,6 +600,7 @@ def meta_rows(data, result):
                        (data.get("legislative_note"), "📗"),
                        (data.get("overseas_note"), "🌐"),
                        (result.get("_page_note"), "📄"),
+                       (result.get("_aging_note"), "🧷"),
                        (result.get("_date_note"), "📅"),
                        (result.get("_count_note"), "📋"),
                        (result.get("degraded_note"), "⚠️"),

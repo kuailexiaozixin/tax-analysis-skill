@@ -367,10 +367,19 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
     后端回交的 `effective_source`——总局专题与境外专题会自动换层，表单里那一枚不是实际生效值。
   - 后端写进 result 的说明行**逐枚各占一行**（`taxweb.ui.meta_rows`）：`_routed`（专题换路）、
     `accounting_note`／`legislative_note`／`overseas_note`（三枚各自一行——原先一条 `or` 链
-    把四枚挤成一行，读者会以为只有一种成因）、`_page_note`、`_date_note`、`_count_note`、
-    `degraded_note`、`_fetch_failed`、`_date_filter.local_window`（逐源四列计数，`got=0` 的
-    源跳过）、`_from_cache`（缓存趟要标出来）。空态分五档且**页码超界最优先**：「第 N 页
+    把四枚挤成一行，读者会以为只有一种成因）、`_page_note`、`_aging_note`、`_date_note`、
+    `_count_note`、`degraded_note`、`_fetch_failed`、`_date_filter.local_window`（逐源四列计数，
+    `got=0` 的源跳过）、`_from_cache`（缓存趟要标出来）。空态分五档且**页码超界最优先**：「第 N 页
     超出总页数」与「没有检索到」是两件事，后者会让人去改关键词而该改的是页码。
+  - 时效那一维的回执是**后端算好的一整句**（`tax_server._aging_note` → `result._aging_note`），
+    与 `_count_note`／`_page_note` 同一口径：界面不自己拼。筛选栏把 `status`（四枚数字码）与
+    `aging`（五枚文本）两栏同时摆出来，而后端各吃一枚——NPC 那一路只认状态码，税务总局与
+    法规库只认时效文本，聚合那一路只把状态码转给 NPC 那条 future（其余五路没有这一维）。
+    生效范围原先只写在控件的 `title` 里，悬停才看得见、截图与打印里没有，于是「填了不吃的
+    那一栏」与「筛干净了」在页面上长得一模一样。这一句要说两件事：**这一轮按哪一栏收的**
+    （没动它也要说——默认状态码就是「现行有效」，本身是一种收窄）与另一栏是不是空转；两栏
+    都没填则一句「这一轮没按时效收窄」，不报空转也不假装收窄。判据读 `effective` 不读
+    `source`：归类成总局专题时这一轮实际走法规库，失效的是状态码那一栏，按表单值写就写反了。
   - 聚合那一路交回的列表键是 **`items`**（`tax_aggregator.aggregate_search`），单源才是
     `results`：只读 `results` 的症状是「切到多源聚合就整片空态」，`result_items()` 读两枚。
     总数同理分 `total`／`total_items`。

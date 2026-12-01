@@ -355,6 +355,30 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
     原话），`POST /ui/modal/ai` 才真调模型——这一步花的是使用者自己账号的额度，挂在 GET
     上等于一次误刷新一次计费；闸门关着时按钮根本不出现。`article` 档没有条目号，
     AI 那页渲成说明（点了只会报错的按钮不算功能）。
+  - 新页筛选面的三维（3.64.7 补齐，全部照旧页 `doSearch` 的 payload 键对账得来）：
+    **数据源**四档（`aggregated` 默认／`npc`／`chinatax`／`fgk`，`taxweb.ui.SOURCE_FIELDS`
+    每档带 title 说明——默认走聚合是因为单源里 NPC 只有一路，冷启动限定它会漏掉总局与
+    另外四路的命中）；**时效**两值域分开填（NPC 与聚合发 `status` 的四枚数字码，税务总局
+    与法规库发 `aging` 的五枚中文文本，同一栏在两路上含义不同，所以是两栏各写生效范围，
+    不是一栏发两种值）；**页码**只长在有 `pageNum` 的那两路上（`PAGEABLE=("npc","chinatax")`；
+    聚合按 size×3 截断、法规库一次连扫若干页再截断，`PAGELESS_WHY` 两句话原样显出，
+    不是把按钮禁用充数）。页码不做常驻控件而是走按钮的 `hx-vals`：做成常驻的话读者改完
+    筛选条件会停在第 9 页，而新筛法下第 9 页多半已经空了。判「这一层能不能翻页」要读
+    后端回交的 `effective_source`——总局专题与境外专题会自动换层，表单里那一枚不是实际生效值。
+  - 后端写进 result 的说明行**逐枚各占一行**（`taxweb.ui.meta_rows`）：`_routed`（专题换路）、
+    `accounting_note`／`legislative_note`／`overseas_note`（三枚各自一行——原先一条 `or` 链
+    把四枚挤成一行，读者会以为只有一种成因）、`_page_note`、`_date_note`、`_count_note`、
+    `degraded_note`、`_fetch_failed`、`_date_filter.local_window`（逐源四列计数，`got=0` 的
+    源跳过）、`_from_cache`（缓存趟要标出来）。空态分五档且**页码超界最优先**：「第 N 页
+    超出总页数」与「没有检索到」是两件事，后者会让人去改关键词而该改的是页码。
+  - 聚合那一路交回的列表键是 **`items`**（`tax_aggregator.aggregate_search`），单源才是
+    `results`：只读 `results` 的症状是「切到多源聚合就整片空态」，`result_items()` 读两枚。
+    总数同理分 `total`／`total_items`。
+  - 垃圾标题只许一张词表：旧页 `frontend/index.html` 的 `_GARBAGE_TITLES` 21 枚与服务端
+    `tax_related.BLOCKED_TITLE_WORDS` 原本 20 枚交集只有 8 枚，3.64.7 并成 33 枚共用表
+    （`tax_doc._BLOCKED_TITLE_WORDS` 是它的镜像，`tests/test_doc_contract.py::TestJunkWordListsStayOneList`
+    钉两边集合相等）。新页 `junk_kept()` 走 `tax_related.is_garbage_result(url, title)`，
+    **剔掉几枚要写在页面上**——不写就成了「库里 30 条、界面 27 条」那种对不上的数。
 - 卡面 📅 那一栏的词按源给：`frontend/index.html` 的 `DATE_FIELD`，六枚键与
   `tax_aggregator.DEFAULT_SOURCES` 同集再加单源那一路的 `fgk`，值写这一路收的是哪枚
   字段（公布／成文／发布／站点发布）；`renderResults` 经 `dateFieldLabel(item)` 取词。

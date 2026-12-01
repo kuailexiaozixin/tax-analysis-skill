@@ -1142,5 +1142,54 @@ def _cn_count(token: str) -> int:
     return table.get(token, 0)
 
 
+class TestJunkWordListsStayOneList(unittest.TestCase):
+    """垃圾标题词表有两份拷贝，它们必须逐枚相等。
+
+    `tax_related.BLOCKED_TITLE_WORDS` 是共用表（相关网页那一路＋新页结果清单都读它），
+    `tax_doc._BLOCKED_TITLE_WORDS` 是它的镜像——因为 docx 正文抽取那一层不能反向依赖
+    tax_related（会绕回服务层）。3.64.7 把旧页 `frontend/index.html` 自己那 21 枚并进来
+    时两边同时加 13 枚，就靠这一枚闸防止下次只改一边。
+
+    相等判取**集合相等**而非顺序相等：词表只做子串匹配，顺序不影响行为，按顺序断会让
+    一次无害的重排报红。
+    """
+
+    def test_the_mirror_holds_the_same_words(self):
+        import tax_doc
+        import tax_related
+
+        shared = set(tax_related.BLOCKED_TITLE_WORDS)
+        mirror = set(tax_doc._BLOCKED_TITLE_WORDS)
+        self.assertEqual(shared, mirror,
+                         "两份垃圾标题词表漂了：共用表独有 %s，镜像独有 %s"
+                         % (sorted(shared - mirror), sorted(mirror - shared)))
+        # 共用表至少要有并表后的量，否则上面那条集合相等会被「两边同时删空」蒙过去。
+        self.assertGreaterEqual(len(shared), 30,
+                                "词表被删到不足并表后的量，相等判据就成了空转")
+
+    def test_duplicating_a_word_would_break_the_gate(self):
+        """自检：往镜像里多塞一枚，判据必须现形——否则上面那枚是恒真的空转。
+
+        注入走 `mock.patch.object` 改模块属性（真身跑完自动还原），比对的是判据实际读的那
+        两个名字；首版我写成「拿本地集合和自己加一枚的集合比」，那是拿两个字面量互比，
+        尺摘掉也照样绿——正是要防的那种假自检。
+        """
+        from unittest import mock
+
+        import tax_doc
+        import tax_related
+
+        with mock.patch.object(
+            tax_doc, "_BLOCKED_TITLE_WORDS",
+            list(tax_doc._BLOCKED_TITLE_WORDS) + ["小游戏破解版"],
+        ):
+            drifted = (set(tax_related.BLOCKED_TITLE_WORDS)
+                       != set(tax_doc._BLOCKED_TITLE_WORDS))
+        self.assertTrue(drifted, "镜像多出一枚却判不出漂移，相等判据没读模块属性")
+        # 还原后必须重新相等，证明 patch 没留下残渣。
+        self.assertEqual(set(tax_related.BLOCKED_TITLE_WORDS),
+                         set(tax_doc._BLOCKED_TITLE_WORDS), "注入没还原")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

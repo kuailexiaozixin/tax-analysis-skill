@@ -289,6 +289,13 @@ def _filters_bar():
         opts = [_option(val, text, chosen) for val, text in options]
         head = Label(label, title=hint) if hint else Label(label)
         groups.append(Div(head, Select(*opts, name=key), cls="filter-group"))
+    # 「匹配」那一栏在旧页面是一枚下拉（模糊／精确），这里换成勾选框：只有两态的
+    # 东西用勾选框，读者一眼看得见开没开。名字必须叫 exact——那是后端读的键。
+    groups.append(Div(
+        Label("匹配", title="按整个检索词精确匹配，不按分词模糊命中。两处例外：归出本体法时"
+              "后端强制精确（换源那一行会写明按哪部法检索），聚合那一路这一栏只约束走 NPC 的那一路"),
+        Input(type="checkbox", name="exact", value="true"),
+        Span("精确匹配整个检索词"), cls="filter-group"))
     dates = Div(
         Label("日期", title="这一维按数据源分两种生效方式：有的由接口自己收窄，"
               "有的只在本轮取回的条目窗口内补筛。本轮哪一路收的是哪一枚日期字段、"
@@ -308,18 +315,52 @@ def _option(val, text, chosen):
     return Option(text, **attrs)
 
 
-#: 筛选栏的六枚下拉。取值域与后端一致（`source` 的取值来自 `SEARCH_SOURCES`，
-#: 由 `tests/test_server_routes.py` 逐键盯），默认值就是旧页面的默认值。
+#: 数据源那一栏的四档。**默认是聚合**——旧页面就是这么定的：单源里 NPC 只有一路，
+#: 冷启动把它限定住，总局与另外四路的命中就全漏了。取值域与后端
+#: `SEARCH_SOURCES` 一致（`tests/test_server_routes.py` 逐键盯那一份）。
+SOURCE_FIELDS = (
+    ("aggregated", "多源聚合", "六个源各取本轮条数那么多条，合并后按权威度排。"
+     "它没有页码：截断发生在合并之后，翻页拿不到下一批"),
+    ("npc", "国家法律法规数据库", "只有法律、行政法规、规章这一层，时效与页码都齐全"),
+    ("chinatax", "国家税务总局", "走 search5 全站层，能按文件标签、时效文本、行业与排序收窄"),
+    ("fgk", "税务法规库", "一次连扫若干页再按本轮条数截断，没有页码"),
+)
+DEFAULT_SOURCE = "aggregated"
+
+#: 「时效」这一根轴在两条链路上是**两套值域**（判据住在 `_ui_filters` 的 docstring，
+#: 不在界面里）：NPC 与聚合发数字状态码，税务总局与法规库发 search5 的时效文本。
+#: 3.64.4 搬这一栏时只留了「现行有效／全部」两档，等于四档与五档都没有入口。
+STATUS_CODES = (("1", "已废止"), ("2", "已修改"), ("3", "现行有效"), ("4", "尚未生效"))
+AGING_TEXTS = ("全文有效", "已修改", "全文失效", "全文废止", "尚未生效")
+STATUS_SCOPE = "只对 NPC 与聚合生效"
+AGING_SCOPE = "只对税务总局与法规库生效"
+
+#: 页码这一维只有两条分支有：聚合按 size×3 截断、法规库一次扫若干页再截断，两路都
+#: 没有 pageNum（后端 `PAGELESS_LAYERS` 同一判据）。控件长在没有这一维的路上，就是
+#: 告诉读者它管得着——3.64.4 那个「省份下拉对搜索结果没有过滤作用」是同一形状。
+PAGEABLE = ("npc", "chinatax")
+PAGELESS_WHY = {
+    "aggregated": "这一层没有页码：聚合是六源各取「本轮条数」那么多条再合并、按权威度"
+                  "排后截断，要一次多看就调大那一栏",
+    "fgk": "这一层没有页码：法规库是一次连扫若干页再按「本轮条数」截断，"
+           "要一次多看就调大那一栏",
+}
+
+#: 筛选栏的六枚控件。取值域与后端 `_search_core` 读的键一致，默认值就是旧页面的默认值。
+#: 「匹配」那一栏发的是 `exact`（勾选框），不是旧页 DOM 里的 `name="type"`——后端没有
+#: 读 `type` 这件事的地方（`tax_type` 是它算出来的键，不是入参），留一枚发不出去的
+#: 控件就是装饰品。
 FILTER_FIELDS = (
     ("scope", "范围", "", (("title", "标题"),
                            ("fulltext", "全文（按全文分词命中，可能偏题）")), "title"),
-    ("type", "匹配", "按整个检索词精确匹配，不按分词模糊命中。两处例外：归出本体法时"
-     "后端强制精确（换源那一行会写明按哪部法检索），聚合那一路这一栏只约束走 NPC 的那一路",
-     (("fuzzy", "模糊"), ("exact", "精确")), "fuzzy"),
-    ("status", "时效", "", (("3", "现行有效"), ("", "全部")), "3"),
+    ("status", "时效", STATUS_SCOPE, STATUS_CODES + (("", "全部（含已废止）"),), "3"),
+    ("aging", "时效（search5）", AGING_SCOPE,
+     tuple((t, t) for t in AGING_TEXTS) + (("", "不筛（含未标注）"),), ""),
     ("sort", "排序", "", (("relevance", "相关度"), ("date", "日期↓")), "relevance"),
+    ("source", "数据源", "", tuple((v, label) for v, label, _ in SOURCE_FIELDS),
+     DEFAULT_SOURCE),
     ("size", "本轮条数", "一次让每个数据源取回多少条。库内命中比这一栏多时用右边的页码翻页；"
-     "聚合那一路是六源各取这么多条再合并、按权威度排后截断，它没有页码",
+     "聚合与法规库那两路没有页码，要一次多看就调大这一栏",
      (("20", "20 条"), ("50", "50 条"), ("100", "100 条")), "20"),
 )
 
@@ -388,49 +429,183 @@ def card_modal_button(item):
                      "hx-target": "#uiModal", "hx-swap": "innerHTML"})
 
 
+def result_items(result):
+    """这一轮交回的条目清单。
+
+    **两个键都得读**：单源那三条分支交回 `results`，聚合层交回 `items`
+    （`tax_aggregator.aggregate_search` 的键名与别几路不同，旧页面也是
+    `result.results || result.items` 两键都读）。只读 `results`＝数据源默认那一档
+    （聚合）整片空态，而且不报错，只显示「没有检索到」——把「取到了但键名不对」
+    读成「库里没有」，是最坏的一类错。
+    """
+    return (result or {}).get("results") or (result or {}).get("items") or []
+
+
+def result_total(result):
+    """这一轮的条数，同样两键。聚合一侧只有 `total_items`。"""
+    result = result or {}
+    for key in ("total", "total_items"):
+        if result.get(key) is not None:
+            return result[key]
+    return None
+
+
+def junk_kept(items):
+    """按共用词表剔掉垃圾标题的条目，交回（留下的，被剔的）。
+
+    判据不住在界面里——用 `tax_related.is_garbage_result`，与「相关网页」那一路同一
+    张词表（3.64.7 把旧页面那份 `_GARBAGE_TITLES` 并了进去）。剔了多少必须说出来：
+    不写就有「库内命中 30 条、界面 27 条」这种对不上的数。
+    """
+    import tax_related
+
+    keep, drop = [], []
+    for it in items or []:
+        (drop if tax_related.is_garbage_result(it.get("url", "") or "",
+                                              it.get("title", "") or "") else keep).append(it)
+    return keep, drop
+
+
 def results_fragment(data):
     """`POST /ui/results` 的片段：结果上方的说明行 + 卡片（或一句空态）。"""
-    result = (data or {}).get("result") or {}
-    items = result.get("results") or []
-    if not items:
-        return _empty_state(data or {}, result)
-    cards = [result_card(it) for it in items]
-    return Div(_meta_bar(data or {}, result),
+    data = data or {}
+    result = data.get("result") or {}
+    items = result_items(result)
+    kept, dropped = junk_kept(items)
+    if not kept:
+        return _empty_state(data, result, dropped=len(dropped), had_items=bool(items))
+    cards = [result_card(it) for it in kept]
+    return Div(_meta_bar(data, result, dropped=len(dropped), counted=len(items)),
                Div(*cards, cls="results-area"),
-               Div(id="uiResultsEnd"))
+               Div(*_page_controls(data, result), id="uiResultsEnd"))
 
 
-def _meta_bar(data, result):
+def _page_controls(data, result):
+    """页码那一行。只在真吃 page 的那两路长出来（判据见 `PAGEABLE`）。
+
+    当前页码与每页条数用**后端回交的那两枚**（`_search_core` 顶层的 `page`/`size`），
+    走的是哪一路也用后端回交的 `effective_source`，都不拿表单自己填的值充数——请求里
+    的 page 可能在没有这一维的那一路被丢掉，而 sta 专题／境外专题会让实际那一层与
+    读者点的那一源不同名（换层时页码的有无跟着实际那一层走）。
+    """
+    source = str(data.get("effective_source") or data.get("source")
+                 or DEFAULT_SOURCE)
+    if source not in PAGEABLE:
+        why = PAGELESS_WHY.get(source)
+        return [Div(esc(why), cls="meta-note")] if why else []
+    page = _as_int(data.get("page"), 1)
+    size = _as_int(data.get("size"), 20) or 20
+    total = _as_int(result_total(result), 0)
+    last = max(1, -(-total // size)) if total else None
+    out = [Button("‹ 上一页", cls="pg-btn", disabled=page <= 1, type="button",
+                  **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                     "hx-include": "#uiQuery, #uiFilters",
+                     "hx-vals": '{"page": %d}' % max(1, page - 1)}),
+           Span("第 %d 页%s" % (page, "／共 %d 页" % last if last else ""),
+                cls="tag tag-count"),
+           Button("下一页 ›", cls="pg-btn", disabled=bool(last and page >= last),
+                  type="button",
+                  **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                     "hx-include": "#uiQuery, #uiFilters",
+                     "hx-vals": '{"page": %d}' % (page + 1)})]
+    return [Div(*out, cls="meta-bar")]
+
+
+def _as_int(value, default=0):
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def meta_rows(data, result):
+    """结果上方那几行说明，**每一枚一行**。
+
+    这些句子的共同点是「整句由后端给，界面只照抄」：哪一源真收窄过日期、哪一层
+    没有页码、准则不在六源覆盖范围——判据都住在引擎里，界面自己判断必错。三枚
+    顶层 note（会计口径／收录范围／境外辖区）原先与 `_routed` 挤在同一行的 `or` 链
+    里，同时给出时只剩第一枚，另外两句「不是税收依据」「取回的是境外立法」就消失了。
+    """
+    data = data or {}
+    result = result or {}
+    out = []
+    for note, icon in ((result.get("_routed"), "🧭"),
+                       (data.get("accounting_note"), "📘"),
+                       (data.get("legislative_note"), "📗"),
+                       (data.get("overseas_note"), "🌐"),
+                       (result.get("_page_note"), "📄"),
+                       (result.get("_date_note"), "📅"),
+                       (result.get("_count_note"), "📋"),
+                       (result.get("degraded_note"), "⚠️"),
+                       (result.get("_fetch_failed"), "⚠️")):
+        if note:
+            out.append("%s %s" % (icon, esc(note)))
+    win = (result.get("_date_filter") or {}).get("local_window") or {}
+    for src, cell in win.items():
+        if not cell.get("got"):
+            continue          # 这一源本轮没取回条目，列出来只会被读成「筛到 0 条」
+        short = (SOURCES.get(src) or {}).get("short") or src
+        out.append("📊 日期补筛 · %s：取回 %s 条，区间内 %s 条，区间外剔除 %s 条，"
+                   "无日期保留 %s 条"
+                   % (short, esc(cell.get("got")), esc(cell.get("in_range")),
+                      esc(cell.get("out_of_range")), esc(cell.get("no_date"))))
+    return out
+
+
+def _meta_bar(data, result, dropped=0, counted=0):
     tags = [Span("🎯 " + esc(data.get("intent_label") or "未归类"),
                  cls="tag tag-intent"),
             Span("📂 " + esc(data.get("keyword") or ""), cls="tag tag-source"),
-            Span("📋 共 %s 条" % esc(result.get("total")), cls="tag tag-count")]
+            Span("📋 共 %s 条" % esc(result_total(result)), cls="tag tag-count")]
+    if result.get("_from_cache"):
+        tags.append(Span("· 这一趟是六小时内的缓存", cls="tag tag-time"))
+    if dropped:
+        tags.append(Span("已剔除 %d 条无关条目（游戏／破解／下载一类，词表见 "
+                         "references/source_defects.md）" % dropped, cls="tag tag-time"))
     rows = [Div(*tags, cls="meta-bar")]
-    note = (result.get("_routed") or data.get("overseas_note")
-            or data.get("accounting_note") or data.get("legislative_note"))
-    if note:
-        rows.append(Div(Strong("⚑ "), esc(note), cls="meta-note"))
-    if result.get("_page_note"):
-        rows.append(Div(esc(result["_page_note"]), cls="meta-note"))
-    if result.get("_count_note"):
-        rows.append(Div(esc(result["_count_note"]), cls="meta-note"))
-    if result.get("degraded_note"):
-        rows.append(Div("⚠️ " + esc(result["degraded_note"]), cls="meta-note"))
+    for line in meta_rows(data, result):
+        rows.append(Div(line, cls="meta-note"))
+    if counted and counted != len(result_items(result)):
+        rows.append(Div("清单里另有 %d 枚没有标题" % (counted - len(result_items(result))),
+                        cls="meta-note"))
     return Div(*rows)
 
 
-def _empty_state(data, result):
+def _empty_state(data, result, dropped=0, had_items=False):
+    """空态。成因有五种，越靠近真相越先看（旧页面 renderResults 那段的次序）。
+
+    「第 N 页超出总页数」原先没有这一档：总数与每页条数都是后端交回的，这一件事
+    本地就能定，读成「库里没有」就是把翻页翻过了头说成没货。
+    """
     keyword = esc(data.get("keyword") or "")
-    hints = [P("没有检索到「%s」相关的政策。" % keyword, cls="hero-subtitle"),
-             P("换更短的关键词试试；或者切到「聚合」一次问六路数据源。",
-               cls="hero-subtitle")]
+    page = _as_int(data.get("page"), 1)
+    size = _as_int(data.get("size"), 20) or 20
+    total = _as_int(result_total(result), 0)
+    head = []
+    if page > 1 and total and page > max(1, -(-total // size)):
+        last = max(1, -(-total // size))
+        return Div(Div(
+            P("第 %d 页超出总页数。" % page, cls="hero-subtitle"),
+            P("这一轮共 %s 条、每页 %d 条，最后一页是第 %d 页。退回第 %d 页，"
+              "或把「本轮条数」调大一次多取。" % (esc(result_total(result)), size, last, last),
+              cls="hero-subtitle"),
+            cls="empty-state"), id="uiResultsBody")
     if result.get("_fetch_failed"):
-        hints.insert(0, P("⚠️ 这一轮没取到数据，不代表库里没有——换一路或稍后再试。",
-                          cls="meta-note"))
+        head.append(P("⚠️ 这一轮没取到数据：这不是「库里没有」，是这一趟没取回来。"
+                      "可稍后重试，或换一路数据源。", cls="meta-note"))
     if result.get("_error"):
         # 面板那一侧的「读者的输入不对」走 200＋片段（htmx 不交换 4xx），话术
         # 由服务端交回，这里只负责把它显出来，不改一个字。
-        hints.insert(0, P("⚠️ " + esc(result["_error"]), cls="meta-note"))
+        head.append(P("⚠️ " + esc(result["_error"]), cls="meta-note"))
+    why = result.get("_filter_note") or result.get("_empty_reason")
+    if why:
+        head.append(P(esc(why), cls="meta-note"))
+    if dropped and had_items:
+        head.append(P("取回的 %d 条全被无关标题词表剔掉了——换更具体的关键词，"
+                      "或看上面那行剔除说明。" % dropped, cls="meta-note"))
+    hints = head + [P("没有检索到「%s」相关的政策。" % keyword, cls="hero-subtitle"),
+                    P("换更短的关键词试试；或者切到「聚合」一次问六路数据源。",
+                      cls="hero-subtitle")]
     return Div(Div(*hints, cls="empty-state"), id="uiResultsBody")
 
 

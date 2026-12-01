@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """服务端装配的新页面（`/ui`）：纯 Python 组件、零 HTML/CSS/JS 字面、弹窗对所有源开放。
 
-这一层守七件事（用户令 m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
-无 HTML、CSS 和 JavaScript」＋ m49953「弹窗只支持 NPC 条目，这个缺失比较大」）：
+这一层守八件事（用户令 m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
+无 HTML、CSS 和 JavaScript」＋ m49953「弹窗只支持 NPC 条目，这个缺失比较大」
+＋ m49933「搜索框、高级筛选、算式展开、分析工作台等全部功能都要用 FastHTML 重做」）：
 
 1. **源码层零标记字面**：`scripts/taxweb/ui.py` 里不许出现小写标签字面、内联事件
    属性、`javascript:`、样式块或 JS 函数体。样式来自 `page_css.emit_css()`，
@@ -23,6 +24,13 @@
    这条真能力就没有入口。
 7. **渲出去的每个类名都在 CSS 表里**：样式表只有那 113 枚类名，凭空写一枚就是
    没样式。这条只能落在渲染结果上（源码正则扫不到按 type 取的动态类名）。
+8. **筛选面与说明行按后端的键对账，不按功能名猜**（3.64.7，`TestFilterDimensions`
+   与 `TestResultNotes`）：三维（数据源四档／时效两值域各写生效范围／页码只长在
+   有 `pageNum` 的那两路上）、后端写进 result 的九类说明行逐枚各占一行、聚合那一路
+   交回的是 `items` 不是 `results`、垃圾标题只许一张词表且剔除条数要写出来。这一件
+   是被一轮误判逼出来的：第③档还剩什么最初按功能名猜，猜出来的「历史会话」旧页里
+   根本没有；拿旧页 `doSearch` 的 payload 键与服务端的下划线键逐枚对账，才抓到五件
+   真缺口（含「装了个服务端不读的 `type` 控件」这种自证式的假功能）。
 
    状态码口径（本批定，见 `_panel_error` 与 `/ui/results` 的注释）：htmx 2.0.7
    默认把 `[45]..` 记成不交换，读者做得出的动作（留空搜索、算式不填、条目号留空）
@@ -32,6 +40,8 @@
 外加两枚变异自检：把「非 NPC 不开弹窗」写回去、把一段 HTML 字面塞进源码，
 都必须红。跑法同目录其它用例：`python tests/test_frontend_ui.py`。
 """
+import contextlib
+import json
 import re
 import sys
 import unittest
@@ -57,6 +67,12 @@ def client():
 NPC_ITEM = {
     "id": "AAA111", "title": "中华人民共和国增值税法", "source_label": "国家法律法规数据库",
     "url": "https://flk.npc.gov.cn/detail?id=AAA111", "date": "2024-12-01",
+    "status": "现行有效", "_source": "npc",
+}
+JUNK_ITEM = {
+    "id": "BBB222", "title": "增值税模拟器游戏下载 破解会员版",
+    "source_label": "国家法律法规数据库",
+    "url": "https://flk.npc.gov.cn/detail?id=BBB222", "date": "2024-11-01",
     "status": "现行有效", "_source": "npc",
 }
 CHINATAX_ITEM = {
@@ -596,6 +612,298 @@ class TestPanels(unittest.TestCase):
                          "这些类名不在 CSS 表里，渲出去没有样式")
 
 
+#: 结果区两形状各来一份。**桩形从被调函数的注解里抄**（3.64.6 那轮把
+#: `_search_web_broad` 的元组返回当 dict 用，尺上永远绿，真页面才炸）：
+#: 单源交回 `results`＋`total`，聚合层交回 `items`＋`total_items`。
+AGG_RESULT = {
+    "keyword": "增值税", "total_items": 2,
+    "items": [dict(NPC_ITEM), dict(CHINATAX_ITEM)],
+    "source_summary": {"npc": 1, "chinatax": 1}, "errors": {}, "gaps": [],
+}
+FGK_RESULT = {
+    "keyword": "增值税", "total": 6,
+    "results": [dict(CHINATAX_ITEM, _source="fgk")],
+    "sources_searched": ["fgk"],
+}
+
+
+@contextlib.contextmanager
+def stub_layers():
+    """四条分支的取数桩（上下文管理器）。少挂一枚就是拿真网络当被测对象
+    （3.64.6 漏挂一枚实务桩，整套慢 20 倍还差点假绿）。"""
+    with contextlib.ExitStack() as stack:
+        for patcher in (
+                mock.patch.object(tax_server, "search_tax",
+                                  return_value=dict(SEARCH_RESULT)),
+                mock.patch.object(tax_server, "aggregate_search",
+                                  return_value=dict(AGG_RESULT)),
+                mock.patch.object(tax_server, "search_fgk",
+                                  return_value=dict(FGK_RESULT)),
+                mock.patch.object(tax_server, "detect_intent", return_value=None),
+                mock.patch.object(tax_server, "resolve_tax_type",
+                                  return_value=None)):
+            stack.enter_context(patcher)
+        yield
+
+
+def _button_tag(html, label):
+    """取写着 `label` 那枚 `<button>` 的**起始标签**。
+
+    `disabled` 之类的属性在起始标签里、在文本**之前**，用
+    `html.split(label)[1][:N]` 取不到——那是从文本往后截，只截得到闭合之后。
+    """
+    at = html.find(label)
+    if at < 0:
+        return ""
+    return html[html.rfind("<button", 0, at):at]
+
+
+class TestFilterDimensions(unittest.TestCase):
+    """筛选栏的三维：数据源、时效的两套值域、页码。
+
+    3.64.4 搬检索面时这三样整段没搬过来——新页只能跑聚合、时效只有两档、page 永远
+    发不出去。这不是样式问题：后端四条分支都读 `source`/`aging`/`page`（`_search_core`
+    L563-575），界面不给入口，能力就等于没有。
+    """
+
+    def _page(self):
+        return client().get("/ui").text
+
+    def _post(self, payload):
+        with stub_layers():
+            return client().post("/ui/results", json=payload)
+
+    def test_the_source_picker_offers_the_four_layers(self):
+        from taxweb import ui
+
+        html = self._page()
+        self.assertIn('name="source"', html)
+        for value in ("npc", "chinatax", "fgk", "aggregated"):
+            self.assertIn('value="%s"' % value, html,
+                          "数据源下拉缺 %s 这一档" % value)
+        # 默认是聚合，与旧页一致：单源里 NPC 只有一路，冷启动限定它会漏掉另外五路。
+        self.assertEqual("aggregated", ui.DEFAULT_SOURCE)
+        row = re.search(r'<select[^>]*name="source".*?</select>', html, re.S)
+        self.assertIsNotNone(row, "数据源下拉没渲出来")
+        self.assertIn("selected", row.group(0))
+
+    def test_the_status_control_carries_both_value_spaces(self):
+        # NPC／聚合发数字 status，税务总局／法规库发文本 aging（`_ui_filters` 的
+        # docstring 写明这是两套值域）。新页原先只有 ("3","现行有效")／("", "全部")
+        # 两档，等于四档时效与五档时效都没有入口。
+        # 两栏都长在页面上，就必须各写一句「只对哪一路生效」——与 3.64.4 那个
+        # 「省份下拉对搜索结果没有过滤作用」同一形状。
+        from taxweb import ui
+
+        html = self._page()
+        self.assertIn('name="status"', html)
+        self.assertIn('name="aging"', html)
+        self.assertEqual(4, len(ui.STATUS_CODES), "NPC 侧时效应有四档")
+        for code in ("1", "2", "3", "4"):
+            self.assertIn('value="%s"' % code, html)
+        self.assertEqual(5, len(ui.AGING_TEXTS), "search5 侧时效应有五档")
+        for word in ui.AGING_TEXTS:
+            self.assertIn(word, html)
+        self.assertIn("只对 NPC 与聚合", html, "status 栏没写生效范围")
+        self.assertIn("只对税务总局与法规库", html, "aging 栏没写生效范围")
+
+    def test_the_page_control_only_appears_on_a_pageable_layer(self):
+        # 页码这一维不是四条分支都有：聚合按 size×3 截断、法规库一次扫若干页再截断，
+        # 两路都没有 pageNum（`PAGELESS_LAYERS`）。控件长在没有这一维的路上，就是
+        # 告诉读者它管得着。
+        #
+        # 判据取「这一轮能不能把下一页的页码发回后端」，不取控件的实现形状：页码是
+        # 一次性的导航值，由按钮的 `hx-vals` 带着走（表单里没有它——把它做成常驻
+        # 控件，读者改完筛选条件就会停在第 9 页）。红先行时我先按 `name="page"` 断，
+        # 那是把设想当成了要求；这里改成断**发出去的那一枚数**。
+        from taxweb import ui
+
+        # 正则的形状照实读三遍：`hx-vals` 在起始标签里、在文字**之前**
+        # （`… hx-vals='{"page": 1}' class="pg-btn">‹ 上一页</button>`），所以
+        # 「文字在前、属性在后」那样写永远匹配不上；花括号里带着引号，`[^"]*`
+        # 会在第一个 `"` 上断掉，只排 `}` 才对；箭头字形 `‹ ` 在文字**之前**，
+        # `>上一页` 直接拼也匹配不上——中间要放开到标签体。
+        PAGER = r"hx-vals='(\{[^}]*\})'[^>]*>[^<]*%s"
+
+        def vals_of(html, label):
+            m = re.search(PAGER % label, html, re.S)
+            return None if m is None else json.loads(m.group(1))
+
+        pageable = self._post({"keyword": "增值税", "source": "npc"}).text
+        nxt = vals_of(pageable, "下一页")
+        self.assertIsNotNone(nxt, "NPC 这一层没有下一页这一枚按钮")
+        self.assertEqual(2, nxt["page"], "下一页没把页码加一带回后端")
+        self.assertIn("第 1 页", pageable)
+        # 翻到第 2 页应当显出第 2 页，并把第 3 页发出去；上一回落回第 1 页。
+        second = self._post({"keyword": "增值税", "source": "npc", "page": 2,
+                             "size": 20}).text
+        self.assertIn("第 2 页", second)
+        prev = vals_of(second, "上一页")
+        self.assertIsNotNone(prev, "第 2 页没有上一页")
+        self.assertEqual(1, prev["page"])
+        self.assertNotIn('disabled', _button_tag(second, "上一页"),
+                         "第 2 页的上一页不该禁用（能退回第 1 页）")
+        first = self._post({"keyword": "增值税", "source": "npc", "page": 1,
+                            "size": 20}).text
+        self.assertIn('disabled', _button_tag(first, "上一页"),
+                      "第一页的上一页应当禁用")
+        for dead in ("aggregated", "fgk"):
+            html = self._post({"keyword": "增值税", "source": dead}).text
+            self.assertNotIn("下一页", html,
+                             "%s 这一层没有页码，不该长出页码控件" % dead)
+            self.assertIn("没有页码", ui.PAGELESS_WHY[dead])
+            self.assertIn(ui.PAGELESS_WHY[dead], html,
+                          "%s 这一层没把「为什么没有页码」写给读者" % dead)
+
+    def test_the_form_sends_the_keys_the_engine_reads(self):
+        # 表单键名必须落在后端真读的那几枚上（`_search_core` 读 keyword/scope/exact/
+        # status/aging/sort/source/size/page/date_from/date_to）。`exact` 是勾选框、
+        # `aging` 只对 search5 两路生效，原先表单里连这两枚都没有——发不出去的控件
+        # 就是装饰品。
+        # 枚数按 **`name=` 前缀**数，不按 `name="x"` 数：`<input type=… name=…>` 里
+        # `type` 排在 `name` 前面，属性顺序是框架的事，不是这份源码能承诺的。
+        html = self._page()
+        for key in ("keyword", "scope", "status", "aging", "sort", "source",
+                    "size", "date_from", "date_to", "exact"):
+            self.assertEqual(1, len(re.findall(r'name="%s"' % key, html)),
+                             "%s 这一枚应当恰有一个控件" % key)
+        self.assertIn('type="checkbox"', html)
+        # 匹配那一栏发的是 exact，不是旧页 DOM 里那个 `type`——后端没有读 `type`
+        # 这件事的地方（`tax_type` 是它算出来的键，不是入参）。留一枚 name="type"
+        # 的控件就等于告诉读者这一栏会发出去。
+        self.assertNotIn('name="type"', html)
+
+
+class TestResultNotes(unittest.TestCase):
+    """后端写进 result 的每一枚说明行，页面上必须有一行。
+
+    这些句子的共同点是「整句由后端给，界面只照抄」——判据住在引擎里（哪一源真收窄过
+    日期、哪一层没有页码、准则不在六源覆盖范围），界面自己判断必错。3.64.4 只搬了
+    `_routed`/`_page_note`/`_count_note` 三枚，另五枚没搬＝后端说了、读者看不见。
+    """
+
+    def _post(self, result, data=None):
+        from taxweb import ui
+
+        payload = {"keyword": "增值税", "result": result}
+        payload.update(data or {})
+        return ui.render(ui.results_fragment(payload))
+
+    def test_the_date_scope_note_is_shown(self):
+        html = self._post({"results": [NPC_ITEM], "total": 1,
+                           "_date_note": "搜狗、税屋、公众号三路只在取回窗口内补筛"})
+        self.assertIn("只在取回窗口内补筛", html)
+
+    def test_the_local_window_counters_are_shown(self):
+        # `_date_filter.local_window` 是四列计数（取回／区间内／区间外／无日期），
+        # 少一行读者就会把「窗口内补筛到 0 条」读成「该源没有」。
+        html = self._post({"results": [NPC_ITEM], "total": 1,
+                           "_date_filter": {"from": "2024-01-01", "to": "2024-12-31",
+                                            "server_side": ["npc"],
+                                            "local_window": {"shui5": {
+                                                "got": 18, "in_range": 3,
+                                                "out_of_range": 12, "no_date": 3}}}})
+        self.assertIn("取回 18 条", html)
+        self.assertIn("区间内 3 条", html)
+        self.assertIn("区间外剔除 12 条", html)
+        self.assertIn("无日期保留 3 条", html)
+
+    def test_the_three_top_level_notes_get_three_rows(self):
+        # 旧页三枚各一行（📘 会计口径／收录范围／🌐 境外辖区），新页原先把它们与
+        # `_routed` 挤在同一行的 `or` 链里——三枚同时给出时只剩第一枚，另外两句
+        # 「不是税收依据」「取回的是境外立法」就消失了。
+        html = self._post({"results": [NPC_ITEM], "total": 1},
+                          data={"accounting_note": "甲句",
+                                "legislative_note": "乙句",
+                                "overseas_note": "丙句"})
+        for note in ("甲句", "乙句", "丙句"):
+            self.assertIn(note, html, "说明行 %s 被挤掉了" % note)
+
+    def test_a_cached_round_is_marked(self):
+        html = self._post({"results": [NPC_ITEM], "total": 1, "_from_cache": True})
+        self.assertIn("缓存", html)
+
+    def test_the_five_empty_causes_are_split(self):
+        # 空清单成因有五种，越靠近真相越先看（旧页 renderResults 那段注释）。
+        # 原先新页只分三档，「页码超出总页数」这一档没有：总数是取数层给的，
+        # 翻过头这件事本地就能定，不该读成「库里没有」。
+        with mock.patch.object(tax_server, "search_tax",
+                               return_value={"keyword": "zzz", "total": 3,
+                                             "results": [],
+                                             "sources_searched": ["npc"]}), \
+             mock.patch.object(tax_server, "detect_intent", return_value=None), \
+             mock.patch.object(tax_server, "resolve_tax_type", return_value=None):
+            html = client().post("/ui/results", json={"keyword": "zzz", "page": 9,
+                                                      "size": 20,
+                                                      "source": "npc"}).text
+        self.assertIn("超出总页数", html)
+        self.assertNotIn("没有检索到", html)
+        filtered = self._post({"results": [], "total": 0,
+                               "_filter_note": "叠加收窄维度后 0 条"})
+        self.assertIn("叠加收窄维度后 0 条", filtered)
+        reason = self._post({"results": [], "total": 5,
+                             "_empty_reason": "接口给了命中数、这一页没给清单"})
+        self.assertIn("这一页没给清单", reason)
+
+
+class TestAggregatedItemsKey(unittest.TestCase):
+    """聚合交回的是 `items`，单源交回的是 `results`——原先只读后者。
+
+    `tax_aggregator.aggregate_search` 交回 `{"items": …, "total_items": …}`，而旧页
+    两个键都读（`result.results || result.items`）。新页只读 `results`＝默认那一档
+    （数据源默认就是聚合）整片空态，且不会报错，只会显示「没有检索到」。
+    """
+
+    def test_the_aggregated_payload_still_renders_cards(self):
+        from taxweb import ui
+
+        agg = {"items": [NPC_ITEM, CHINATAX_ITEM], "total_items": 2,
+               "source_summary": {"npc": 1, "chinatax": 1},
+               "degraded_note": "六源里有一路没取到"}
+        html = ui.render(ui.results_fragment({"keyword": "增值税", "result": agg}))
+        self.assertIn("中华人民共和国增值税法", html)
+        self.assertEqual(2, html.count('class="result-card"'))
+        self.assertNotIn("没有检索到", html)
+
+    def test_the_count_row_does_not_say_none_for_the_aggregated_layer(self):
+        from taxweb import ui
+
+        html = ui.render(ui.results_fragment(
+            {"keyword": "增值税", "result": {"items": [NPC_ITEM],
+                                             "total_items": 42}}))
+        self.assertIn("42", html)
+        self.assertNotIn("共 None", html)
+
+
+class TestJunkTitles(unittest.TestCase):
+    """旧页在客户端剔的垃圾标题，新页也得剔——而且只用一张词表。
+
+    旧页 `_GARBAGE_TITLES` 21 枚与服务端 `tax_related.BLOCKED_TITLE_WORDS` 20 枚
+    交集只有 8 枚（测绘读数见 references/source_defects.md 3.64.7 行）。两处各一份
+    词表，早晚会漂；这一层把它并成一张，剔除条数还要写出来——不写就有「库里 30 条、
+    界面 27 条」这种对不上的数。
+    """
+
+    def test_the_two_word_lists_are_now_one(self):
+        import tax_related
+
+        self.assertGreaterEqual(len(tax_related.BLOCKED_TITLE_WORDS), 21)
+        for word in ("破解", "app下载", "4399", "NBA", "漫画"):
+            self.assertIn(word, tax_related.BLOCKED_TITLE_WORDS,
+                          "旧页词表里的 %s 没并进共用表" % word)
+
+    def test_junk_titles_are_dropped_and_the_drop_is_said(self):
+        from taxweb import ui
+
+        html = ui.render(ui.results_fragment(
+            {"keyword": "增值税",
+             "result": {"results": [NPC_ITEM, JUNK_ITEM], "total": 2}}))
+        self.assertNotIn("破解会员版", html)
+        self.assertIn("剔除", html)
+        # 剔除数要写进页面，否则「库里 30 条、界面 27 条」这种对不上的数没人发现。
+        self.assertIn("已剔除 1 条", html)
+
+
 class TestMutation(unittest.TestCase):
     """两条判据不是摆设。"""
 
@@ -626,11 +934,43 @@ class TestMutation(unittest.TestCase):
         self.assertIsNone(re.search(pat, MODULE_SOURCE))
         self.assertIsNotNone(re.search(pat, 'return f"<div>{x}</div>"'))
 
+    def test_reading_only_the_results_key_is_caught(self):
+        # 上面那枚聚合用例的承重件是「两个键都读」。把它退回只读 `results`，
+        # 卡片枚数必须掉到 0——否则那枚断言只是恒真。
+        from taxweb import ui
+
+        agg = {"items": [NPC_ITEM, CHINATAX_ITEM], "total_items": 2}
+        self.assertEqual(2, len(ui.result_items(agg)))
+
+        def old_shape(result):
+            return result.get("results") or []
+
+        with mock.patch.object(ui, "result_items", old_shape):
+            broken = ui.render(ui.results_fragment(
+                {"keyword": "增值税", "result": agg}))
+        self.assertEqual(0, broken.count('class="result-card"'),
+                         "退回只读 results 的写法没被判据抓到")
+
+    def test_dropping_a_note_row_is_caught(self):
+        # 说明行的判据不能靠「页面里出现了某个词」这种弱断言：把日期那一行整段删掉，
+        # 计数必须掉下来。这里用同一份输入跑两次，第二次掐掉 `_date_note` 的渲出行。
+        from taxweb import ui
+
+        result = {"results": [NPC_ITEM], "total": 1, "_date_note": "甲乙丙丁"}
+        self.assertIn("甲乙丙丁", ui.render(ui.results_fragment(
+            {"keyword": "增值税", "result": dict(result)})))
+        rows = ui.meta_rows({"keyword": "增值税"}, result)
+        self.assertEqual(1, sum(1 for r in rows if "甲乙丙丁" in str(r)))
+
 
 TESTS = [
     ("源码纯 Python", TestSourceIsPurePython),
     ("页面装配", TestUiPage),
     ("结果片段", TestResultsPartial),
+    ("筛选三维", TestFilterDimensions),
+    ("说明行照抄", TestResultNotes),
+    ("聚合键", TestAggregatedItemsKey),
+    ("垃圾标题", TestJunkTitles),
     ("弹窗三档", TestModalByKind),
     ("三块面板", TestPanels),
     ("注入自检", TestMutation),

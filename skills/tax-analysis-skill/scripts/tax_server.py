@@ -769,6 +769,10 @@ def _search_core(data):
         # 请求体里的 size 可能被取值域闸门拦下、page 可能在没有这一维的那两路被丢掉。
         "size": size,
         "page": page,
+        # 这一轮**实际**在哪一路取数也回交：sta 专题会换层、境外专题会换成全站层，
+        # 界面若拿表单自己填的 source 去决定「该不该长页码控件」，换层那两档就判错。
+        "source": source,
+        "effective_source": effective,
         "intent": intent,
         "province": province,
         "intent_label": INTENT_LABELS.get(intent, intent),

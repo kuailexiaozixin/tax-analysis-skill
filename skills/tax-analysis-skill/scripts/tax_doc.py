@@ -39,6 +39,11 @@ _BLOCKED_TITLE_WORDS = [
     "娱乐", "八卦", "明星", "综艺", "电影", "电视剧",
     "体育", "彩票", "竞彩", "博彩",
     "小说", "漫画", "动漫",
+    # 与 `tax_related.BLOCKED_TITLE_WORDS` 逐枚同步（3.64.7 并表，见 source_defects
+    # 3.64.7 行）。`tests/test_doc_contract.py::TestJunkWordListsStayOneList` 盯这份
+    # 镜像：两处各写一张词表，早晚会漂——漂了就有「同一份检索两个入口给两张清单」。
+    "攻略", "视频", "下载", "app下载", "安装", "破解",
+    "会员", "充值", "美女", "足球", "NBA", "4399", "7k7k",
 ]
 
 

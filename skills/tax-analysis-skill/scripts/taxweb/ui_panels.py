@@ -128,6 +128,25 @@ def _btn(label, route, target, method="get", extra=None):
     return Button(label, type="button", cls="tab-btn", **attrs)
 
 
+#: 占位件的两枚类名。`.wb-loading` 在本仓 CSS 表里；`htmx-indicator` 不在——它由
+#: htmx 自己在运行时注入（vendor 件 `includeIndicatorStyles:!0` 实测），样式表里
+#: 写它是重复。`tests/test_frontend_ui.py` 的类名对账闸认这两枚是「有风格的」。
+PENDING_ID = "wbPending"
+
+
+def pending_slot(pid=PENDING_ID):
+    """取数中的占位一句。
+
+    旧页面每处取数都先写 `loading-spinner` 占位再覆盖；这一版一次点击就是一次
+    请求，慢的时候（取证、生成底稿要跑真检索）画面若不动，读者只会以为按钮坏了。
+    挂法用声明式属性：面板容器上写 `hx-indicator="#wbPending"`，htmx 在请求期间给
+    这枚元素加 `htmx-request`，样式由 htmx 注入的那两条规则负责显形——不写一行脚本。
+    占位放在**交换目标之外**：放 `#wbOut` 里面会在第一次结果回来后跟着被换掉，
+    下一次点击就没有指示器可指了。
+    """
+    return Div("正在取数，请稍候……", cls="wb-loading htmx-indicator", id=pid)
+
+
 # ── 智能引导 ────────────────────────────────────────────────────────────────
 
 def _choice_group(field, items, chosen, state):
@@ -209,7 +228,9 @@ def guide_fragment(step, state, quick_types=()):
             Div(Div(head, cls="step-question"), grid, cls="gp-body"),
             Div(tail, cls="gp-footer"),
             Div(*chips, cls="meta") if chips else "",
-            cls="guidance-panel", id="guidePanel"))
+            cls="guidance-panel", id="guidePanel",
+            **{"hx-indicator": "#guidePending"}),
+        pending_slot("guidePending"))
 
 
 def _label_of(key):
@@ -329,7 +350,9 @@ def calc_view(skeletons, note="", picked=0, form=None, result=None):
                  Div(esc(note or ""), cls="calc-note"),
                  cls="gp-body", id="calcForm"),
             foot,
-            cls="guidance-panel", id="calcPanel"))
+            cls="guidance-panel", id="calcPanel",
+            **{"hx-indicator": "#calcPending"}),
+        pending_slot("calcPending"))
 
 
 def _row_count(idx, values, rows, params):
@@ -455,8 +478,16 @@ def _tab_buttons(active, state):
     return Div(*cells, cls="wb-tabs")
 
 
-def wb_fragment(pane="analysis", state=None, template_keys=(), result=None):
-    """工作台。六页各摆自己的输入面与按钮，输出落在同一个 `#wbOut`。"""
+def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
+                template_missing=None):
+    """工作台。六页各摆自己的输入面与按钮，输出落在同一个 `#wbOut`。
+
+    `template_keys` 交回的是 `api_analysis_templates` 那批 `{key,title}` 字典而不是
+    一串键名——旧页下拉的 label 写的是 `title`，用键名渲出去读者看到的是一排英文
+    （`analysis`／`fill_blank`），得自己猜哪一份是「分析六段式」。`template_missing`
+    同理：旧页取到清单先看缺档，非空就把那句话写在正文里，不等读者点「看正文」才
+    撞见。两者都留默认值，路由没取到清单时面板照常渲。
+    """
     state = dict(state or {})
     pane = pane if pane in dict(WB_PANES) else "analysis"
     if pane == "analysis":
@@ -568,14 +599,26 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None):
         ]
     else:
         keys = list(template_keys or ())
+        pairs = []
+        for t in keys:
+            if isinstance(t, dict):
+                pairs.append((t.get("key") or "", t.get("title") or t.get("key") or ""))
+            else:
+                pairs.append((t, t))
         fields = [
             P("十一个成稿模板。选一份看正文；模板里的方括号是待填项，不是已填内容。",
               cls="wb-hint"),
             Div(Label("模板", cls="wb-label"),
-                _sel("key", [(k, k) for k in keys], state.get("key") or ""),
+                _sel("key", pairs, state.get("key") or ""),
                 _btn("看正文", "/ui/wb/template", "#wbOut", method="post",
                      extra={"hx-include": "closest .wb-panel"}), cls="wb-row"),
         ]
+        missing = [str(x) for x in (template_missing or [])]
+        if missing:
+            # 旧页取到清单先看这一档：缺小节的模板点了「看正文」只会回一句服务端原话，
+            # 提前写明比让读者一枚枚试出来省事。
+            fields.append(Div("模板文件缺这些小节：%s" % esc("、".join(missing)),
+                              cls="wb-err"))
     return Div(
         Div(Div(H3("分析工作台"),
                 _btn("✕", "/ui/panel/close?slot=wbSlot", "#wbSlot"),
@@ -583,8 +626,12 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None):
             _tab_buttons(pane, {k: v for k, v in state.items()
                                 if k in ("preset", "tool", "key")}),
             Form(*fields, cls="wb-pane on", id="wbPane"),
+            # 占位件在 `#wbOut` 之外：写在里面第一次结果回来就跟着被换掉，
+            # 下一次点击再没有指示器可指。
+            pending_slot(),
             Div(render(result) if result else "", cls="wb-out", id="wbOut"),
-            cls="guidance-panel wb-panel", id="wbPanel"))
+            cls="guidance-panel wb-panel", id="wbPanel",
+            **{"hx-indicator": "#" + PENDING_ID}))
 
 
 def carry_fragment(body):

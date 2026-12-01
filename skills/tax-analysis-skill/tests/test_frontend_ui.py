@@ -577,6 +577,10 @@ class TestPanels(unittest.TestCase):
         from taxweb.page_css import emit_css
 
         known = set(re.findall(r"\.([A-Za-z][A-Za-z0-9_-]*)", emit_css()))
+        # htmx 自己那两枚运行时类名除外：vendor 件 `includeIndicatorStyles:!0` 会
+        # 在页面里注入 `.htmx-indicator{opacity:0…}` 与 `.htmx-request .htmx-indicator
+        # {opacity:1…}` 两条规则（仓内实测偏移 50138），把它抄进 CSS 表是重复一份。
+        known |= {"htmx-indicator", "htmx-request"}
         seen = set()
 
         def eat(text):
@@ -1079,6 +1083,72 @@ class TestCarriedAbilities(unittest.TestCase):
         self.assertFalse(ctrl.called, "问询失败还去跑内控，等于拿空 diagnosis 生成制度")
 
 
+class TestCarriedDetails(unittest.TestCase):
+    """旧页三处细节：AI 切段锚、取数占位、模板下拉的标题与缺档。
+
+    这一组是照「旧页做了啥 vs 新页做了啥」逐件对账来的，不是按功能名猜的：
+    旧页 `generateAiInterpret` 用 `text.split(/^##\\s+/gm)`（行首锚），新页
+    `_ai_text` 用 `split("## ")`（无锚）——模型在行中写出 `## ` 时新页会把一句
+    正文剁成假标题；旧页每处取数都先渲 `loading-spinner` 占位，新页零处；旧页
+    模板下拉的 label 是 `title`、且 `missing` 非空时打开就写明，新页 label 用了
+    `key`、`missing` 只在点了「看正文」之后才可能显出来。
+    """
+
+    def test_the_ai_split_anchors_at_line_start(self):
+        from taxweb import ui
+
+        # 行中出现 `## ` 不算新段落：旧页的行首锚在这里只切出一段
+        one = ui.render(ui._ai_text("开头一句 ## 中途出现的记号\n第二段"))
+        self.assertEqual(1, one.count('class="wb-k"'),
+                         "行中的 ## 被当成段落标题，切段锚没照旧页写在行首")
+        # 三级标题不该被当成二级标题剁开
+        three = ui.render(ui._ai_text("### 三级标题\n正文一行"))
+        self.assertEqual(1, three.count('class="wb-k"'),
+                         "### 被 ## 的判据切开，渲出了假标题")
+        ok = ui.render(ui._ai_text("## 第一段\n甲\n\n## 第二段\n乙"))
+        self.assertEqual(2, ok.count('class="wb-k"'))
+
+    def test_a_pending_placeholder_sits_by_every_fragment_button(self):
+        # 旧页每处取数都先写占位；新页一个 `hx-*` 按钮都不该让读者对着不动的画面等
+        html = client().get("/ui").text
+        self.assertIn("wb-loading", html, "页面上没有一处取数占位")
+        pending = client().get("/ui/wb?pane=analysis").text
+        self.assertIn("wb-loading", pending)
+        self.assertIn("htmx-indicator", pending,
+                      "占位没挂成 htmx 的指示器，请求期间不会显形")
+        # 上一句只断占位件自带那个类名；容器若不写 hx-indicator 指过来，htmx 会把
+        # 指示器算到触发按钮身上，样式就跑到按钮上——所以要连属性一起断。
+        self.assertIn('hx-indicator="#wbPending"', pending,
+                      "面板容器没指向占位件，请求期间那句话不会出现")
+        # 类名要在 CSS 表里，否则占位渲出去是隐形的
+        from taxweb.page_css import emit_css
+
+        css = emit_css()
+        self.assertIn(".wb-loading", css)
+        # 弹窗换页也占位：标签条指过去，占位件挂在卡内、正文容器之外
+        with mock.patch.object(tax_server, "_download_and_extract",
+                               return_value=["第一条 为了……"]), \
+             mock.patch.object(tax_server, "fetch_detail", return_value={}):
+            modal = client().get("/ui/modal", params={"kind": "npc",
+                                                      "id": "AAA111",
+                                                      "title": "增值税法"}).text
+        self.assertIn("uiModalPending", modal)
+        self.assertIn('hx-indicator="#uiModalPending"', modal)
+
+    def test_the_template_picker_shows_titles_not_keys(self):
+        r = client().get("/ui/wb", params={"pane": "templates"})
+        self.assertIn("分析六段式", r.text,
+                      "下拉 label 用的是键名，读者看到的是英文")
+        self.assertIn('value="analysis"', r.text)
+
+    def test_a_missing_template_is_said_when_the_pane_opens(self):
+        # 旧页取到清单先看 missing，非空就把那句话写进正文并停止自动载入首份
+        with mock.patch.object(tax_server, "_template_sections",
+                               return_value={"分析六段式": "正文"}):
+            r = client().get("/ui/wb", params={"pane": "templates"})
+        self.assertIn("模板文件缺这些小节", r.text)
+
+
 TESTS = [
     ("源码纯 Python", TestSourceIsPurePython),
     ("页面装配", TestUiPage),
@@ -1087,6 +1157,7 @@ TESTS = [
     ("说明行照抄", TestResultNotes),
     ("聚合键", TestAggregatedItemsKey),
     ("垃圾标题", TestJunkTitles),
+    ("旧页三处细节", TestCarriedDetails),
     ("弹窗三档", TestModalByKind),
     ("三块面板", TestPanels),
     ("旧页三件随行能力", TestCarriedAbilities),

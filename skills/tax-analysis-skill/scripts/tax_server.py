@@ -1767,8 +1767,14 @@ def ui_wb():
     from taxweb import ui_panels as panels
 
     state = _panel_state("")
-    return _panel_html(panels.wb_fragment(state.get("pane") or "analysis", state,
-                                          list(TEMPLATE_KEYS)))
+    # 模板那一栏要显示标题而不是键名，还要在 pane 打开时就把「缺哪几节」写出来——
+    # 旧页是取回清单后直接渲 title，缺节时连首份正文都不自动载入。清单走的是同一个
+    # handler（`_run` 换正文），不在面板里重抄一遍 TEMPLATE_KEYS 的切分口径。
+    listing, _status = _run(api_analysis_templates)
+    return _panel_html(panels.wb_fragment(
+        state.get("pane") or "analysis", state,
+        listing.get("templates") or list(TEMPLATE_KEYS),
+        template_missing=listing.get("missing") or []))
 
 
 @app.get("/ui/wb/example")

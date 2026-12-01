@@ -129,6 +129,8 @@ PROVINCES = (
 #: 点一次标签会把 tab 条连同剩下三枚链接一起换掉，读者再也切不回「原文」。
 MODAL_CARD_ID = "uiModalCard"
 MODAL_BODY_ID = "uiModalBody"
+#: 换页占位件挂在这枚 id 上，由标签条的 `hx-indicator` 指过来。
+MODAL_PENDING_ID = "uiModalPending"
 
 
 def _ident(kind, ident, url, title, source, province=""):
@@ -167,7 +169,15 @@ def _tab_bar(tab, kind, ident, url, title, source, province=""):
                                                      title, source, province),
                                  "hx-target": "#" + MODAL_CARD_ID,
                                  "hx-swap": "innerHTML"}))
-    return Div(*out, cls="modal-tabs")
+    # 换页期间给一句占位：四枚标签各发一次真取数（原文那页可能要抓附件正文），
+    # 整张卡被换掉之前画面不能一动不动。
+    return Div(*out, cls="modal-tabs", **{"hx-indicator": "#" + MODAL_PENDING_ID})
+
+
+def _modal_pending(pid=MODAL_PENDING_ID):
+    """弹窗换页占位件。挂在标签条与正文之间——`#uiModalBody` 会在换页时被整个换掉，
+    指示器若放在里面，第一次换页之后就不存在了。"""
+    return Div("正在取这一页，请稍候……", cls="wb-loading htmx-indicator", id=pid)
 
 #: 自身源码文本。`tests/test_frontend_ui.py` 静态扫的就是它——「零标记/样式/脚本
 #: 字面」的判据对象是这一层源码，不是渲染结果。
@@ -258,6 +268,7 @@ def _page_doc(quick=()):
                         cls="hero-inner"),
                     cls="hero"),
                 _filters_bar(),
+                _pending_slot(),
                 Div(cls="results-area", id="uiResults"),
                 _panel_slots(),
                 Div(cls="results-area", id="uiModal"),
@@ -270,8 +281,21 @@ def _page_doc(quick=()):
     )
 
 
+def _pending_slot(pid="uiPending"):
+    """取数占位一句。htmx 在请求期间给这枚元素加 `htmx-request`，样式由它注入的两条规则显形。
+
+    旧页每处 `fetch` 都先手写一行占位再覆盖 innerHTML；这一版没有脚本，占位挂在页面上、
+    由 `hx-indicator` 指过来（`ui_panels.pending_slot` 是面板层的双胞胎——这两模块互不
+    import，所以各留一份三行的件，而不是让装配层反向依赖面板层）。它必须待在交换目标
+    **之外**：放进 `#uiResults` 里会在第一批结果回来时被换掉，之后再也没有指示器可指。
+    """
+    return Div("正在取数，请稍候……", cls="wb-loading htmx-indicator", id=pid)
+
+
 def _search_form():
     # 输入框自己带 hx-post：敲字 400ms 后自动检索；按钮用 hx-include 把筛选栏一并带上。
+    # `hx-indicator` 写在这层容器上：htmx 找指示器是从触发元素往上找最近一枚（vendor 件
+    # 里 `ne`→`we` 实测），所以输入框与按钮两处都吃这一枚，不必各写一遍。
     return Div(
         Input(type="text", id="uiQuery", name="keyword",
               placeholder="搜索税收政策关键词…", cls="search-input",
@@ -685,7 +709,8 @@ def modal_fragment(kind, ident="", url="", title="", source="", tab="law",
                       **{"hx-get": "/ui/blank", "hx-target": "#uiModal",
                          "hx-swap": "innerHTML"}),
                cls="modal-footer")
-    return Div(head, tabs, Div(body, cls="modal-body", id=MODAL_BODY_ID), foot,
+    return Div(head, tabs, _modal_pending(),
+               Div(body, cls="modal-body", id=MODAL_BODY_ID), foot,
                cls="modal", id=MODAL_CARD_ID)
 
 
@@ -860,9 +885,15 @@ def ai_fragment(server, ident, title, question="", text="", error=""):
 
 
 def _ai_text(text):
-    """旧页面按 `## ` 切段渲：标题一行 + 正文。这里同样，只是换成组件。"""
+    """旧页面按 `## ` 切段渲：标题一行 + 正文。这里同样，只是换成组件。
+
+    锚必须写在**行首**——旧页那句是 `text.split(/^##\\s+/gm)`。不带行首锚的
+    `split("## ")` 会把模型写在行中的 `## `（举例、引用、markdown 表头）当成新段落，
+    正文被剁出一行假标题；`###` 也会被 `##` 的判据切开。这一档只有真输出能暴露，
+    所以判据落在一枚含行中记号与一枚三级的样例上（见 test_frontend_ui.py）。
+    """
     parts = []
-    for sec in [s for s in str(text).split("## ") if s.strip()]:
+    for sec in [s for s in re.split(r"^##\s+", str(text), flags=re.M) if s.strip()]:
         lines = sec.strip().splitlines()
         if not lines:
             continue

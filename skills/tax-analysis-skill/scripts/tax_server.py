@@ -1454,7 +1454,14 @@ def ui_results():
 
 @app.get("/ui/modal")
 def ui_modal(kind: str = "", id: str = "", url: str = "", title: str = "",
-             source: str = "", tab: str = "law"):
+             source: str = "", tab: str = "law", province: str = "",
+             question: str = ""):
+    """弹窗骨架 + 当前那一页的正文，一次交一整张卡。
+
+    四枚标签的取数各走各的路由（`/ui/modal/interp|ai|web`），但**交回的形状都是整张
+    卡**：标签条不随正文被换掉，读者才切得回来。`kind` 与那三档缺参留着真状态码——
+    那是手打 URL 才碰得到的形状，点不出错。
+    """
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if kind not in ("npc", "article"):
@@ -1464,8 +1471,9 @@ def ui_modal(kind: str = "", id: str = "", url: str = "", title: str = "",
     if kind == "article" and not (url.strip() or title.strip()):
         return as_json({"error": "这一档要带 url 或 title"}), 400
     return HTMLResponse(ui.render(ui.modal_fragment(
-        kind, ident=id, url=url, title=title, source=source, tab=tab)),
-                        media_type="text/html; charset=utf-8")
+        kind, ident=id, url=url, title=title, source=source, tab=tab,
+        province=province, question=question)),
+        media_type="text/html; charset=utf-8")
 
 
 @app.get("/ui/blank")
@@ -1480,31 +1488,66 @@ def ui_blank():
 
 
 @app.get("/ui/modal/interp")
-def ui_modal_interp(title: str = ""):
+def ui_modal_interp(kind: str = "npc", id: str = "", url: str = "",
+                    title: str = "", source: str = "", province: str = ""):
+    """官方解读那一页。省份只在这一页真起作用（后端按省份换检索站点）。"""
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if not title.strip():
         return as_json({"error": "title 不能为空"}), 400
-    try:
-        found = search_interpretations(title.strip())
-    except Exception as e:
-        return as_json({"error": "解读检索失败：%s" % tax_http.short_reason(e)}), 502
-    return HTMLResponse(ui.render(ui.interp_fragment(title.strip(), found)),
-                        media_type="text/html; charset=utf-8")
+    return HTMLResponse(ui.render(ui.modal_fragment(
+        kind, ident=id, url=url, title=title, source=source, tab="interp",
+        province=province.strip())), media_type="text/html; charset=utf-8")
 
 
 @app.get("/ui/modal/web")
-def ui_modal_web(title: str = ""):
+def ui_modal_web(kind: str = "npc", id: str = "", url: str = "",
+                 title: str = "", source: str = "", province: str = ""):
+    """相关网页那一页：实务站点按标题查，不依赖条目号。"""
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if not title.strip():
         return as_json({"error": "title 不能为空"}), 400
-    try:
-        found = _search_web_broad(title.strip())
-    except Exception as e:
-        return as_json({"error": "相关网页检索失败：%s" % tax_http.short_reason(e)}), 502
-    return HTMLResponse(ui.render(ui.web_fragment(title.strip(), found)),
-                        media_type="text/html; charset=utf-8")
+    return HTMLResponse(ui.render(ui.modal_fragment(
+        kind, ident=id, url=url, title=title, source=source, tab="web",
+        province=province.strip())), media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui/modal/ai")
+def ui_modal_ai(id: str = "", title: str = "", question: str = ""):
+    """AI 解读那一页的**说明**：只报闸门状态与代价，不生成。
+
+    这一步花的是使用者自己账号的额度，挂在 GET 上等于一次误刷新一次计费，
+    所以这一支只渲说明与按钮，POST 那支才调模型。
+    """
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    if not id.strip():
+        return as_json({"error": "NPC 条目要带 id"}), 400
+    return HTMLResponse(ui.render(ui.modal_fragment(
+        "npc", ident=id, title=title, tab="ai", question=question)),
+        media_type="text/html; charset=utf-8")
+
+
+@app.post("/ui/modal/ai")
+def ui_modal_ai_run(id: str = "", title: str = "", question: str = ""):
+    """真生成。取数与话术一律复用 `api_ai_interpret`，面板不另立一套判据。"""
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    if not id.strip():
+        return as_json({"error": "NPC 条目要带 id"}), 400
+    body, status = _run(api_ai_interpret, {}, {"keyword": question}, id)
+    text = ""
+    error = ""
+    if status == 200 and isinstance(body, dict):
+        text = str(body.get("interpretation") or "")
+        title = title or str(body.get("law_title") or "")
+    else:
+        error = str((body.get("error") if isinstance(body, dict) else body)
+                    or "生成失败")
+    return HTMLResponse(ui.render(ui.modal_fragment(
+        "npc", ident=id, title=title, tab="ai", question=question,
+        ai_text=text, ai_error=error)), media_type="text/html; charset=utf-8")
 
 
 def _ui_payload():

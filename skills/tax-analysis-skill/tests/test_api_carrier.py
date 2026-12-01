@@ -121,7 +121,7 @@ class TestStatusCodesAreReal(unittest.TestCase):
 
 
 class TestRouteTableIsTheNativeOne(unittest.TestCase):
-    """43 枚路由、方法与路径逐条核，且都从 tax_server 登记。
+    """45 枚路由、方法与路径逐条核，且都从 tax_server 登记。
 
     3.64.4 起多出八条 `/ui*` 与 `/static/htmx.min.js`，3.64.5 再加九条面板路由
     （`/ui/guide`·`/ui/guide/search`·`/ui/calc` 两法·`/ui/panel/close`·`/ui/wb`·
@@ -164,6 +164,10 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
         ("/ui/blank", ("GET",)),
         ("/ui/modal/interp", ("GET",)),
         ("/ui/modal/web", ("GET",)),
+        # 3.64.6：AI 解读那一页拆两支——GET 只交说明与代价，POST 才真调模型。
+        # 比对键是「路径＋单枚方法」，两支各列一行（与 /ui/calc 同写法）。
+        ("/ui/modal/ai", ("GET",)),
+        ("/ui/modal/ai", ("POST",)),
         # 3.64.5：三块面板的入口与出口。`/ui/wb/{step}` 是一枚通配，不是十三枚——
         # 步骤名在 handler 里对 `_WB_STEPS`／`_WB_TOOLS` 校验，认不出的回 400。
         ("/ui/guide", ("GET",)),
@@ -190,7 +194,7 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
                     continue
                 seen.add((route.path, (m,)))
         self.assertEqual(sorted(self.EXPECTED), sorted(seen),
-                         "路由表与 43 枚清单不符：多=%s 少=%s" % (
+                         "路由表与 45 枚清单不符：多=%s 少=%s" % (
                              sorted(seen - self.EXPECTED), sorted(self.EXPECTED - seen)))
 
     def test_the_panel_step_tables_point_at_real_handlers(self):

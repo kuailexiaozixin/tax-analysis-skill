@@ -167,7 +167,7 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_frontend_pages.py")]),
     ("CSS 数据表还原用例（emit_css 与页面 <style> 逐字节相同/表体零裸 CSS 行/发货路径走表/摘一条声明必红）",
      [PY, str(TESTS_DIR / "test_frontend_assembly.py")]),
-    ("FastHTML 重做面用例（源码零标记/页面只一枚本地脚本/结果片段每卡带弹窗/弹窗按源三档/url 过协议闸/注入自检）",
+    ("FastHTML 重做面用例（源码零标记/页面只一枚本地脚本/结果片段每卡带弹窗/弹窗四页各取数且全页不起 socket/省份回服务端/url 过协议闸/注入自检）",
      [PY, str(TESTS_DIR / "test_frontend_ui.py")]),
     ("命令行端（内嵌）（裸 python 直跑/命令清单 22 枚/退出码 0-2-3-1/渲染诚实措辞/JSON 开关）",
      [PY, str(TESTS_DIR / "test_cli_embedded.py")]),

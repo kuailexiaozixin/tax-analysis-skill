@@ -35,7 +35,7 @@ python scripts/taxweb/app.py
 python scripts/taxweb/shell.py
 ```
 
-三种方式跑的是同一台服务（另有第四端 MCP，起法与工具目录见 `references/mcp_contract.md`「怎么起」）。3.63.0 起后端是 FastAPI；3.64.0 起旧栈兼容层整体退役，`scripts/tax_server.py` 的 43 条路由用原生 `@app.get/@app.post` 登记（26 条 `/api*` 数据口＋17 条页面／静态／面板片段口），由 `scripts/taxweb/webapi.py` 载体层托底（判据见 `references/compatibility.md`）。方式 A 与 C 用的是同一个壳：bat 只做依赖预检与派发，起服务与开窗都在 `shell.py` 里。壳只在
+三种方式跑的是同一台服务（另有第四端 MCP，起法与工具目录见 `references/mcp_contract.md`「怎么起」）。3.63.0 起后端是 FastAPI；3.64.0 起旧栈兼容层整体退役，`scripts/tax_server.py` 的 45 条路由用原生 `@app.get/@app.post` 登记（26 条数据口含首页＋19 条页面／静态／面板与弹窗片段口），由 `scripts/taxweb/webapi.py` 载体层托底（判据见 `references/compatibility.md`）。方式 A 与 C 用的是同一个壳：bat 只做依赖预检与派发，起服务与开窗都在 `shell.py` 里。壳只在
 回环上服务：`--host` 给 `0.0.0.0` 这类对外地址时它退回 `127.0.0.1` 并说明原因——
 把本机服务默认摆进局域网不是这层该有的行为；`--no-window`（或 `SERVER_ONLY=1`）
 只起服务并打印地址，供脚本与没有 WebView2 运行时的机器用。
@@ -344,6 +344,17 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
     话术复用 `/api/*` 那批 handler——面板不重写一套校验）。状态不在浏览器里：旧页那
     三个全局对象（`CALC`/`WB`/guideState）在新页不存在，每块面板装在槽位里，✕ 就是
     `GET /ui/panel/close?slot=` 把槽位换回空容器。取数与判据仍以上面 `/api/*` 各口为准。
+  - 新页弹窗的四枚标签页（3.64.6 起才真接上取数）：标签各指一条路由——`/ui/modal`
+    （原文）、`/ui/modal/interp`、`/ui/modal/ai`、`/ui/modal/web`，**每一支都交回整张卡**
+    （`#uiModalCard`），不是只换正文容器：只换正文的话点一次标签就把标签条连同剩下
+    三枚一起换掉，读者再也切不回「原文」。「官方解读」那一页带省份下拉（服务端
+    `taxweb.ui.PROVINCES` 一份 37 枚，与后端 `{province}.chinatax.gov.cn` 那枚模板对得上；
+    旧页的 `const PROVINCES` 搬到服务端时整段丢过一轮），选了哪省要在页面上写出来，
+    不悄悄换站点；省份只长在这一页——`/api/search` 不读它，放进搜索栏就是装了个假控件。
+    **AI 解读那一页分两支**：`GET /ui/modal/ai` 只报闸门状态与代价（`tax_llm.channel()` 的
+    原话），`POST /ui/modal/ai` 才真调模型——这一步花的是使用者自己账号的额度，挂在 GET
+    上等于一次误刷新一次计费；闸门关着时按钮根本不出现。`article` 档没有条目号，
+    AI 那页渲成说明（点了只会报错的按钮不算功能）。
 - 卡面 📅 那一栏的词按源给：`frontend/index.html` 的 `DATE_FIELD`，六枚键与
   `tax_aggregator.DEFAULT_SOURCES` 同集再加单源那一路的 `fgk`，值写这一路收的是哪枚
   字段（公布／成文／发布／站点发布）；`renderResults` 经 `dateFieldLabel(item)` 取词。

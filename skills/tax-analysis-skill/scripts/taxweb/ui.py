@@ -79,6 +79,95 @@ _SAFE_SCHEME = re.compile(r"^https?://", re.I)
 MODAL_TABS = (("law", "原文"), ("interp", "官方解读"),
               ("ai", "AI 解读"), ("web", "相关网页"))
 
+#: 省级税务站点的下拉表：**(显示名, 子域)**。旧页面的 `const PROVINCES` 就这一份，
+#: 3.64.4 搬弹窗时整段丢了，「按省查解读」这条真能力随之没有入口。这里只留数据，
+#: 站点模板仍由服务端 `search_interpretations()` 拼（`{province}.chinatax.gov.cn`），
+#: 面板不自己拼站名——两处各拼一份，早晚会漂。
+PROVINCES = (
+    ('全国', ''),
+    ('北京', 'beijing'),
+    ('上海', 'shanghai'),
+    ('天津', 'tianjin'),
+    ('重庆', 'chongqing'),
+    ('广东', 'guangdong'),
+    ('深圳', 'shenzhen'),
+    ('浙江', 'zhejiang'),
+    ('江苏', 'jiangsu'),
+    ('山东', 'shandong'),
+    ('四川', 'sichuan'),
+    ('湖北', 'hubei'),
+    ('湖南', 'hunan'),
+    ('河南', 'henan'),
+    ('河北', 'hebei'),
+    ('福建', 'fujian'),
+    ('厦门', 'xiamen'),
+    ('安徽', 'anhui'),
+    ('辽宁', 'liaoning'),
+    ('大连', 'dalian'),
+    ('吉林', 'jilin'),
+    ('黑龙江', 'heilongjiang'),
+    ('江西', 'jiangxi'),
+    ('山西', 'shanxi'),
+    ('陕西', 'shaanxi'),
+    ('甘肃', 'gansu'),
+    ('青海', 'qinghai'),
+    ('云南', 'yunnan'),
+    ('贵州', 'guizhou'),
+    ('广西', 'guangxi'),
+    ('海南', 'hainan'),
+    ('内蒙古', 'neimenggu'),
+    ('宁夏', 'ningxia'),
+    ('新疆', 'xinjiang'),
+    ('西藏', 'xizang'),
+    ('青岛', 'qingdao'),
+    ('宁波', 'ningbo'),
+)
+
+
+#: 弹窗一次交一整张卡，替换单位就是这张卡（`#uiModalCard`）。若只换正文容器，
+#: 点一次标签会把 tab 条连同剩下三枚链接一起换掉，读者再也切不回「原文」。
+MODAL_CARD_ID = "uiModalCard"
+MODAL_BODY_ID = "uiModalBody"
+
+
+def _ident(kind, ident, url, title, source, province=""):
+    """把「这张卡看的是哪一条」压成一串查询参数，四枚标签共用。"""
+    pairs = [("kind", kind), ("title", title)]
+    if kind == "npc":
+        pairs.append(("id", ident))
+    else:
+        pairs.append(("source", source))
+        if url:
+            pairs.append(("url", url))
+    if province:
+        pairs.append(("province", province))
+    return "&".join("%s=%s" % (k, quote(esc(v), safe="")) for k, v in pairs)
+
+
+def _tab_href(code, kind, ident, url, title, source, province=""):
+    query = _ident(kind, ident, url, title, source, province)
+    return {"law": "/ui/modal?", "interp": "/ui/modal/interp?",
+            "ai": "/ui/modal/ai?", "web": "/ui/modal/web?"}[code] + query
+
+
+def _tab_bar(tab, kind, ident, url, title, source, province=""):
+    out = []
+    for code, label in MODAL_TABS:
+        if code == tab:
+            out.append(Span(label, cls="tab-btn active"))
+        elif code == "ai" and kind != "npc":
+            # AI 解读要先取法规原文才生成，article 档没有条目号。渲成说明比给一枚
+            # 点了只会报「获取全文失败」的按钮诚实。
+            out.append(Span("AI 解读（要条目号）", cls="tab-btn",
+                            title="这一档没有条目号，AI 解读取不到法规原文"))
+        else:
+            out.append(Button(label, type="button", cls="tab-btn",
+                              **{"hx-get": _tab_href(code, kind, ident, url,
+                                                     title, source, province),
+                                 "hx-target": "#" + MODAL_CARD_ID,
+                                 "hx-swap": "innerHTML"}))
+    return Div(*out, cls="modal-tabs")
+
 #: 自身源码文本。`tests/test_frontend_ui.py` 静态扫的就是它——「零标记/样式/脚本
 #: 字面」的判据对象是这一层源码，不是渲染结果。
 MODULE_SOURCE = Path(__file__).read_text(encoding="utf-8")
@@ -347,25 +436,40 @@ def _empty_state(data, result):
 
 # ── 弹窗片段 ────────────────────────────────────────────────────────────────
 
-def modal_fragment(kind, ident="", url="", title="", source="", tab="law"):
-    """弹窗骨架 + 当前那一页的内容。三档取数入口都在服务端。"""
+
+def modal_fragment(kind, ident="", url="", title="", source="", tab="law",
+                   province="", question="", ai_text="", ai_error=""):
+    """弹窗整张卡：标题行 + 四枚标签 + 正文容器 + 页脚。
+
+    `tab` 选正文那一页：`law` 原文、`interp` 官方解读、`ai` AI 解读、`web` 相关网页。
+    每一页都在服务端取数——这是 m49953 那条缺口的正面判据：**所有来源的条目都有
+    弹窗**，只是取数入口按源分档（NPC 用条目号，其余用自带的原文地址或标题）。
+
+    `ai_text`／`ai_error` 只在 POST 生成那一档用：生成完仍交回整张卡，标签条不丢。
+    """
     server = _service()
     head = Div(Strong(esc(title) or "原文"),
                Span(" · " + esc((SOURCES.get(source) or {}).get("label") or source)
                     if source else "", cls="tag"),
                cls="modal-header")
-    tabs = Div(*[Span(label, cls="tab-btn" + (" active" if code == tab else ""))
-                 for code, label in MODAL_TABS], cls="modal-tabs")
-    if kind == "npc" and ident:
+    tabs = _tab_bar(tab, kind, ident, url, title, source, province)
+    if tab == "interp":
+        body = interp_fragment(server, title, province, kind, ident, url, source)
+    elif tab == "ai":
+        body = ai_fragment(server, ident, title, question,
+                           text=ai_text, error=ai_error)
+    elif tab == "web":
+        body = web_fragment(server, title, kind, ident, url, source, province)
+    elif kind == "npc" and ident:
         body = _npc_body(server, ident, title)
     else:
-        body = _article_body(server, url, title)
+        body = _article_body(server, url, title, question)
     foot = Div(Button("关闭", type="button", cls="tab-btn",
                       **{"hx-get": "/ui/blank", "hx-target": "#uiModal",
                          "hx-swap": "innerHTML"}),
                cls="modal-footer")
-    return Div(head, tabs, Div(body, cls="modal-body"), foot,
-               cls="modal", id="uiModalCard")
+    return Div(head, tabs, Div(body, cls="modal-body", id=MODAL_BODY_ID), foot,
+               cls="modal", id=MODAL_CARD_ID)
 
 
 def _npc_body(server, ident, title):
@@ -394,7 +498,7 @@ def _npc_body(server, ident, title):
     return Div(*parts)
 
 
-def _article_body(server, url, title):
+def _article_body(server, url, title, question=""):
     parts = []
     direct = safe_href(url)
     if not direct:
@@ -416,35 +520,137 @@ def _article_body(server, url, title):
     return Div(*parts)
 
 
-def interp_fragment(title, result):
-    rows = [Div(Strong("官方解读"), Span(" · " + esc(title), cls="tag"),
-                cls="interp-toolbar")]
-    sources = (result or {}).get("sources") or []
-    if not sources:
+def interp_fragment(server, title, province="", kind="npc", ident="", url="",
+                    source=""):
+    """官方解读那一页：省份下拉 + 结果列表。
+
+    省份只有这一页真起作用（后端按 `{province}.chinatax.gov.cn` 换检索站点），
+    所以控件长在这里，不放搜索栏——搜索栏的省份对 `/api/search` 一点作用没有。
+    """
+    base = "/ui/modal/interp?" + _ident(kind, ident, url, title, source)
+    picker = Div(
+        Span("按省份查：", cls="tag"),
+        Select(*[Option(name, value=sub, selected=(sub == province))
+                 for name, sub in PROVINCES],
+               name="province",
+               **{"hx-get": base, "hx-include": "this",
+                  "hx-target": "#" + MODAL_CARD_ID, "hx-swap": "innerHTML"}),
+        cls="interp-toolbar")
+    rows = [picker]
+    if province:
+        # 选了哪一省要写出来：不写就是悄悄换站点，读者以为还是全国。
+        rows.append(P("省份换到 %s，检索站点改走 %s.chinatax.gov.cn。"
+                      % (esc(province), esc(province)), cls="meta-note"))
+    try:
+        found = server.search_interpretations(title, province=province)
+    except Exception as e:  # noqa: BLE001
+        return Div(*rows, P("检索失败：%s" % server.tax_http.short_reason(e),
+                            cls="interp-empty"))
+    items = (found or {}).get("sources") or []
+    rows.append(Div(Strong("官方解读"), Span(" · " + esc(title), cls="tag"),
+                    cls="interp-toolbar"))
+    if not items:
         rows.append(P("这一份暂时没有查到官方解读。", cls="interp-empty"))
-    for item in sources:
+    for item in items:
         link = safe_href(item.get("url"))
         head = Div(Span(esc(item.get("date") or ""), cls="tag"),
                    Span(esc(item.get("source_label") or ""), cls="tag"),
                    cls="meta")
-        body = (A(esc(item.get("title")), href=link, target="_blank",
+        text = (A(esc(item.get("title")), href=link, target="_blank",
                   rel="noopener") if link else Span(esc(item.get("title"))))
-        rows.append(Div(head, P(body), cls="interp-card is-official"))
-    return Div(*rows, id="uiModalBody")
+        rows.append(Div(head, P(text), cls="interp-card is-official"))
+    if (found or {}).get("engine_error"):
+        rows.append(P(esc(found["engine_error"]), cls="meta-note"))
+    return Div(*rows)
 
 
-def web_fragment(title, result):
+def web_fragment(server, title, kind="npc", ident="", url="", source="",
+                 province=""):
+    """实务与全网解读那一页：走 `collect_related` 一次带回两路。
+
+    **形状自伤**（3.64.6 首版栽在这里）：这里原先直接调 `server._search_web_broad`
+    并按 dict 读 `.get("sources")`，可它的生产返回是 `(items, note)` **元组**
+    （`tax_server.py:937` 的注解 `tuple[list, str]` 写着）。测试里那枚桩写成
+    `{...}`，于是这一档在测试里永远绿、真页面一开就 `AttributeError`——
+    与 `tax_related.collect_related` 的 docstring 记的是同一类错位：**桩形必须
+    从被调函数的注解里抄，不能从别的调用方想当然**。
+    改走 `collect_related` 一举三得：返回是 dict、两路（税屋＋公众号与全网）
+    并发带回、任一路被拦时说明进 `engine_error`，不至于把「被拦」读成「没有」。
+    注入点仍交 tax_server 自己那两枚，好让测试的打桩面留在 tax_server 上。
+    """
     rows = [Div(Strong("相关网页"), Span(" · " + esc(title), cls="tag"),
                 cls="interp-toolbar")]
-    sources = (result or {}).get("sources") or []
-    if not sources:
+    try:
+        found = server.tax_related.collect_related(
+            title,
+            practice_fetch=server._search_practice_sources,
+            web_fetch=server._search_web_broad) or {}
+    except Exception as e:  # noqa: BLE001
+        return Div(*rows, P("检索失败：%s" % server.tax_http.short_reason(e),
+                            cls="interp-empty"))
+    items = found.get("sources") or []
+    if not items:
         rows.append(P("这一份暂时没有查到实务解读。", cls="interp-empty"))
-    for item in sources:
+    for item in items:
         link = safe_href(item.get("url"))
         head = Div(Span(esc(item.get("date") or ""), cls="tag"),
                    Span(esc(item.get("source_label") or ""), cls="tag"),
                    cls="meta")
-        body = (A(esc(item.get("title")), href=link, target="_blank",
+        text = (A(esc(item.get("title")), href=link, target="_blank",
                   rel="noopener") if link else Span(esc(item.get("title"))))
-        rows.append(Div(head, P(body), cls="interp-card is-practical"))
-    return Div(*rows, id="uiModalBody")
+        rows.append(Div(head, P(text), cls="interp-card is-practical"))
+    if found.get("engine_error"):
+        rows.append(P("其中一路的取数说明：" + esc(found["engine_error"]),
+                      cls="meta-note"))
+    return Div(*rows)
+
+
+def ai_fragment(server, ident, title, question="", text="", error=""):
+    """AI 解读那一页。**先说钱，再给按钮**——这一步花的是使用者自己账号的额度。
+
+    闸门状态只能问服务端（环境变量在服务进程里），所以这一页必须请求一次；
+    但生成不能挂在 GET 上：一次误刷新就是一次计费。GET 渲说明与按钮，POST 才生成。
+    """
+    rows = [Div(Strong("AI 解读"), Span(" · " + esc(title), cls="tag"),
+                cls="interp-toolbar")]
+    if error:
+        rows.append(P(esc(error), cls="interp-empty"))
+    if text:
+        rows.append(_ai_text(text))
+        rows.append(P("AI 生成内容仅供参考，以官方政策文件和主管税务机关解释为准。",
+                      cls="meta-note"))
+        return Div(*rows, id="aiBody")
+    try:
+        cmd, why = server.tax_llm.channel()
+    except Exception as e:  # noqa: BLE001
+        cmd, why = "", server.tax_http.short_reason(e)
+    if not cmd:
+        rows.append(P(esc(why), cls="interp-empty"))
+        rows.append(P("这一页在你点开之前不会花钱：闸门关着，按钮也不会出现。",
+                      cls="meta-note"))
+        return Div(*rows, id="aiBody")
+    rows.append(P("已开启：将调用模型通道（%s）生成解读，费用由该账号承担。"
+                  % esc(cmd), cls="meta-note"))
+    rows.append(Button("生成解读（会花模型账号的额度）", type="button",
+                       cls="tab-btn",
+                       **{"hx-post": "/ui/modal/ai?id=" + quote(esc(ident), safe="")
+                                       + "&title=" + quote(esc(title), safe="")
+                                       + "&question=" + quote(esc(question),
+                                                              safe=""),
+                          "hx-target": "#" + MODAL_CARD_ID,
+                          "hx-swap": "innerHTML"}))
+    return Div(*rows, id="aiBody")
+
+
+def _ai_text(text):
+    """旧页面按 `## ` 切段渲：标题一行 + 正文。这里同样，只是换成组件。"""
+    parts = []
+    for sec in [s for s in str(text).split("## ") if s.strip()]:
+        lines = sec.strip().splitlines()
+        if not lines:
+            continue
+        parts.append(Div(Strong(esc(lines[0].strip())), cls="wb-k"))
+        rest = "\n".join(lines[1:]).strip()
+        if rest:
+            parts.append(P(esc(rest), cls="body-text"))
+    return Div(*parts) if parts else P(esc(text), cls="body-text")

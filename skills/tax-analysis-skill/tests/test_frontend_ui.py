@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """服务端装配的新页面（`/ui`）：纯 Python 组件、零 HTML/CSS/JS 字面、弹窗对所有源开放。
 
-这一层守六件事（用户令 m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
+这一层守七件事（用户令 m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
 无 HTML、CSS 和 JavaScript」＋ m49953「弹窗只支持 NPC 条目，这个缺失比较大」）：
 
 1. **源码层零标记字面**：`scripts/taxweb/ui.py` 里不许出现小写标签字面、内联事件
@@ -18,7 +18,10 @@
 5. **三块面板的状态不在浏览器里**：引导四步、算式表单、工作台六页每次交互一次
    请求，片段整段替换；面板的折叠就是「槽位里有没有东西」，不写脚本也不靠
    `open` 属性。
-6. **渲出去的每个类名都在 CSS 表里**：样式表只有那 113 枚类名，凭空写一枚就是
+6. **弹窗四枚标签页各自接一条取数请求**（`TestModalTabs`）：只有题面没接取数＝
+   点不动的死字；「官方解读」那一页的省份下拉也在这一格里，丢了它「按省查解读」
+   这条真能力就没有入口。
+7. **渲出去的每个类名都在 CSS 表里**：样式表只有那 113 枚类名，凭空写一枚就是
    没样式。这条只能落在渲染结果上（源码正则扫不到按 type 取的动态类名）。
 
    状态码口径（本批定，见 `_panel_error` 与 `/ui/results` 的注释）：htmx 2.0.7
@@ -248,7 +251,7 @@ class TestModalByKind(unittest.TestCase):
         r = client().get("/ui/modal", params={"kind": "npc"})
         self.assertEqual(400, r.status_code)
 
-    def test_interpretations_tab_by_title(self):
+    def test_interpretations_tab_by_title(self):  # 见 TestModalTabs：标签页判据
         with mock.patch.object(tax_server, "search_interpretations",
                                return_value={"total": 1, "sources": [
                                    {"title": "关于增值税法若干执行口径的解读",
@@ -261,14 +264,225 @@ class TestModalByKind(unittest.TestCase):
         self.assertIn("若干执行口径", html)
 
     def test_web_related_tab_by_title(self):
+        # 桩形照 `tax_server` 的注解写：`_search_web_broad`/`_search_practice_sources`
+        # 都交回 (条目, 说明) **元组**。写成分配的桩＝这一档永远绿（3.64.6 的自伤）。
         with mock.patch.object(tax_server, "_search_web_broad",
-                               return_value={"total": 1, "sources": [
-                                   {"title": "增值税法十条实务问答",
-                                    "url": "https://www.shui5.cn/a.html",
-                                    "source_label": "税屋"}], "searched_at": "2026-12-01"}):
+                               return_value=([{"title": "增值税法十条实务问答",
+                                               "url": "https://www.shui5.cn/a.html",
+                                               "source_label": "税屋"}], "")), \
+             mock.patch.object(tax_server, "_search_practice_sources",
+                               return_value=([], "")):
             html = client().get("/ui/modal/web", params={
                 "title": "中华人民共和国增值税法"}).text
         self.assertIn("实务问答", html)
+
+
+class TestModalTabs(unittest.TestCase):
+    """四枚标签页各自接一条取数请求；只有题面＝点不动的死字。
+
+    这一档抓到的缺陷形状很容易漏：3.64.4 把弹窗搬到服务端时，标签的**字**渲出来了
+    （原文／官方解读／AI 解读／相关网页），取数却只接了第一条；旧页面里另外三条
+    fetch 各自带着什么，片段里没有对应物。同一格里还丢了省份下拉——37 枚，
+    只有「官方解读」这一页真按省份换检索站点，丢了它这条能力就没有入口。
+
+    容器口径：`#uiModalBody` 只许在骨架上出现一次。片段自带同名 id，下一次替换
+    就找不到门（3.64.5 面板返工的同一课）。
+    """
+
+    NPC = {"kind": "npc", "id": "AAA111", "title": "增值税法", "tab": "law"}
+
+    def _stubs(self):
+        return (mock.patch.object(tax_server, "fetch_detail", return_value={
+                    "title": "中华人民共和国增值税法", "status": "现行有效"}),
+                mock.patch.object(tax_server, "_download_and_extract",
+                                  return_value=["第一条 为了……"]),
+                mock.patch.object(tax_server, "search_interpretations",
+                                  return_value={"total": 1, "sources": [
+                                      {"title": "若干执行口径的解读",
+                                       "url": "https://www.chinatax.gov.cn/a.html",
+                                       "source_label": "国家税务总局",
+                                       "date": "2025-02-02"}]}),
+                mock.patch.object(tax_server, "_search_web_broad",
+                                  return_value=([{"title": "实务十问",
+                                                   "url": "https://www.shui5.cn/b.html",
+                                                   "source_label": "税屋"}], "")),
+                mock.patch.object(tax_server, "_search_practice_sources",
+                                  return_value=([], "实务两源这一轮被拦")))
+
+    def test_the_three_off_tabs_are_real_requests(self):
+        f1, f2, f3, f4, f5 = self._stubs()
+        with f1, f2, f3, f4, f5:
+            html = client().get("/ui/modal", params=self.NPC).text
+        # 替换单位是整张卡（`#uiModalCard`）：target 若指正文容器，点一次标签
+        # 就把 tab 条连同剩下的链接换掉了，读者再也切不回「原文」。
+        self.assertEqual(3, html.count('hx-target="#uiModalCard"'),
+                         "四枚标签里除当前页外应有三枚各带一条取数请求")
+        for want in ("/ui/modal/interp", "/ui/modal/ai", "/ui/modal/web"):
+            self.assertIn(want, html, "这一枚标签没有接到取数路由：%s" % want)
+
+    def test_the_tab_bar_survives_a_tab_switch(self):
+        # 上面那条 target 的直接后果：换页之后四枚题面还在，还能再点。
+        f1, f2, f3, f4, f5 = self._stubs()
+        with f1, f2, f3, f4, f5:
+            html = client().get("/ui/modal", params=dict(self.NPC,
+                                                         tab="interp")).text
+        for want in ("原文", "官方解读", "AI 解读", "相关网页"):
+            self.assertIn(want, html)
+        self.assertIn('class="tab-btn active"', html)   # 当前页要标出来
+        self.assertGreaterEqual(html.count('hx-target="#uiModalCard"'), 3)
+
+    def test_the_body_host_appears_exactly_once(self):
+        f1, f2, f3, f4, f5 = self._stubs()
+        for tab in ("law", "interp", "web", "ai"):
+            with f1, f2, f3, f4, f5:
+                html = client().get("/ui/modal", params=dict(self.NPC, tab=tab)).text
+            self.assertEqual(1, html.count('id="uiModalBody"'),
+                             "tab=%s 的片段与骨架重名" % tab)
+
+    def test_every_tab_delivers_its_own_words(self):
+        f1, f2, f3, f4, f5 = self._stubs()
+        with f1, f2, f3, f4, f5:
+            law = client().get("/ui/modal", params=dict(self.NPC, tab="law")).text
+            interp = client().get("/ui/modal/interp", params={
+                "title": "中华人民共和国增值税法"}).text
+            web = client().get("/ui/modal/web", params={
+                "title": "中华人民共和国增值税法"}).text
+            ai = client().get("/ui/modal/ai", params={"id": "AAA111"})
+        self.assertIn("第一条", law)
+        self.assertIn("若干执行口径", interp)
+        self.assertIn("实务十问", web)
+        # 闸门默认关着：这一页必须先说清「会花谁的钱、怎么开」，不生成
+        self.assertEqual(200, ai.status_code)
+        self.assertIn("TAX_ENABLE_PAID_LLM=1", ai.text)
+        self.assertNotIn("解读：", ai.text)
+
+    def test_the_interp_tab_carries_the_province_picker(self):
+        f1, f2, f3, f4, f5 = self._stubs()
+        with f1, f2, f3, f4, f5:
+            html = client().get("/ui/modal/interp", params={
+                "title": "中华人民共和国增值税法"}).text
+        self.assertIn('name="province"', html)
+        self.assertIn(">全国<", html)
+        self.assertIn(">宁波<", html)
+        import taxweb.ui as ui
+        self.assertEqual(len(ui.PROVINCES), html.count("<option"),
+                         "下拉的枚数要与服务端那一份表相等")
+
+    def test_the_province_choice_reaches_the_service_layer_untouched(self):
+        import taxweb.ui as ui
+        seen = []
+
+        def spy(title, keyword="", sources=None, province=""):
+            seen.append((title, province))
+            return {"total": 0, "sources": []}
+
+        with mock.patch.object(tax_server, "search_interpretations", side_effect=spy):
+            html = client().get("/ui/modal/interp", params={
+                "title": "中华人民共和国增值税法", "province": "shanghai"}).text
+        self.assertIn("这一份暂时没有查到官方解读", html)
+        self.assertIn("省份换到 shanghai", html)   # 选了哪省要写出来，不能悄悄换
+        self.assertEqual([("中华人民共和国增值税法", "shanghai")], seen,
+                         "省份原样交后端，不在面板里改名或自己拼站点")
+        # 表里选出的值就是后端模板要用的那一段
+        self.assertIn("shanghai", [s for _n, s in ui.PROVINCES])
+
+    def test_the_province_table_is_derived_once(self):
+        # 旧页面 `const PROVINCES=[...]` 有 37 枚；搬进服务端只许有一份，
+        # 且后端换站点的那枚模板要对得上（漂了就是「选了省份仍查全国」）。
+        import taxweb.ui as ui
+        src = (ROOT / "scripts" / "tax_server.py").read_text(encoding="utf-8")
+        self.assertIn("{province}.chinatax.gov.cn", src)
+        self.assertGreaterEqual(len(ui.PROVINCES), 30)
+        subs = [s for _n, s in ui.PROVINCES]
+        self.assertEqual("全国", ui.PROVINCES[0][0])
+        self.assertEqual("", ui.PROVINCES[0][1])
+        self.assertEqual(len(subs[1:]), len(set(subs[1:])), "subdomain 不该重复")
+
+    def test_no_modal_tab_touches_the_network(self):
+        """四页各自取数，但**一次都不许起 socket**——桩形错位最容易漏的就是这一枚。
+
+        这道闸抓到的真事：`_stubs()` 交回五枚 patcher，其中四枚被 `with` 上了，
+        实务那一路漏挂，于是「相关网页」页真打了 so.qq.com。断言照样绿（它断的是
+        id 枚数），一轮多花 3–5 秒，还顺带证明「桩没挂全」这种缺陷在只比内容的
+        尺里根本现形不了。拦点选 `requests.sessions.Session.request` 而不是
+        socket 那两枚：`socket.create_connection` 拦不住 urllib3 自己那份
+        （`urllib3/util/connection.py` 的 `create_connection`，`connection.py:239`
+        调的就是它）⇒ **假绿**；换成 `socket.socket.connect` 又会把 starlette
+        TestClient 在 anyio 里开的 self-pipe 一起打掉（栈里全是
+        `base_events`/`proactor_events`）⇒ **误报**。六源的 HTTP 全从 requests
+        走，拦这一层既准又与事件循环无关。
+        """
+        import requests
+
+        tried = []
+        real = requests.sessions.Session.request
+
+        def boom(self, method, url, *a, **kw):
+            tried.append("%s %s" % (method, url))
+            raise OSError("离线用例不许联网")
+
+        f1, f2, f3, f4, f5 = self._stubs()
+        cli = client()      # TestClient 会开自己的 socketpair，得在挂弹之前建好
+        requests.sessions.Session.request = boom
+        try:
+            for tab in ("law", "interp", "web", "ai"):
+                with f1, f2, f3, f4, f5:
+                    html = cli.get("/ui/modal",
+                                   params=dict(self.NPC, tab=tab)).text
+                self.assertIn('id="uiModalBody"', html)   # 确实渲出了一页
+        finally:
+            requests.sessions.Session.request = real
+        self.assertEqual([], tried,
+                         "弹窗页自己起了 socket：%r" % (tried[:2],))
+
+    def test_the_article_kind_does_not_pretend_an_ai_tab(self):
+        # AI 解读要先取法规原文才生成，article 档没有条目号。把这一页渲成说明，
+        # 比给一枚点了只会报错的按钮诚实。
+        with mock.patch.object(tax_server, "fetch_article_body",
+                               return_value={"ok": True, "text": "正文。",
+                                             "note": "取回自 shui5"}):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "shui5",
+                "url": "https://www.shui5.cn/a.html", "title": "实务十问",
+                "tab": "law"}).text
+        self.assertNotIn("/ui/modal/ai", html)
+        self.assertIn("AI 解读", html)
+        self.assertIn("条目号", html)
+
+    def test_the_ai_tab_never_generates_on_a_get(self):
+        # 花钱的那一步只许挂在 POST 上：GET 一次就是一次计费，误刷新不许调模型。
+        gate = mock.patch.object(tax_server.tax_llm, "channel",
+                                 return_value=("fake-cli", "假通道"))
+        boom = mock.patch.object(tax_server, "api_ai_interpret",
+                                 side_effect=AssertionError("GET 不许生成"))
+        with gate, boom, mock.patch.object(tax_server, "fetch_detail",
+                                           return_value={"title": "T"}):
+            html = client().get("/ui/modal/ai", params={"id": "AAA111",
+                                                        "title": "增值税法"}).text
+        self.assertIn("fake-cli", html)          # 开着闸门时要说清走的是哪条通道
+        self.assertIn('hx-post="/ui/modal/ai', html)
+        self.assertNotIn('hx-get="/ui/modal/ai', html)
+
+    def test_mutation_a_dead_tab_is_caught(self):
+        # 把标签退回「只有题面、没有取数」的旧形状（3.64.4 发出去的就是这样），
+        # 上面那枚 assertEqual(3, …) 必须红——否则它是在给自己打分。
+        from taxweb import ui
+        real = ui.modal_fragment
+
+        def inert(kind, ident="", url="", title="", source="", tab="law",
+                  province="", question="", ai_text="", ai_error=""):
+            out = real(kind, ident=ident, url=url, title=title, source=source,
+                       tab=tab, province=province, question=question)
+            text = str(ui.to_xml(out))
+            # 摘掉标签上的取数属性，只留字面
+            import re as _re
+            return _re.sub(r' hx-(get|target)="[^"]*"', "", text)
+
+        f1, f2, f3, f4, f5 = self._stubs()
+        with mock.patch.object(ui, "modal_fragment", inert), f1, f2, f3, f4, f5:
+            html = client().get("/ui/modal", params=self.NPC).text
+        self.assertEqual(0, html.count('hx-target="#uiModalCard"'),
+                         "注入没生效，这枚自检是假的")
 
 
 class TestPanels(unittest.TestCase):

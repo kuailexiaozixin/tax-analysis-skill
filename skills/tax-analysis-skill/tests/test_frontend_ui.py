@@ -963,6 +963,122 @@ class TestMutation(unittest.TestCase):
         self.assertEqual(1, sum(1 for r in rows if "甲乙丙丁" in str(r)))
 
 
+class TestCarriedAbilities(unittest.TestCase):
+    """旧页靠浏览器内存办成的三件事，服务端版一件都不许少。
+
+    3.64.5 立的原则是「面板不记状态」——旧页 `lastResults`／`WB.lastInspection`
+    存在浏览器里，点一下就把值填进输入框。搬到服务端不能干脆把能力删掉：
+    改成**按当前条件现跑一轮**，并把「现跑的这一轮不等于你屏幕上那一批」写在页上。
+    三件都是照 handler→端点底册对出来的缺口（旧页 103 个函数里真调接口的 22 枚，
+    这三条的入口全在页面上摸不到）。
+    """
+
+    def _page(self):
+        return client().get("/ui").text
+
+    def test_the_page_offers_a_row_of_tax_type_tiles(self):
+        # 旧页首页那排快捷税种：点一下＝把这个词发出去检索（`pickTax` 是把词填进
+        # 检索框再搜，**不是**发 tax_type 键——后端入参面没有这一枚）。
+        html = self._page()
+        self.assertIn('id="uiQuick"', html, "快捷税种那一行整段没搬过来")
+        tiles = re.findall(r'<button[^>]*hx-vals=\'([^>]*)\'[^>]*>', html)
+        carrying = [t for t in tiles if '"keyword"' in t]
+        self.assertTrue(carrying, "税种方块没把要检索的词带在请求里")
+        for vals in carrying:
+            self.assertNotIn("tax_type", vals,
+                             "快捷税种该发检索词，不该发明细键（后端没有这一枚）")
+
+    def test_the_row_shows_eighteen_and_offers_the_rest(self):
+        from taxweb import ui
+
+        self.assertEqual(18, ui.QUICK_TAX_SHOWN)
+        html = self._page()
+        self.assertIn("展开其余", html)
+        self.assertIn("/ui/quick", html)
+        whole = client().get("/ui/quick", params={"all": "1"}).text
+        self.assertGreater(whole.count("hx-vals"), html.count("hx-vals"),
+                           "展开之后枚数没变多，那一枚按钮是空的")
+
+    def test_a_missing_quick_list_says_so_instead_of_an_empty_row(self):
+        # 旧页空态原话「税种清单未取到，请刷新重试」——空行会让读者以为没这个功能。
+        from taxweb import ui
+
+        html = ui.render(ui.quick_tax_row([], shown=18))
+        self.assertIn("税种清单未取到", html)
+        self.assertEqual(0, html.count("hx-vals"))
+
+    def test_the_workbench_can_carry_the_current_hits_into_evidence(self):
+        # 旧页 `wbUseResults`：把结果清单 JSON 化填进「已检回的依据」。
+        with stub_layers():
+            r = client().post("/ui/wb/carry", data={"keyword": "增值税"})
+        self.assertEqual(200, r.status_code)
+        self.assertIn('name="evidence"', r.text)
+        self.assertIn("document_number", r.text, "带进来的不是那四枚字段")
+        self.assertIn("现跑", r.text, "没写明这是按当前条件现跑的一轮")
+
+    def test_carry_without_a_keyword_says_so_and_does_not_search(self):
+        # 留空点「带进依据」是读者做得出的动作：这一档要么回原话，要么回空框。
+        # 服务端这一支与「查了但没命中」是两处代码，得各钉一条——只在片段那一层
+        # 断言会放过「关键词为空也照样去检索」这一档。
+        with mock.patch.object(tax_server, "search_tax") as search:
+            r = client().post("/ui/wb/carry", data={})
+        self.assertEqual(200, r.status_code)
+        self.assertIn("先在页首搜一轮", r.text)
+        self.assertIn("浏览器状态", r.text, "没说明为什么带不出屏幕上那一批")
+        self.assertFalse(search.called, "关键词是空的还去检索，等于白跑一轮")
+
+    def test_carry_says_the_service_words_when_nothing_comes_back(self):
+        with mock.patch.object(tax_server, "search_tax",
+                               return_value={"keyword": "增值税", "total": 0,
+                                             "results": [],
+                                             "sources_searched": ["npc"]}), \
+             mock.patch.object(tax_server, "detect_intent", return_value=None), \
+             mock.patch.object(tax_server, "resolve_tax_type", return_value=None):
+            r = client().post("/ui/wb/carry", data={"keyword": "增值税"})
+        self.assertEqual(200, r.status_code)
+        self.assertIn("先在页首搜一轮", r.text, "空结果那一档没给出口")
+        self.assertNotIn("document_number", r.text)
+
+    def test_the_tools_pane_can_feed_the_question_output_into_controls(self):
+        # 旧页 `wbFeedControls`：把稽查问询的整个输出放进 diagnosis 再跑内控生成。
+        # 桩打的是引擎那一层（handler 无参、走 `_json_body()`，打 handler 就等于
+        # 把被测的那一层跳过去了）。请求体形状照 `api_inspection` 的校验抄：
+        # `answers` 是对象不是数组——写成数组会在进引擎之前就被 `_object_field` 拦掉。
+        body = json.dumps({"answers": {"vat": "台账已提供"}, "domains": ["vat"],
+                           "codes": []}, ensure_ascii=False)
+        with mock.patch.object(tax_server.tax_inspect, "build",
+                               return_value={"缺口": [{"证据缺口": ["缺台账"]}]}), \
+             mock.patch.object(tax_server.tax_control, "build",
+                               return_value={"制度": ["留痕制度"]}) as ctrl:
+            r = client().post("/ui/wb/chain", data={"body": body})
+        self.assertEqual(200, r.status_code)
+        self.assertIn("缺台账", r.text, "问询的输出没进内控的输入")
+        self.assertIn("留痕制度", r.text, "内控那一屏没渲出来")
+        passed = ctrl.call_args
+        diag = passed[0][0] if passed[0] else passed[1]["diagnosis"]
+        self.assertEqual({"缺口": [{"证据缺口": ["缺台账"]}]}, diag,
+                         "塞进 diagnosis 的不是问询那份输出原样")
+
+    def test_a_broken_body_on_the_chain_is_said_not_500ed(self):
+        r = client().post("/ui/wb/chain", data={"body": "{不是 JSON"})
+        self.assertEqual(200, r.status_code)
+        self.assertIn("不是合法 JSON", r.text)
+
+    def test_the_chain_stops_when_the_question_itself_fails(self):
+        # 中间态：问询这一段报错时不该再去跑内控——链的输入根本不存在。旧页那一版
+        # 只在 `WB.lastInspection` 为空时提示「先跑一次稽查模拟问询」，服务端版是
+        # 第一段真失败就停，并把第一段的原话渲出来。
+        body = json.dumps({"answers": {}, "domains": ["vat"], "codes": []},
+                          ensure_ascii=False)
+        with mock.patch.object(tax_server.tax_inspect, "build",
+                               return_value={"error": "检查要点一个都没选"}), \
+             mock.patch.object(tax_server.tax_control, "build") as ctrl:
+            r = client().post("/ui/wb/chain", data={"body": body})
+        self.assertEqual(200, r.status_code)
+        self.assertIn("检查要点一个都没选", r.text)
+        self.assertFalse(ctrl.called, "问询失败还去跑内控，等于拿空 diagnosis 生成制度")
+
+
 TESTS = [
     ("源码纯 Python", TestSourceIsPurePython),
     ("页面装配", TestUiPage),
@@ -973,6 +1089,7 @@ TESTS = [
     ("垃圾标题", TestJunkTitles),
     ("弹窗三档", TestModalByKind),
     ("三块面板", TestPanels),
+    ("旧页三件随行能力", TestCarriedAbilities),
     ("注入自检", TestMutation),
 ]
 

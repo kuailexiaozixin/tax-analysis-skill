@@ -14,7 +14,7 @@
 
 ## 路由体为什么原样保留
 
-`scripts/tax_server.py` 那 45 条路由体一遍写就与三个既有的消费面之间会多出一整面偏差：
+`scripts/tax_server.py` 那 46 条路由体一遍写就与三个既有的消费面之间会多出一整面偏差：
 
 - `frontend/index.html` 的页面 JS 有 12 处按裸契约判定（`if(!res.ok)`、`if(r.error)throw new Error(r.error)`，error 是裸字符串）；
 - `references/web_interface.md` 有 20 处按真状态码写接口说明（400/404/500/502/503 字面，含 `paid_llm_disabled`、`quota_exhausted` 两枚 503）；
@@ -67,7 +67,7 @@
 
 ## 怎么自检
 
-- 常驻尺：`tests/test_api_carrier.py`（17 枚）——元组拆真状态码、45 条路由表逐条核
+- 常驻尺：`tests/test_api_carrier.py`（17 枚）——元组拆真状态码、46 条路由表逐条核
   （3.64.5 起含 `/ui*` 面板片段那九条，通配那枚另核它指的 handler 挂在哪台模块上）、
   打桩名字仍挂在 `tax_server`、`request` 按请求隔离、非 JSON 正文 400 一句话、
   运行时文件零旧栈字面；已登记进 `tests/run_all.py`。

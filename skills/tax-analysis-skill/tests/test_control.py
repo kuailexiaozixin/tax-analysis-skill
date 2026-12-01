@@ -712,7 +712,10 @@ class TestDocHooks(unittest.TestCase):
 
     def test_attribution_row_and_boundary_bullet(self):
         md = DEFECTS.read_text(encoding="utf-8")
-        rows = [ln for ln in md.splitlines() if "tax_control.build" in ln]
+        # 判据取「归属表里那一行」，不取「全文只提一次这个符号」——别的条目在叙述里
+        # 引用同一个引擎名是常事（3.64.8 那行讲链式跑就提了它），按后者判会误伤。
+        rows = [ln for ln in md.splitlines()
+                if ln.startswith("| ⑥ 前") and "tax_control.build" in ln]
         self.assertEqual(len(rows), 1, "归属表里这一层的行应当唯一，读到 %d 行" % len(rows))
         row = rows[0]
         for sym in ("intake", "matches", "pick", "validate", "NeedsDiagnosis",

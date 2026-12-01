@@ -379,6 +379,19 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
     （`tax_doc._BLOCKED_TITLE_WORDS` 是它的镜像，`tests/test_doc_contract.py::TestJunkWordListsStayOneList`
     钉两边集合相等）。新页 `junk_kept()` 走 `tax_related.is_garbage_result(url, title)`，
     **剔掉几枚要写在页面上**——不写就成了「库里 30 条、界面 27 条」那种对不上的数。
+  - 旧页三件「顺手」能力搬到服务端（3.64.8），共同点是**旧页吃的是浏览器内存，新页没有那份内存**：
+    **快捷税种行**（`GET /ui` 服务端现取 `api_quick_tax_types` 渲方块，「展开其余 N 项」指
+    `GET /ui/quick?all=1` 只换那一行）——方块点开发的是 `hx-vals='{"keyword": 词}'` 而**不是**
+    `tax_type`，与旧页 `pickTax` 同口径（点一项是换个检索词再搜一次，界面不预判它归哪部本体法）；
+    清单没取到要渲「税种清单未取到，请刷新重试」，不是留一行空的方块。
+    **带进上一轮依据**（`POST /ui/wb/carry`）——旧页 `wbUseResults` 直接读 `lastResults`，
+    服务端版只能按表单带回来的条件**现跑一轮**，页面上必须写明「这是现跑的这一轮」：筛选改过
+    或中间又搜过一次，它就不等于读者眼前那一批。检索词留空那一档回的是旧页原话（「先在页首搜一轮，
+    或直接把依据清单粘进文本框」），不是空框。
+    **问询→内控链跑**（`POST /ui/wb/chain`）——旧页 `wbFeedControls` 把 `WB.lastInspection` 塞进
+    请求体，服务端版是同一份请求体先跑 `tax_inspect.build`、再把它的**整个输出**原样放进
+    `{"diagnosis": …}` 跑 `tax_control.build`（摘「证据缺口」是引擎自己的活，界面不代劳）；
+    两枚引擎都纯离线，所以链一次不多花钱。问询那一段报错时**不再跑内控**，原话交回。
 - 卡面 📅 那一栏的词按源给：`frontend/index.html` 的 `DATE_FIELD`，六枚键与
   `tax_aggregator.DEFAULT_SOURCES` 同集再加单源那一路的 `fgk`，值写这一路收的是哪枚
   字段（公布／成文／发布／站点发布）；`renderResults` 经 `dateFieldLabel(item)` 取词。

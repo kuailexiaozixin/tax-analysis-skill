@@ -1416,7 +1416,26 @@ def api_health():
 def ui_page():
     from fastapi.responses import HTMLResponse
     from taxweb import ui
-    return HTMLResponse(ui.page_html(), media_type="text/html; charset=utf-8")
+
+    quick, _status = _run(api_quick_tax_types)
+    return HTMLResponse(ui.page_html(quick or []),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui/quick")
+def ui_quick(all: str = ""):
+    """快捷税种那一行本身。「展开其余 N 项」换的是这一行，不动页面别处。
+
+    清单与引导第二步共用同一支 `api_quick_tax_types`（整份由归类词表渲），这里只是
+    换个铺法：首屏 18 枚税种、展开连横切专题一起给。
+    """
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+
+    quick, _status = _run(api_quick_tax_types)
+    return HTMLResponse(ui.render(ui.quick_tax_row(quick or [],
+                                                   expanded=bool(all))),
+                        media_type="text/html; charset=utf-8")
 
 
 @app.get("/ui.css")
@@ -1778,6 +1797,37 @@ def ui_wb_step(step: str):
     from taxweb import ui_panels as panels
 
     form = _panel_form()
+    if step == "carry":
+        # 旧页 `wbUseResults` 吃的是浏览器内存里的 lastResults。这一版没有那份内存：
+        # 改成按表单带回来的条件**现跑一轮**，并把这件事写在页上——现跑的这一轮
+        # 未必等于屏幕上那一批（筛选改了、或中间又搜过一次）。
+        keyword = str(form.get("keyword") or "").strip()
+        if not keyword:
+            return _panel_error("先在页首搜一轮，或把检索词填在这里——"
+                                "面板不记浏览器状态，带不出你屏幕上那一批。")
+        out = _search_core(dict(form, keyword=keyword))
+        body, status = out if isinstance(out, tuple) else (out, 200)
+        if status != 200:
+            # 筛选值写错这一档 `_search_core` 交回的是错误正文，不是检索结果：
+            # 原话渲进面板，别把它当成「没查到」。
+            return _panel_html(panels.carry_fragment(body))
+        return _panel_html(panels.carry_fragment(body or {}))
+    if step == "chain":
+        # 旧页 `wbFeedControls`：把稽查问询的整个输出放进内控生成的 diagnosis。
+        # 两枚引擎都纯离线，所以「链一次」就是同一份请求体先跑问询、再把它的输出
+        # 原样塞进 diagnosis 跑内控——不替读者摘「证据缺口」，那是引擎自己的活。
+        raw = str(form.get("body") or "").strip()
+        try:
+            payload = json.loads(raw) if raw else {}
+        except ValueError:
+            return _panel_error("请求体不是合法 JSON，检查一下花括号与逗号。")
+        if not isinstance(payload, dict):
+            return _panel_error("请求体要是一个 JSON 对象")
+        first, _s1 = _run(api_inspection, payload)
+        if not isinstance(first, dict) or "error" in first:
+            return _panel_html(panels.chain_fragment(first, {}))
+        second, _s2 = _run(api_controls, {"diagnosis": first})
+        return _panel_html(panels.chain_fragment(first, second))
     if step == "tool":
         tool = str(form.get("tool") or "").strip()
         if tool not in _WB_TOOLS:

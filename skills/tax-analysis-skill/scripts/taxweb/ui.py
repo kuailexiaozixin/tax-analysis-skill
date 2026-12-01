@@ -24,6 +24,7 @@
 `tax_server`，不该为一次页面请求付 fasthtml 的导入成本——所以这一层只被
 `tax_server` 的 `/ui*` 路由函数在调用时导入。
 """
+import json
 import re
 from pathlib import Path
 from urllib.parse import quote
@@ -200,8 +201,8 @@ def render(node):
     return node if isinstance(node, str) else str(to_xml(node))
 
 
-def page_html():
-    return "<!DOCTYPE html>\n" + to_xml(_page_doc())
+def page_html(quick=()):
+    return "<!DOCTYPE html>\n" + to_xml(_page_doc(quick))
 
 
 def css_text():
@@ -238,7 +239,7 @@ def _panel_btn(label, route, target):
                   **{"hx-get": route, "hx-target": target, "hx-swap": "innerHTML"})
 
 
-def _page_doc():
+def _page_doc(quick=()):
     return Html(
         Head(
             Meta(charset="utf-8"),
@@ -251,6 +252,7 @@ def _page_doc():
                 Div(Div(Div(P("规则的起点"), cls="hero-logo"),
                         P("规则的起点", cls="hero-title"),
                         _search_form(),
+                        quick_tax_row(quick),
                         P("实时检索 %d 路数据源：%s · 时效与日期在筛选栏里收窄"
                           % (len(SOURCES), AGG_HINT), cls="hero-subtitle"),
                         cls="hero-inner"),
@@ -345,6 +347,46 @@ PAGELESS_WHY = {
     "fgk": "这一层没有页码：法规库是一次连扫若干页再按「本轮条数」截断，"
            "要一次多看就调大那一栏",
 }
+
+#: 首页快捷税种那一行首屏铺几枚，其余收进「展开」。这个数**不是**清单长度：
+#: 清单整份由归类词表渲（`api_quick_tax_types` 的 docstring 写明前 18 键正是
+#: 现行十八个税种，第 19 键起是横切专题），铺满就把专题挤到看不见，只给 18 枚
+#: 又让专题在界面上没有入口。
+QUICK_TAX_SHOWN = 18
+
+
+def quick_tax_row(items, shown=QUICK_TAX_SHOWN, expanded=False):
+    """一排可点的税种方块。点一下＝把那个词当检索词发出去，**不发 tax_type**。
+
+    旧页 `pickTax` 就是这个动作（把词填进检索框再搜），后端入参面也没有 tax_type
+    这一枚——它是 `resolve_tax_type` 归出来的键。方块带 `hx-vals` 覆盖输入框的值，
+    同时 `hx-include` 把筛选栏一并带上，所以点方块与手打词走的是同一支路由、同一套
+    条件。清单取不到时空态要说出口（旧页原话「税种清单未取到，请刷新重试」）：
+    渲一排空容器会让读者以为没这个功能。
+    """
+    tiles = [t for t in (items or []) if isinstance(t, dict)]
+    if not tiles:
+        return Div(P("税种清单未取到，请刷新重试", cls="hero-subtitle"),
+                   cls="choice-grid", id="uiQuick")
+    head = tiles if expanded else tiles[:shown]
+    cells = []
+    for t in head:
+        word = t.get("keyword") or t.get("label") or ""
+        cells.append(Button(esc(t.get("label") or word), type="button", cls="choice",
+                            **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                               "hx-include": "#uiQuery, #uiFilters",
+                               "hx-vals": json.dumps({"keyword": word},
+                                                     ensure_ascii=False)}))
+    rest = len(tiles) - len(head)
+    if rest > 0:
+        cells.append(Button("展开其余 %d 项" % rest, type="button", cls="quick-more",
+                            **{"hx-get": "/ui/quick?all=1", "hx-target": "#uiQuick",
+                               "hx-swap": "innerHTML"}))
+    elif expanded:
+        cells.append(Button("收起", type="button", cls="quick-more",
+                            **{"hx-get": "/ui/quick", "hx-target": "#uiQuick",
+                               "hx-swap": "innerHTML"}))
+    return Div(*cells, cls="choice-grid", id="uiQuick")
 
 #: 筛选栏的六枚控件。取值域与后端 `_search_core` 读的键一致，默认值就是旧页面的默认值。
 #: 「匹配」那一栏发的是 `exact`（勾选框），不是旧页 DOM 里的 `name="type"`——后端没有

@@ -473,6 +473,12 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None):
                       placeholder="默认", inputmode="numeric"), cls="wb-row"),
             Div(Label("已检回的依据（JSON 数组，留空＝还没检）", cls="wb-label"),
                 Textarea(esc(state.get("evidence") or ""), name="evidence", rows="3"),
+                # 旧页这一枚按钮吃的是浏览器内存里那批结果。服务端版按检索词现跑一轮，
+                # 所以 `keyword` 要一起带过去——只带 evidence 会现跑出空结果。
+                Input(name="keyword", value=esc(state.get("keyword") or ""),
+                      placeholder="检索词"),
+                _btn("带进上一轮依据", "/ui/wb/carry", "#wbOut", method="post",
+                     extra={"hx-include": "closest .wb-panel"}),
                 cls="wb-row"),
             Div(_tick("read_body", "抓正文", state.get("read_body")),
                 _tick("check_citations", "核引文", state.get("check_citations")),
@@ -538,7 +544,9 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None):
                               ensure_ascii=False, indent=2)
         fields = [
             P("五组检查工具都只吃一份 JSON 请求体，纯离线。运行一次的输出可以喂"
-              "给下一组：稽查问询的整个输出放进内控生成的 diagnosis。", cls="wb-hint"),
+              "给下一组：稽查问询的整个输出放进内控生成的 diagnosis——不用手摘，"
+              "点下面那枚「问询→内控链跑」就是同一份请求体先跑问询再跑内控。",
+              cls="wb-hint"),
             Div(Label("工具", cls="wb-label"),
                 _sel("tool", [(k, t) for k, t, _r in WB_TOOLS], tool),
                 # 填示例/填空白表都不是「改这只输入框的 value」：htmx 的默认交换
@@ -552,8 +560,11 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None):
                      "#wbPanel"),
                 cls="wb-row"),
             Textarea(esc(body), name="body", rows="12", id="wbToolBody"),
-            _btn("运行", "/ui/wb/tool", "#wbOut", method="post",
-                 extra={"hx-include": "closest .wb-panel"}),
+            Div(_btn("运行", "/ui/wb/tool", "#wbOut", method="post",
+                     extra={"hx-include": "closest .wb-panel"}),
+                _btn("问询→内控链跑", "/ui/wb/chain", "#wbOut", method="post",
+                     extra={"hx-include": "closest .wb-panel"}),
+                cls="wb-row"),
         ]
     else:
         keys = list(template_keys or ())
@@ -574,6 +585,62 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None):
             Form(*fields, cls="wb-pane on", id="wbPane"),
             Div(render(result) if result else "", cls="wb-out", id="wbOut"),
             cls="guidance-panel wb-panel", id="wbPanel"))
+
+
+def carry_fragment(body):
+    """「把这一轮的依据带进来」那一屏：把结果清单填进 evidence 输入框。
+
+    旧页直接从浏览器内存里取 `lastResults` 填框。这里没有那份内存，服务端按带回来
+    的条件现跑一轮，所以页面上必须写明**这是现跑的这一轮**——筛选改过、或中间又搜过
+    一次，它就不等于读者眼前那一批。四枚字段照旧页（title/url/document_number/
+    summary），少一枚引擎就不认那是依据。
+    """
+    # `_search_core` 交回的是**外层信封**（keyword/page/size/…/result），条目在
+    # `result` 那一层——照 `results_fragment` 的取法读，别在最外层找 results。
+    body = (body or {}).get("result") or body or {}
+    items = body.get("results") or body.get("items") or []
+    if not items:
+        why = body.get("_error") or body.get("_fetch_failed") or ""
+        return Div(
+            H4("这一轮没带进依据"),
+            P("先在页首搜一轮，或直接把依据清单粘进下面的文本框。"
+              + (("服务端原话：%s" % esc(why)) if why else ""), cls="wb-k"),
+            cls="wb-pane on")
+    rows = [{"title": x.get("title"), "url": x.get("url"),
+             "document_number": x.get("document_number"),
+             "summary": x.get("snippet") or x.get("summary")} for x in items]
+    return Div(
+        H4("已按当前条件现跑一轮，带进 %d 条" % len(rows)),
+        P("这是**现跑的这一轮**，不是浏览器里记着的上一屏——面板不记状态。"
+          "筛选与检索词就是表单里这几枚，要换一批就改了再点一次。", cls="wb-hint"),
+        Label("已检回的依据（JSON 数组）", cls="wb-label"),
+        Textarea(json.dumps(rows, ensure_ascii=False, indent=2),
+                 name="evidence", rows="12"),
+        cls="wb-pane on")
+
+
+def chain_fragment(first, second):
+    """问询→内控链式跑一屏：两段输出并排，中间写明塞进去的是什么。
+
+    旧页那句提示留着（「引擎从「问询」的「证据缺口」里提缺口，不用手工摘」）——
+    它是这条链的口径：这里塞的是**整个输出**，不是摘出来的缺口清单，摘与不摘由
+    `tax_control.intake` 决定。问询那一段报错时不再跑内控，原话交回。
+    """
+    if not isinstance(first, dict) or first.get("error"):
+        return wb_result_fragment("inspection", first or {})
+    if not second:
+        return wb_result_fragment("inspection", first)
+    return Div(
+        H4("① 稽查模拟问询"),
+        P("整个输出已原样放进内控生成的 diagnosis——引擎从「问询」的「证据缺口」里提"
+          "缺口，不用手工摘。", cls="wb-hint"),
+        Div(_tool_summary("inspection", first), cls="wb-k"),
+        H4("② 内控九要素生成"),
+        Div(_tool_summary("controls", second), cls="wb-k"),
+        Details(Summary("两段原始 JSON"),
+                Pre(_pretty({"inspection": first, "controls": second})),
+                cls="wb-details"),
+        cls="wb-pane on")
 
 
 def wb_result_fragment(kind, r):

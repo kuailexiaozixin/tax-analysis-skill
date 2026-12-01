@@ -42,6 +42,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import functools
 import inspect
@@ -58,6 +59,7 @@ __all__ = [
     "WebContextMiddleware",
     "request",
     "as_json",
+    "json_body",
     "BodyError",
     "WEB_ERROR",
     "WEB_MSG_BODY",
@@ -227,6 +229,54 @@ _current: "contextvars.ContextVar[Optional[_View]]" = contextvars.ContextVar(
     "taxweb_request", default=None)
 
 request = _Proxy()
+
+
+class _SealedView:
+    """把一份现成的 dict 冒充成本次的请求体，只透出 `get_json`，`args` 可换可不换。
+
+    3.64.4 的面板路由用得上：`/ui/wb/*` 收的是表单，归一成 dict 之后要交给
+    `/api/*` 那批 handler 原样跑——校验与话术必须只有一份。直接调 handler 的话，
+    handler 里的 `_json_body()` 会去读那份表单正文（`get_json` 解不出 JSON 就抛
+    BodyError），所以这里换一只视图进去，让那一读拿到的是归好的 dict。
+    `args` 给了就换成面板带回来的查询值（旧页把 keyword 挂在 URL 上，面板把它收
+    在表单里，`api_interpretations` 那一类读 `request.args.get` 的路由要跟同一
+    口径）；不给仍旧读真请求，免得别的取值跟着漂。`form`/`method`/`path` 一律读
+    真请求。
+    """
+
+    def __init__(self, real, data, args=None):
+        self._real = real
+        self._data = data
+        self._args = args
+
+    def get_json(self, silent=False, force=False):   # noqa: A002 - 口径对齐 _View
+        return self._data
+
+    @property
+    def args(self):
+        return _Args(self._args.items()) if self._args is not None \
+            else self._real.args
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+@contextlib.contextmanager
+def json_body(data, args=None):
+    """在 `with json_body(payload):` 里调用 handler，它读到的正文就是这份 payload。
+
+    只在请求上下文之内有效——出了请求就没有 `_current` 可换，这时直接抛错而不是
+    悄悄建一只空视图，免得「面板路由在测试里能跑、真机上取不到上下文」这种坑
+    再走一遍（3.63.0 那条双份模块的坑就是这么爆的）。
+    """
+    real = _current.get()
+    if real is None:
+        raise RuntimeError("json_body 只能在请求处理中使用；这里没有请求上下文")
+    token = _current.set(_SealedView(real, data, args))
+    try:
+        yield data
+    finally:
+        _current.reset(token)
 
 
 def as_json(payload):

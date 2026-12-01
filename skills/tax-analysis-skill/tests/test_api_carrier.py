@@ -121,10 +121,12 @@ class TestStatusCodesAreReal(unittest.TestCase):
 
 
 class TestRouteTableIsTheNativeOne(unittest.TestCase):
-    """34 枚路由、方法与路径逐条核，且都从 tax_server 登记。
+    """43 枚路由、方法与路径逐条核，且都从 tax_server 登记。
 
-    3.64.4 起多出八条 `/ui*` 与 `/static/htmx.min.js`——它们与 /api/* 用的是同一台
-    `Web`，只是交付 HTML 片段，所以必须进同一张表，不许另立一套路由。
+    3.64.4 起多出八条 `/ui*` 与 `/static/htmx.min.js`，3.64.5 再加九条面板路由
+    （`/ui/guide`·`/ui/guide/search`·`/ui/calc` 两法·`/ui/panel/close`·`/ui/wb`·
+    `/ui/wb/example`·`/ui/wb/blank-intake`·`/ui/wb/{step}`）——它们与 /api/* 用的是
+    同一台 `Web`，只是交付 HTML 片段，所以必须进同一张表，不许另立一套路由。
     """
 
     EXPECTED = {
@@ -162,6 +164,17 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
         ("/ui/blank", ("GET",)),
         ("/ui/modal/interp", ("GET",)),
         ("/ui/modal/web", ("GET",)),
+        # 3.64.5：三块面板的入口与出口。`/ui/wb/{step}` 是一枚通配，不是十三枚——
+        # 步骤名在 handler 里对 `_WB_STEPS`／`_WB_TOOLS` 校验，认不出的回 400。
+        ("/ui/guide", ("GET",)),
+        ("/ui/guide/search", ("GET",)),
+        ("/ui/calc", ("GET",)),
+        ("/ui/calc", ("POST",)),
+        ("/ui/panel/close", ("GET",)),
+        ("/ui/wb", ("GET",)),
+        ("/ui/wb/example", ("GET",)),
+        ("/ui/wb/blank-intake", ("GET",)),
+        ("/ui/wb/{step}", ("POST",)),
     }
 
     def test_registered_pairs(self):
@@ -177,8 +190,22 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
                     continue
                 seen.add((route.path, (m,)))
         self.assertEqual(sorted(self.EXPECTED), sorted(seen),
-                         "路由表与 34 枚清单不符：多=%s 少=%s" % (
+                         "路由表与 43 枚清单不符：多=%s 少=%s" % (
                              sorted(seen - self.EXPECTED), sorted(self.EXPECTED - seen)))
+
+    def test_the_panel_step_tables_point_at_real_handlers(self):
+        """`/ui/wb/{step}` 是通配，步骤名对的是两张表——表里的 handler 名必须还在。
+
+        通配路由不进路由表，改名任何一枚 handler 都不会让上一枚用例变红，而面板
+        会在运行时 KeyError。这一档把「面板指到的函数名」钉在 tax_server 上。
+        """
+        for table in (tax_server._WB_STEPS, tax_server._WB_TOOLS):
+            for step, handler in table.items():
+                self.assertIs(tax_server,
+                              sys.modules.get(handler.__module__, None),
+                              "面板步骤 %s 指的 handler 不在这台模块上" % step)
+                self.assertTrue(callable(getattr(tax_server, handler.__name__, None)),
+                                "面板步骤 %s 指的 handler 名字取不到" % step)
 
     def test_stub_targets_still_live_on_tax_server(self):
         """服务用例打桩的 18 枚名字必须还挂在 tax_server 上。

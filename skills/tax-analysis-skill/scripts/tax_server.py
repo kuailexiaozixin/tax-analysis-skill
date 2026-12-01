@@ -59,7 +59,7 @@ import tax_paper
 import tax_fgk
 import tax_shui5
 import tax_wechat
-from taxweb.webapi import Web, request, as_json
+from taxweb.webapi import Web, request, as_json, json_body
 import urllib3
 urllib3.disable_warnings()
 
@@ -1438,7 +1438,12 @@ def ui_results():
     data = _ui_payload()
     keyword = str(data.get("keyword") or "").strip()
     if not keyword:
-        return as_json({"error": "keyword required"}), 400
+        # 留空点搜索是读者做得出的动作，这一档不能回 400：htmx 默认不交换 4xx
+        # 响应，画面纹丝不动。原话交回空态显出来，状态码 200。`/api/search` 那
+        # 一侧仍回 400——两个入口各有各的读者。
+        return HTMLResponse(ui.render(ui.results_fragment(
+            {"keyword": "", "result": {"_error": "keyword required"}})),
+            media_type="text/html; charset=utf-8")
     out = _search_core(data)
     body, status = out if isinstance(out, tuple) else (out, 200)
     if status != 200:
@@ -1521,6 +1526,250 @@ def _ui_payload():
     return {}
 
 
+# ── /ui 的三块面板：智能引导、算式展开、分析工作台（3.64.5）────────────
+#
+# 这批路由只做三件事：把表单/查询收成 payload、在 `json_body` 里调**既有** handler、
+# 把返回的结构交给 `taxweb.ui_panels` 渲成片段。校验与话术一律留在 handler 那一侧——
+# 面板另写一套判据就等于给同一件事两个出口（3.63.0 换载体那轮立过的纪律）。
+
+#: 工作台每一步对应的既有 handler。URL 里那一段就是键名，白名单兼路由表。
+_WB_STEPS = {
+    "classify": api_classify, "coverage": api_coverage, "plan": api_analysis_plan,
+    "gather": api_analysis_gather, "answer": api_analysis_answer,
+    "cases": api_cases, "paper": api_paper,
+    "law-info": api_detail, "law-text": api_text,
+    "law-interp": api_interpretations, "law-related": api_web_related,
+}
+
+#: 五组检查工具，与 `ui_panels.WB_TOOLS` 同一批名字（SKILL ⑥ 的模块线名逐字一致）。
+_WB_TOOLS = {"ledger": api_ledger, "inspection": api_inspection,
+             "intake": api_intake, "reconcile": api_reconcile,
+             "controls": api_controls}
+
+
+def _panel_html(fragment, status: int = 200):
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui_panels as panels
+
+    return HTMLResponse(panels.render(fragment), status_code=status,
+                        media_type="text/html; charset=utf-8")
+
+
+def _panel_error(text, step: str = ""):
+    """一句校验话术渲进片段，不留在 JSON 里。
+
+    htmx 2.0.7 的默认 `responseHandling` 是 `[45]..`→不换屏（仓内 vendor 件实测），
+    所以「读者的输入不对」这一档若回真状态码，页面会一声不响——旧页面是把
+    「缺少参数：…」印在输出区的。这一支一律 200＋把服务端原话渲进容器；
+    400/404 只留给读者的输入碰不到的那几档（认不出的步骤名、认不出的 slot），
+    那是调用方写错，不是读者的错。`/api/*` 一侧状态码照旧。
+    """
+    from taxweb import ui_panels as panels
+
+    return _panel_html(panels.wb_result_fragment(step, {"error": text}))
+
+
+def _panel_state(skip: str = "step") -> dict:
+    """查询串里的键值对收成面板状态；`skip` 那枚是步骤名本身，不进状态。"""
+    out = {}
+    for key, val in request.args.items():
+        if key and key != skip:
+            out[key] = val
+    return out
+
+
+def _panel_form() -> dict:
+    """表单正文优先；HTMX 的 GET 那一支把值挂在查询串上，这里一并收。"""
+    raw = request.get_json(silent=True)
+    if isinstance(raw, dict):
+        return raw
+    data = dict(request.form.items())
+    for key, val in request.args.items():
+        data.setdefault(key, val)
+    return data
+
+
+def _run(handler, payload=None, args=None, *hargs):
+    """换正文调既有 handler，元组档位拆成真状态码，交回 (正文, 状态)。"""
+    with json_body(payload or {}, args):
+        out = handler(*hargs)
+    return out if isinstance(out, tuple) else (out, 200)
+
+
+@app.get("/ui/guide")
+def ui_guide():
+    from taxweb import ui_panels as panels
+
+    step = request.args.get("step", "user_type") or "user_type"
+    quick, _status = _run(api_quick_tax_types)
+    return _panel_html(panels.guide_fragment(step, _panel_state(), quick or ()))
+
+
+@app.get("/ui/guide/search")
+def ui_guide_search():
+    from taxweb import ui as u
+    from taxweb import ui_panels as panels
+
+    state = _panel_state("")
+    data = {"keyword": panels.guide_keyword(state)}
+    data.update(panels.guide_filters(state))
+    out = _search_core(data)
+    body, status = out if isinstance(out, tuple) else (out, 200)
+    if status != 200:
+        # 引导那一路是点出来的：原话交回片段，别拿 4xx 让 htmx 哑掉。
+        return _panel_html(u.results_fragment(
+            {"keyword": data["keyword"],
+             "result": {"_error": body.get("error") if isinstance(body, dict)
+                        else str(body)}}))
+    return _panel_html(u.results_fragment(body))
+
+
+def _calc_state():
+    """面板表单 → (骨架清单, 限制句, 选中下标, 表单)。
+
+    删一行不是「把那一行清空」：后面各档整体上移一格、末行清空、行数减一，与旧页
+    同判据。加一档只把行数加一——空行交给引擎当成没填，页面不替用户填零。
+    """
+    from taxweb import ui_panels as panels
+
+    form = _panel_form()
+    skels, note = panels.calc_skeletons(_run(api_calc_skeletons)[0])
+    try:
+        picked = int(str(form.get("picked") or "0").split(",")[0] or 0)
+    except ValueError:
+        picked = 0
+    picked = max(0, min(picked, max(len(skels) - 1, 0)))
+    form["picked"] = str(picked)
+    add = str(form.get("add") or "")
+    if add.isdigit():
+        form["n%s" % add] = str(int(form.get("n%s" % add) or 1) + 1)
+    m = re.match(r"^(\d+)_(\d+)$", str(form.get("drop") or ""))
+    if m and skels:
+        idx, dead = m.group(1), int(m.group(2))
+        spec = (skels[picked].get("参数") or [])
+        cols = len((spec[int(idx)].get("列") or [])) if idx.isdigit() \
+            and int(idx) < len(spec) else 0
+        count = int(form.get("n%s" % idx) or 1)
+        for r in range(dead + 1, count):
+            for c in range(cols):
+                form["r%s_%d_c%d" % (idx, r - 1, c)] = form.get(
+                    "r%s_%d_c%d" % (idx, r, c), "")
+        for c in range(cols):
+            form.pop("r%s_%d_c%d" % (idx, count - 1, c), None)
+        if count > 1:
+            form["n%s" % idx] = str(count - 1)
+    return skels, note, picked, form
+
+
+@app.get("/ui/calc")
+def ui_calc():
+    from taxweb import ui_panels as panels
+
+    skels, note, picked, form = _calc_state()
+    return _panel_html(panels.calc_view(skels, note, picked, form))
+
+
+@app.post("/ui/calc")
+def ui_calc_run_panel():
+    from taxweb import ui_panels as panels
+
+    skels, note, picked, form = _calc_state()
+    payload = panels.calc_payload(form, skels)
+    body, status = _run(api_calc_run, payload)
+    result = dict(body) if isinstance(body, dict) else {"error": str(body)}
+    if status != 200:
+        result.setdefault("error", "算式没跑通")
+    result.setdefault("限制", note or "")
+    # 缺参数、少填一列都是读者填得出的形状 ⇒ 200 渲片段；状态码留在 /api/calc。
+    return _panel_html(panels.calc_view(skels, note, picked, form, result))
+
+
+@app.get("/ui/panel/close")
+def ui_panel_close(slot: str = ""):
+    # 关面板＝把那只槽位换回空容器。折叠态不留在浏览器里，也就不必在样式里维护一枚
+    # 类的开合——片段每次都是整段替换。
+    from fasthtml.common import Div
+
+    if slot not in ("guideSlot", "calcSlot", "wbSlot"):
+        return as_json({"error": "slot 只认 guideSlot、calcSlot、wbSlot，"
+                                 "收到的是 %r" % slot}), 400
+    return _panel_html(Div(id=slot))
+
+
+@app.get("/ui/wb")
+def ui_wb():
+    from taxweb import ui_panels as panels
+
+    state = _panel_state("")
+    return _panel_html(panels.wb_fragment(state.get("pane") or "analysis", state,
+                                          list(TEMPLATE_KEYS)))
+
+
+@app.get("/ui/wb/example")
+def ui_wb_example(tool: str = ""):
+    from taxweb import ui_panels as panels
+
+    if tool not in _WB_TOOLS:
+        return as_json({"error": "工具只认 %s，收到的是 %r"
+                        % ("、".join(sorted(_WB_TOOLS)), tool)}), 400
+    return as_json({"tool": tool, "body": panels.example_body(tool)})
+
+
+@app.get("/ui/wb/blank-intake")
+def ui_wb_blank_intake():
+    body, status = _run(api_intake_blank)
+    return as_json(body), status
+
+
+@app.post("/ui/wb/{step}")
+def ui_wb_step(step: str):
+    """分析主线、类案、报纸、检查工具、模板与法规页共用这一支。
+
+    `step` 是白名单不是自由路径：认不出的取值 400 列出可选，不给 URL 留一条能撞进
+    别的路由的口子。
+    """
+    from taxweb import ui_panels as panels
+
+    form = _panel_form()
+    if step == "tool":
+        tool = str(form.get("tool") or "").strip()
+        if tool not in _WB_TOOLS:
+            # 下拉里只有那五枚，这一档只能手打 URL 撞到 ⇒ 留真状态码。
+            return as_json({"error": "工具只认 %s，收到的是 %r"
+                            % ("、".join(sorted(_WB_TOOLS)), tool)}), 400
+        payload = panels.wb_payload("tool", form)
+        if not isinstance(payload, dict):
+            payload = {"__bad__": payload}
+        if payload.get("__bad__") is not None:
+            return _panel_html(panels.wb_result_fragment(
+                "tool", {"error": "请求体不是合法 JSON，检查一下花括号与逗号。",
+                         "_tool": tool}))
+        body, status = _run(_WB_TOOLS[tool], payload)
+        if isinstance(body, dict):
+            body = dict(body, _tool=tool)
+        return _panel_html(panels.wb_result_fragment("tool", body))
+    if step == "template":
+        key = str(form.get("key") or "").strip()
+        body, status = _run(api_analysis_template, {}, None, key)
+        return _panel_html(panels.wb_result_fragment("template", body))
+    if step not in _WB_STEPS:
+        return as_json({"error": "没有这一步：%s" % step,
+                        "可选": sorted(_WB_STEPS)}), 400
+    handler = _WB_STEPS[step]
+    if step.startswith("law-"):
+        law_id = str(form.get("law_id") or "").strip()
+        if not law_id:
+            # 输入框留空点按钮就会碰到这一档 ⇒ 200 把原话渲进结果区。
+            return _panel_html(panels.wb_result_fragment(
+                step, {"error": "法规页要带条目号"}))
+        payload = panels.wb_payload(step, form)
+        body, status = _run(handler, payload, {"keyword": payload.get("keyword", "")},
+                            law_id)
+        return _panel_html(panels.wb_result_fragment(step, body))
+    body, status = _run(handler, panels.wb_payload(step, form))
+    return _panel_html(panels.wb_result_fragment(step, body))
+
+
 def _force_utf8_console():
     """让 Windows 控制台跟着 Python 走 UTF-8。
 
@@ -1550,10 +1799,11 @@ if __name__ == "__main__":
         pass                      # 容器里 stdout 是管道时可能不支持重配
     print("\n  [tax-analysis-skill] API Server")
     print(f"  监听 {BIND_HOST}:{PORT}")
-    if BIND_HOST in ("127.0.0.1", "localhost"):
-        print(f"  打开 http://localhost:{PORT}")
-    else:
-        print(f"  本机 http://127.0.0.1:{PORT}    局域网 http://<本机IP>:{PORT}")
+    # 打印出来的地址一律写 127.0.0.1，不写 localhost：这一路是 pywebview 与探针
+    # 共用的入口，主机名解析成什么由系统 hosts 说了算，指成 ::1 就连不上。
+    print(f"  本机 http://127.0.0.1:{PORT}    新装配页 /ui（旧页 /）")
+    if BIND_HOST not in ("127.0.0.1", "localhost"):
+        print(f"  局域网 http://<本机IP>:{PORT}")
         print("  注意：已监听所有网卡，同网段设备都能访问，且会用本机 IP 去抓外部站点")
     print("  POST /api/search")
     print("  GET  /api/text/<id>")

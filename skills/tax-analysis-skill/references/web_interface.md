@@ -35,7 +35,7 @@ python scripts/taxweb/app.py
 python scripts/taxweb/shell.py
 ```
 
-三种方式跑的是同一台服务（另有第四端 MCP，起法与工具目录见 `references/mcp_contract.md`「怎么起」）。3.63.0 起后端是 FastAPI；3.64.0 起旧栈兼容层整体退役，`scripts/tax_server.py` 的 26 条路由用原生 `@app.get/@app.post` 登记，由 `scripts/taxweb/webapi.py` 载体层托底（判据见 `references/compatibility.md`）。方式 A 与 C 用的是同一个壳：bat 只做依赖预检与派发，起服务与开窗都在 `shell.py` 里。壳只在
+三种方式跑的是同一台服务（另有第四端 MCP，起法与工具目录见 `references/mcp_contract.md`「怎么起」）。3.63.0 起后端是 FastAPI；3.64.0 起旧栈兼容层整体退役，`scripts/tax_server.py` 的 43 条路由用原生 `@app.get/@app.post` 登记（26 条 `/api*` 数据口＋17 条页面／静态／面板片段口），由 `scripts/taxweb/webapi.py` 载体层托底（判据见 `references/compatibility.md`）。方式 A 与 C 用的是同一个壳：bat 只做依赖预检与派发，起服务与开窗都在 `shell.py` 里。壳只在
 回环上服务：`--host` 给 `0.0.0.0` 这类对外地址时它退回 `127.0.0.1` 并说明原因——
 把本机服务默认摆进局域网不是这层该有的行为；`--no-window`（或 `SERVER_ONLY=1`）
 只起服务并打印地址，供脚本与没有 WebView2 运行时的机器用。
@@ -336,6 +336,14 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
     其余源取不到正文时给直链，并把「官方解读／相关网页」两页改按**标题**查
     （`search_interpretations(title)` 与 `_search_web_broad`，都不需要 ID）。url 进
     href 前一律过 `is_http_url` 协议闸。判据在 `tests/test_frontend_ui.py`。
+  - 新页的三块面板（3.64.5 起，`/ui` 页脚三个入口，同一台后端）：智能引导四步
+    （`GET /ui/guide`，点一下换一步、上一步的答案随链接回来，收尾 `GET /ui/guide/search`
+    交回与检索同一条结果片段）、算式展开（`GET/POST /ui/calc`，骨架下拉与参数区每次
+    整段重渲，税率表加档删档都在链接里）、分析工作台（`GET /ui/wb?pane=` 六页，
+    运行一律 `POST /ui/wb/{step}`，步骤名对 `_WB_STEPS`／`_WB_TOOLS` 两张表，取数与
+    话术复用 `/api/*` 那批 handler——面板不重写一套校验）。状态不在浏览器里：旧页那
+    三个全局对象（`CALC`/`WB`/guideState）在新页不存在，每块面板装在槽位里，✕ 就是
+    `GET /ui/panel/close?slot=` 把槽位换回空容器。取数与判据仍以上面 `/api/*` 各口为准。
 - 卡面 📅 那一栏的词按源给：`frontend/index.html` 的 `DATE_FIELD`，六枚键与
   `tax_aggregator.DEFAULT_SOURCES` 同集再加单源那一路的 `fgk`，值写这一路收的是哪枚
   字段（公布／成文／发布／站点发布）；`renderResults` 经 `dateFieldLabel(item)` 取词。

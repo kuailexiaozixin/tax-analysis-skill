@@ -124,6 +124,31 @@ def htmx_bytes():
     return (HERE / "static" / "htmx.min.js").read_bytes()
 
 
+def _panel_slots():
+    """三块面板的槽位与入口按钮。
+
+    槽位是空容器：点按钮取回面板片段换进来，面板自己的 ✕ 再把它换回空容器。
+    折叠状态完全由「槽位里有没有东西」表示，不写一行脚本、也不在片段里带
+    `open` 之类要靠浏览器的状态（见 `ui_panels` 模块 docstring）。
+    """
+    return Div(
+        Div(_panel_btn("智能引导", "/ui/guide", "#guideSlot"),
+            _panel_btn("算式展开", "/ui/calc", "#calcSlot"),
+            _panel_btn("分析工作台", "/ui/wb", "#wbSlot"),
+            cls="toggle-row"),
+        Div(id="guideSlot"),
+        Div(id="calcSlot"),
+        Div(id="wbSlot"),
+        cls="results-area",
+        id="uiPanels",
+    )
+
+
+def _panel_btn(label, route, target):
+    return Button(label, cls="pg-btn",
+                  **{"hx-get": route, "hx-target": target, "hx-swap": "innerHTML"})
+
+
 def _page_doc():
     return Html(
         Head(
@@ -143,6 +168,7 @@ def _page_doc():
                     cls="hero"),
                 _filters_bar(),
                 Div(cls="results-area", id="uiResults"),
+                _panel_slots(),
                 Div(cls="results-area", id="uiModal"),
                 Div(P("六路数据源", cls="page-footer"), cls="results-area"),
                 cls="body-padded",
@@ -312,6 +338,10 @@ def _empty_state(data, result):
     if result.get("_fetch_failed"):
         hints.insert(0, P("⚠️ 这一轮没取到数据，不代表库里没有——换一路或稍后再试。",
                           cls="meta-note"))
+    if result.get("_error"):
+        # 面板那一侧的「读者的输入不对」走 200＋片段（htmx 不交换 4xx），话术
+        # 由服务端交回，这里只负责把它显出来，不改一个字。
+        hints.insert(0, P("⚠️ " + esc(result["_error"]), cls="meta-note"))
     return Div(Div(*hints, cls="empty-state"), id="uiResultsBody")
 
 

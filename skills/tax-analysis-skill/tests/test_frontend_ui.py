@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """服务端装配的新页面（`/ui`）：纯 Python 组件、零 HTML/CSS/JS 字面、弹窗对所有源开放。
 
-这一层守四件事（用户令 m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
+这一层守六件事（用户令 m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
 无 HTML、CSS 和 JavaScript」＋ m49953「弹窗只支持 NPC 条目，这个缺失比较大」）：
 
 1. **源码层零标记字面**：`scripts/taxweb/ui.py` 里不许出现小写标签字面、内联事件
@@ -13,8 +13,18 @@
 3. **弹窗按源三档，对所有条目开放**：结果片段里每一枚卡片都带一枚打开弹窗的
    按钮；NPC 条目 `kind=npc`，其余源 `kind=article`。旧页面那句「非 NPC 库条目，
    点开无弹窗」在这一层必须不存在。
-4. **片段路由的取数走 tax_server 的既有名字**：打桩面与状态码档位沿用载体约定
-   （`_TupleRoute` 元组→真状态码），不另立一套错误话术。
+4. **片段路由的取数走 tax_server 的既有名字**：面板不另写一套校验，`_run()` 把
+   表单归一后交回同一枚 handler，错误话术一字不改。
+5. **三块面板的状态不在浏览器里**：引导四步、算式表单、工作台六页每次交互一次
+   请求，片段整段替换；面板的折叠就是「槽位里有没有东西」，不写脚本也不靠
+   `open` 属性。
+6. **渲出去的每个类名都在 CSS 表里**：样式表只有那 113 枚类名，凭空写一枚就是
+   没样式。这条只能落在渲染结果上（源码正则扫不到按 type 取的动态类名）。
+
+   状态码口径（本批定，见 `_panel_error` 与 `/ui/results` 的注释）：htmx 2.0.7
+   默认把 `[45]..` 记成不交换，读者做得出的动作（留空搜索、算式不填、条目号留空）
+   一律 200＋把原话渲进片段；真状态码只留给读者点不到的档（认不出的 step／slot／
+   下拉外的 tool）。`/api/*` 一侧状态码一律不动。
 
 外加两枚变异自检：把「非 NPC 不开弹窗」写回去、把一段 HTML 字面塞进源码，
 都必须红。跑法同目录其它用例：`python tests/test_frontend_ui.py`。
@@ -32,6 +42,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import tax_server  # noqa: E402
 from taxweb.app import create_app  # noqa: E402
 from taxweb.ui import MODULE_SOURCE  # noqa: E402
+from taxweb.ui_panels import MODULE_SOURCE as PANELS_SOURCE  # noqa: E402
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -67,14 +78,15 @@ class TestSourceIsPurePython(unittest.TestCase):
     """用户要的是「无 HTML、CSS 和 JavaScript」——那就静态扫得出。"""
 
     def test_no_markup_literals_in_the_module(self):
-        src = MODULE_SOURCE
+        # 两枚装配模块同一口径：`ui.py` 是检索面与弹窗，`ui_panels.py` 是三块面板。
+        src = MODULE_SOURCE + PANELS_SOURCE
         # 小写标签字面（div/span/script/…）。FastHTML 的组件名首字母大写，
         # `<!DOCTYPE` 以 `!` 开头，都不该被这条命中。
         tags = re.findall(r"<[a-z][a-z0-9-]*[\s/>]", src)
         self.assertEqual([], sorted(set(tags)), "模块里出现了标签字面")
 
     def test_no_inline_event_handlers_or_script_urls(self):
-        src = MODULE_SOURCE
+        src = MODULE_SOURCE + PANELS_SOURCE
         for pat, why in ((r"\bon(?:click|change|input|keydown)\s*=", "内联事件属性"),
                          (r"javascript\s*:", "伪协议"),
                          (r"\bfunction\s*\(", "JS 函数体"),
@@ -89,8 +101,10 @@ class TestSourceIsPurePython(unittest.TestCase):
 
         self.assertIn("emit_css", inspect.getsource(ui))
         self.assertGreater(len(emit_css()), 18000)
-        self.assertIsNone(re.search(r"[;-]\s*[a-z-]+\s*:\s*[^;\n]+\s*;", ui.MODULE_SOURCE),
-                          "模块里写了 CSS 声明字面")
+        for name, src in (("ui", ui.MODULE_SOURCE),
+                          ("ui_panels", PANELS_SOURCE)):
+            self.assertIsNone(re.search(r"[;-]\s*[a-z-]+\s*:\s*[^;\n]+\s*;", src),
+                              "%s 里写了 CSS 声明字面" % name)
 
 
 class TestUiPage(unittest.TestCase):
@@ -156,10 +170,18 @@ class TestResultsPartial(unittest.TestCase):
         self.assertIn("中华人民共和国增值税法", html)
         self.assertIn("2026-11-05", html)
 
-    def test_empty_keyword_is_the_same_400_words(self):
+    def test_empty_keyword_keeps_the_words_but_not_the_status(self):
+        # 留空点搜索是读者做得出的动作。htmx 2.0.7 的默认 `responseHandling` 把
+        # `[45]..` 记成 swap:false＋error（本仓 vendor 件实测），非 2xx 不回片段
+        # ⇒ 面板这一侧必须 200，把服务端原话渲进空态；`/api/search` 那侧仍 400，
+        # 两个入口各有各的读者。这句话术两处一字不差。
         r = self._post({"keyword": "  "})
-        self.assertEqual(400, r.status_code)
+        self.assertEqual(200, r.status_code)
         self.assertIn("keyword required", r.text)
+        self.assertNotIn('hx-get="/ui/modal', r.text)
+        api = client().post("/api/search", json={"keyword": "  "})
+        self.assertEqual(400, api.status_code)
+        self.assertEqual("keyword required", api.json()["error"])
 
     def test_no_hits_says_so_without_a_card(self):
         with mock.patch.object(tax_server, "search_tax",
@@ -249,6 +271,117 @@ class TestModalByKind(unittest.TestCase):
         self.assertIn("实务问答", html)
 
 
+class TestPanels(unittest.TestCase):
+    """第②档：智能引导、算式展开、分析工作台三块面板，状态全在服务器上。"""
+
+    def test_the_page_carries_three_slots_and_three_openers(self):
+        html = client().get("/ui").text
+        for slot in ("guideSlot", "calcSlot", "wbSlot"):
+            self.assertIn('id="%s"' % slot, html)
+            self.assertIn('hx-target="#%s"' % slot, html)
+        # 面板不在页面里预渲：槽位是空容器，点开才取片段
+        self.assertNotIn('id="guidePanel"', html)
+        self.assertNotIn('id="wbPanel"', html)
+
+    def test_closing_a_panel_puts_the_empty_slot_back(self):
+        for slot in ("guideSlot", "calcSlot", "wbSlot"):
+            r = client().get("/ui/panel/close", params={"slot": slot})
+            self.assertEqual(200, r.status_code)
+            self.assertIn("text/html", r.headers["content-type"])
+            self.assertEqual('<div id="%s"></div>\n' % slot, r.text)
+
+    def test_guide_walks_four_steps_without_a_single_script(self):
+        html = client().get("/ui/guide").text
+        self.assertIn("Step 1/4", html)
+        self.assertIn("choice-grid", html)
+        r2 = client().get("/ui/guide", params={"step": "tax_type",
+                                               "user_type": "enterprise"}).text
+        self.assertIn("Step 2/4", r2)
+        self.assertIn("user_type=enterprise", r2)   # 上一步的答案随链接回来
+        self.assertNotIn("<script", r2)
+
+    def test_guide_finish_line_drives_the_same_results_fragment(self):
+        # 引导最后一步的「检索」按钮指到 /ui/guide/search，交回的是同一套结果片段
+        with mock.patch.object(tax_server, "search_tax",
+                               return_value={"keyword": "增值税", "total": 1,
+                                             "results": [NPC_ITEM],
+                                             "sources_searched": ["npc"]}), \
+             mock.patch.object(tax_server, "detect_intent", return_value=None), \
+             mock.patch.object(tax_server, "resolve_tax_type", return_value=None):
+            html = client().get("/ui/guide/search", params={
+                "tax_type": "增值税", "intent": "risk"}).text
+        self.assertIn("result-card", html)
+        self.assertIn('hx-get="/ui/modal', html)
+
+    def test_calc_panel_lists_skeletons_then_renders_the_missing_words(self):
+        html = client().get("/ui/calc").text
+        self.assertIn("calcPanel", html)
+        self.assertIn('name="picked"', html)
+        # 读者留空点「展开算式」是做得出的动作 ⇒ 200 渲原话，不是 400 哑掉
+        r = client().post("/ui/calc", data={"picked": "0"})
+        self.assertEqual(200, r.status_code)
+        self.assertIn("缺少参数", r.text)
+        self.assertIn("需要的参数", r.text)
+
+    def test_workbench_has_six_panes_each_pointing_at_a_real_route(self):
+        for pane in ("analysis", "cases", "law", "paper", "tools", "templates"):
+            html = client().get("/ui/wb", params={"pane": pane}).text
+            self.assertIn('class="wb-tabs"', html, pane)
+            self.assertIn('hx-post="/ui/wb/', html, pane)
+            self.assertNotIn("<script", html, pane)
+
+    def test_workbench_result_words_come_from_the_service_layer(self):
+        # 面板自己不改写错误话术：认不出的步骤名与留空的条目号都交回原话
+        r = client().post("/ui/wb/nope", data={})
+        self.assertEqual(400, r.status_code)
+        self.assertIn("没有这一步", r.text)
+        self.assertIn("可选", r.text)
+        r2 = client().post("/ui/wb/law-info", data={})
+        self.assertEqual(200, r2.status_code)
+        self.assertIn("法规页要带条目号", r2.text)
+
+    def test_every_class_the_page_emits_exists_in_the_css_table(self):
+        # 这一档是本轮抓到的缺陷：面板里凭空写了六枚 CSS 表里没有的类名，
+        # 渲染出去就是没字号没间距。判据只能落在渲染结果上——源码正则扫不到
+        # 按 type 取的动态类名。
+        from taxweb.page_css import emit_css
+
+        known = set(re.findall(r"\.([A-Za-z][A-Za-z0-9_-]*)", emit_css()))
+        seen = set()
+
+        def eat(text):
+            seen.update(one for group in re.findall(r'class="([^"]*)"', text)
+                        for one in group.split())
+
+        eat(client().get("/ui").text)
+        for u in ("/ui/guide", "/ui/wb?pane=analysis", "/ui/wb?pane=tools",
+                  "/ui/calc"):
+            eat(client().get(u).text)
+        with mock.patch.object(tax_server, "search_tax",
+                               return_value={"keyword": "x", "total": 1,
+                                             "results": [NPC_ITEM, SHUI5_ITEM],
+                                             "sources_searched": ["npc"]}), \
+             mock.patch.object(tax_server, "detect_intent", return_value=None), \
+             mock.patch.object(tax_server, "resolve_tax_type", return_value=None):
+            eat(client().post("/ui/results", json={"keyword": "x"}).text)
+        with mock.patch.object(tax_server, "_download_and_extract",
+                               return_value=["第一章 总则"]), \
+             mock.patch.object(tax_server, "fetch_detail", return_value={"title": "T"}), \
+             mock.patch.object(tax_server, "fetch_article_body",
+                               return_value={"ok": True, "text": "正文一段。",
+                                             "note": "取回自 shui5"}):
+            # 两档都要打桩：article 档不经 `_download_and_extract`，它走
+            # `fetch_article_body`——漏打桩就是用例去抓真站（本批实测 56 秒）。
+            eat(client().get("/ui/modal", params={"kind": "npc", "id": "A1",
+                                                  "title": "T"}).text)
+            eat(client().get("/ui/modal", params={
+                "kind": "article", "source": "shui5",
+                "url": "https://www.shui5.cn/a.html", "title": "T"}).text)
+        self.assertTrue(len(seen) >= 40, "取样面太窄，这档判据不会有用")
+        self.assertEqual([], sorted(seen - known),
+                         "这些类名不在 CSS 表里，渲出去没有样式")
+
+
 class TestMutation(unittest.TestCase):
     """两条判据不是摆设。"""
 
@@ -285,6 +418,7 @@ TESTS = [
     ("页面装配", TestUiPage),
     ("结果片段", TestResultsPartial),
     ("弹窗三档", TestModalByKind),
+    ("三块面板", TestPanels),
     ("注入自检", TestMutation),
 ]
 

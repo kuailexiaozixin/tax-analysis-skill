@@ -126,7 +126,7 @@ class TestRouteServesTheRenderedPage(unittest.TestCase):
     def test_root_returns_the_rendered_document(self):
         from starlette.testclient import TestClient
 
-        from taxapi.app import create_app
+        from taxweb.app import create_app
 
         r = TestClient(create_app()).get("/")
         self.assertEqual(200, r.status_code)

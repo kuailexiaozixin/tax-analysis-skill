@@ -97,7 +97,7 @@ class TestReadinessProbe(unittest.TestCase):
 
 class TestServerThreadIsDaemon(unittest.TestCase):
     def test_thread_is_daemon_and_stops(self):
-        from taxapi.app import create_app
+        from taxweb.app import create_app
 
         port = free_port()
         server, thread = sh.start_server(create_app(), "127.0.0.1", port)

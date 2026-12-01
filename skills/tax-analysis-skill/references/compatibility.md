@@ -1,12 +1,13 @@
-# 服务载体兼容判据
+# 服务载体判据
 
-> 本文件记录 3.63.0 把后端从 Flask 换成 FastAPI（ASGI）时「什么变了、什么没变」的判据。
+> 本文件记录 3.63.0 把后端从 Flask 换到 FastAPI（ASGI）、3.64.0 把兼容层退役成
+> FastAPI 原生件之后，「什么变了、什么没变」的判据。
 > 它不另立规则：路由体、取值闸门与响应体形状都是既有的那套，载体只是托着它们跑。
 
 ## 目录
 
 - [路由体为什么原样保留](#路由体为什么原样保留)
-- [兼容层只补四件](#兼容层只补四件)
+- [载体层提供什么](#载体层提供什么)
 - [保持不变的契约](#保持不变的契约)
 - [登记过的偏离](#登记过的偏离)
 - [怎么自检](#怎么自检)
@@ -20,27 +21,27 @@
 - `tests/test_server_routes.py` 有 81 处状态码断言；
 - 打桩面是硬契约：129 处 `mock.patch.object(tax_server, …)` 与 18 枚 `tax_server.<模块>.<名字>` 属性引用都挂在 `tax_server` 的命名空间里，路由体搬走这些名字就断。
 
-实测 Flask 依赖面（写 `scripts/taxapi/flask_compat.py` 前的取数）：`request.*` 共 7 处、
-`jsonify` 81 处且**全部在 return 位置**、`send_from_directory` 1 处（首页发 `index.html`）、
+3.63.0 换载体时实测旧栈依赖面：`request.*` 共 7 处、出 JSON 的调用 81 处且**全部在 return 位置**、
 `errorhandler`/`before_request`/`abort`/`app.config`/`make_response`/`render_template`/`redirect`/`url_for`
-零处。依赖面这么窄，最小替身就能 1:1 托住整套路由体，逐路由改写反而是在没有判据的面引入偏差。
+零处。依赖面这么窄，逐路由改写反而是在没有判据的面引入偏差——所以两轮都保留了路由体原样，
+只换载体托底。
 
-## 兼容层只补四件
+## 载体层提供什么
 
-`scripts/taxapi/flask_compat.py` 提供且只提供 `Flask`/`request`/`jsonify`/`send_from_directory`
-四件（`scripts/tax_server.py` L57 从这里 import，路由体零改）：
+3.64.0 起 `scripts/taxweb/webapi.py` 提供且只提供三件（`scripts/tax_server.py` L59 从这里 import）：
 
-1. `Flask`：`route()` 把 `(rule, methods, handler)` 登记进 `.registered` 表，
-   `install_routes()` 据此把 26 条路由挂进 FastAPI/ASGI（`<bbbs_id>` 转 `{bbbs_id}`，
-   GET 自动补 HEAD）；`test_client()` 回 starlette `TestClient`。
-2. `request`：模块级代理，底层 contextvar——async 包装器 set、线程池里的同步 handler
-   读，按请求隔离（16 线程并发 120 次实测零串号）。
-3. `jsonify`：出 `JSONResponse`；**元组返回 `(body, code)` 必须显式转状态码**——
-   FastAPI 默认会把 `(dict, 404)` 序列化成 JSON 数组且 HTTP 200，这是 `_to_response()`
-   的活，也是注入证伪必须打活分支（`body.status_code = status` 那条）的原因。
-4. `send_from_directory`：先 `unquote`→`resolve()`→`is_relative_to(root)` 且 `is_file()`，
-   否则回 404 JSON（不抛异常）。3.63.0 起首页改由 `scripts/taxweb/pages.py` 装配，
-   路由面不再调它，但这四件之一仍是兼容层本体的一部分，由尺钉住路径穿越。
+1. `Web`：`FastAPI` 子类。路由用原生 `@app.get/@app.post` 登记（路径参写 `{bbbs_id}`）；
+   `run()`（起 uvicorn）与 `test_client()` 两枚调用面保留。挂三样：`_TupleRoute`
+   （允许路由体 `return as_json({...}), 400` 这种元组、在序列化前拆成真状态码的
+   `JSONResponse`——登记为「本项目有意的载体约定」）、`BodyError` 的异常处理器
+   （没包 try 的路由也兜同一句 400）、`WebContextMiddleware`（每请求读一次体、建只读视图、
+   set/reset `_current` contextvar；`MAX_BODY=8MB` 超限 413）。
+2. `request`：模块级只读代理，底层 contextvar——中间件 set、线程池里的同步 handler 读，
+   按请求隔离（16 线程并发 120 次实测零串号）。提供旧栈实际用过的面：`get_json(silent,force)`、
+   `args.get/getlist`、`method`/`path`/`headers`/`content_type`。不用原生 `fastapi.Request`
+   的理由：路由取数函数全同步，Starlette 读体是协程。
+3. `as_json`：原样交回（不做实事），语义锚「交出去的是正文不是响应对象」——
+   81 处调用点全在 return 位置。
 
 ## 保持不变的契约
 
@@ -49,28 +50,28 @@
   上面三个消费面全站在这一套上。
 - 参数校验仍在 handler 里按原话术做（`keyword required`、`筛选参数不合法：…`、
   `source 只认 npc／chinatax／fgk／aggregated…`），不换成 pydantic 的 422。
-- 端点不声明 `response_model`：换载体轮的判据是「响应逐字段与 Flask 时代一致」，
+- 端点不声明 `response_model`：换载体轮的判据是「响应逐字段与旧栈时代一致」，
   声明模型是另一轮的重新设计。
 
 ## 登记过的偏离
 
-三处与 Flask 真栈行为不同，都已被对跑实测、写入尺或注释：
+两处与旧栈真行为不同，都已被对跑实测、写入尺或注释（3.64.0 起非 JSON 正文那档
+两出口合成一个，偏离从三处减到两处）：
 
-1. **非 JSON 正文**：Flask 对 `text/plain` 调 `get_json()` 回 415，兼容层回
-   400（`_json_body` 的原话术）。`test_server_routes.py` 那条用例只断 400，尺通过；
-   形状差异登记在用例注释里。
-2. **框架级错误页**：Flask 对未捕获的 HTTPException 回自带 HTML 错误页，兼容层回
+1. **框架级错误页**：旧栈对未捕获的 HTTPException 回自带 HTML 错误页，本层回
    JSON（`{"detail":"Not Found"}`／405）。HTML 错误页不是契约面，前端只读
    `res.ok`/`status`，对跑时按「仅状态一致」归档。
-3. **`/api/search` 传数组 500**：Flask 时代 `api_search` 用裸 `request.get_json()`
+2. **`/api/search` 传数组 500**：旧栈时代 `api_search` 用裸 `get_json()`
    不经 `_json_body`，数组到 `data.get(...)` 才炸——这是既有行为不是载体回归，
    载体尺改用经 `_json_body` 的 `/api/classify` 钉非对象正文。
 
 ## 怎么自检
 
-- 常驻尺：`tests/test_api_carrier.py`（14 枚）——元组转真状态码、26 条路由表逐条核、
-  打桩名字仍挂在 `tax_server`、`request` 按请求隔离、静态服务挡路径穿越、非 JSON
-  正文 400、运行时不再 `from flask import`；已登记进 `tests/run_all.py`。
-- 换载体当轮的对跑：Flask 真栈（基线副本放 `scripts/` 同目录再 import）与新栈
+- 常驻尺：`tests/test_api_carrier.py`（16 枚）——元组拆真状态码、26 条路由表逐条核、
+  打桩名字仍挂在 `tax_server`、`request` 按请求隔离、非 JSON 正文 400 一句话、
+  运行时文件零旧栈字面；已登记进 `tests/run_all.py`。
+- 换载体当轮的对跑：旧栈真栈（基线副本放 `scripts/` 同目录再 import）与新栈
   逐档对 48 档（26 路由全覆盖＋404/405/PUT 负例＋坏正文坏参数），逐字段比对、
-  时间戳键（`gathered_at` 等）白名单——结论「分歧 0」记录在 3.63.0 的提交信息。
+  时间戳键（`gathered_at` 等）白名单——结论「分歧 0」记录在 3.63.0 的提交信息；
+  3.64.0 退役兼容层的同批冒烟读数（路由表 26 枚、health 200、坏正文 400 一句话、
+  未知模板 404、首页 200）记录在 `scripts/taxweb/webapi.py` 的 docstring 与 3.64.0 提交信息。

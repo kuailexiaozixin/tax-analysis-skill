@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """HTTP API server for tax-analysis-skill frontend。
 
-3.63.0 起这不再是一台 Flask 应用：路由体原样留着，`Flask`/`request`/`jsonify`/
-`send_from_directory` 四件由 scripts/taxapi/flask_compat.py 供，整套路由挂进
-FastAPI（见 scripts/taxapi/app.py）。判据与返回体形状都在这份文件里，没搬走。
+3.64.0 起这一层是原生 FastAPI：路由用 `@app.get`/`@app.post` 登记，正文 helper 是
+`as_json`，`request` 由 scripts/taxweb/webapi.py 按请求隔离地供（3.63.0–3.63.8
+期间供它的那层旧替身已随用户令 m48861 整体删除，退役前后的判据差异记在
+references/compatibility.md，来历记在 references/source_defects.md）。
+判据与返回体形状都在这份文件里，没搬走——`return as_json({...}), 400` 那种
+「正文＋状态码」的写法由 webapi._TupleRoute 拆成真状态码，见该文件 docstring。
 """
 import os
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
@@ -54,12 +57,11 @@ import tax_ledger
 import tax_llm
 import tax_paper
 
-from taxapi.flask_compat import Flask, request, jsonify, send_from_directory
+from taxweb.webapi import Web, request, as_json
 import urllib3
 urllib3.disable_warnings()
 
-app = Flask(__name__, static_folder=None)
-FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+app = Web(title="tax-analysis-skill")
 
 # 监听地址。默认只绑本机回环：这个服务会拿本机 IP 去抓 NPC / 总局 / 搜狗 /
 # 税屋，暴露到局域网等于把本机配额借给别人用。
@@ -482,7 +484,7 @@ def _download_and_extract(bbbs_id: str) -> list[str]:
     return paragraphs
 
 
-@app.route("/")
+@app.get("/")
 def index():
     # 3.63.0 起首页由 scripts/taxweb/pages.py 用 FastHTML 组件装配（骨架是组件，
     # CSS 与应用 JS 原样注入），渲染结果与 frontend/index.html 逐字节相同——
@@ -493,12 +495,12 @@ def index():
     return page_response()
 
 
-@app.route("/api/search", methods=["POST"])
+@app.post("/api/search")
 def api_search():
     data = request.get_json() or {}
     keyword = data.get("keyword", "").strip()
     if not keyword:
-        return jsonify({"error": "keyword required"}), 400
+        return as_json({"error": "keyword required"}), 400
 
     scope = data.get("scope", "title")
     search_type = 1 if data.get("exact") else 2
@@ -508,7 +510,7 @@ def api_search():
     sort = data.get("sort", "relevance")
     source = data.get("source", "npc")
     if source not in SEARCH_SOURCES:
-        return jsonify({"error": "source 只认 %s 这几个取值，收到的是 %r"
+        return as_json({"error": "source 只认 %s 这几个取值，收到的是 %r"
                                  % ("／".join(SEARCH_SOURCES), source)}), 400
     # 本轮条数与页码两道取值域闸。排在分支之前，是因为这两枚的值要带进下面每一条
     # 取数调用；坏值如果不在这儿拦掉，进到 min()/pageNum 就是 500 或空清单。
@@ -516,7 +518,7 @@ def api_search():
         size = _int_param(data, "size", SIZE_DEFAULT, 1, SIZE_MAX)
         page = _int_param(data, "page", 1, 1)
     except ValueError as e:
-        return jsonify({"error": f"筛选参数不合法：{e}"}), 400
+        return as_json({"error": f"筛选参数不合法：{e}"}), 400
     # 真正取回这一批条目的那一层。用户点的是 source，但下面两处会换层（sta 专题
     # 换到法规库、境外专题换到税务总局全站层），换层时这一栏跟着改，条目的来源
     # 标注才不会停在用户点的那一源上。聚合那一路由 tax_aggregator 逐条写。
@@ -583,7 +585,7 @@ def api_search():
         except ValueError as e:
             # aggregate_search 里 build_filters 会校验日期；非法日期在这一层报 400，
             # 不能让接口静默回一份没筛过的清单。
-            return jsonify({"error": f"筛选参数不合法：{e}"}), 400
+            return as_json({"error": f"筛选参数不合法：{e}"}), 400
     elif source in ("chinatax", "fgk"):
         # 界面「范围/匹配/日期/时效/排序」控件只喂给 NPC 那一路时，数据源切到
         # 税务总局或法规库就被静默丢掉——控件看着是全局的、实际只对 NPC 生效。
@@ -594,7 +596,7 @@ def api_search():
         except ValueError as e:
             # 日期输入框正常给的是 YYYY-MM-DD；手改过的请求体给非法日期或非法时效时，
             # 接口对非法值回 total=0 且不发错误码，所以在这一层就报 400。
-            return jsonify({"error": f"筛选参数不合法：{e}"}), 400
+            return as_json({"error": f"筛选参数不合法：{e}"}), 400
         ui_order = SORT_TO_ORDER.get(sort, "relevance")
         if authority == "overseas":
             # 界面把数据源点到税务总局或法规库时也要换层：这两路都在文件类标签
@@ -634,7 +636,7 @@ def api_search():
                 ui_filters = _ui_filters(scope, data.get("exact"), date_from, date_to,
                                          data.get("aging"))
             except ValueError as e:
-                return jsonify({"error": f"筛选参数不合法：{e}"}), 400
+                return as_json({"error": f"筛选参数不合法：{e}"}), 400
             result = search_fgk(term, size=size, with_body=bool(data.get("body")),
                                 filters=ui_filters,
                                 order=SORT_TO_ORDER.get(sort, "relevance"))
@@ -651,7 +653,7 @@ def api_search():
                 ui_filters = _ui_filters(scope, data.get("exact"), date_from, date_to,
                                          data.get("aging"))
             except ValueError as e:
-                return jsonify({"error": f"筛选参数不合法：{e}"}), 400
+                return as_json({"error": f"筛选参数不合法：{e}"}), 400
             result = search_chinatax(term, page=page, size=size, filters=ui_filters,
                                      file_only=False,
                                      order=SORT_TO_ORDER.get(sort, "relevance"))
@@ -669,7 +671,7 @@ def api_search():
             except ValueError as e:
                 # NPC 这一路不吃日期校验时，非法格式发给接口是被静默忽略还是
                 # 被当成区间，从结果上看不出来。与 search5 两路同一处理，报 400。
-                return jsonify({"error": f"筛选参数不合法：{e}"}), 400
+                return as_json({"error": f"筛选参数不合法：{e}"}), 400
             if parent_law:
                 result["_routed"] = f"按{tax_type_info['type']}的本体法检索：{parent_law}"
             else:
@@ -704,7 +706,7 @@ def api_search():
     # 自己区分哪一类算境外规则。
     overseas_note = (tax_type_info or {}).get("note", "")
 
-    return jsonify({
+    return as_json({
         "keyword": keyword,
         "user_keyword": data.get("keyword", "").strip(),
         # 这一轮真正生效的两个数由后端回，界面不拿自己 DOM 里的值充数：
@@ -724,16 +726,16 @@ def api_search():
     })
 
 
-@app.route("/api/detail/<bbbs_id>", methods=["GET"])
+@app.get("/api/detail/{bbbs_id}")
 def api_detail(bbbs_id):
     try:
         detail = fetch_detail(bbbs_id)
-        return jsonify({"detail": detail})
+        return as_json({"detail": detail})
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return as_json({"error": str(e)}), 500
 
 
-@app.route("/api/text/<bbbs_id>", methods=["GET"])
+@app.get("/api/text/{bbbs_id}")
 def api_text(bbbs_id):
     """Download and return the full text of a law."""
     try:
@@ -758,17 +760,17 @@ def api_text(bbbs_id):
             else:
                 sections.append({"type": "body", "text": para})
 
-        return jsonify({
+        return as_json({
             "detail": detail,
             "total_paragraphs": len(paragraphs),
             "article_count": sum(1 for s in sections if s["type"] == "article"),
             "sections": sections,
         })
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return as_json({"error": str(e)}), 500
 
 
-@app.route("/api/ai-interpret/<bbbs_id>", methods=["GET"])
+@app.get("/api/ai-interpret/{bbbs_id}")
 def api_ai_interpret(bbbs_id):
     """AI 解读——本接口会花钱，花的是使用者自己账号里的额度，所以先过付费闸门。
 
@@ -780,13 +782,13 @@ def api_ai_interpret(bbbs_id):
     keyword = request.args.get("keyword", "")
     cmd, why = tax_llm.channel()
     if not cmd:
-        return jsonify({"error": why, "code": "paid_llm_disabled",
+        return as_json({"error": why, "code": "paid_llm_disabled",
                         "paid": True, "enabled": False}), 503
     try:
         detail = fetch_detail(bbbs_id)
         title = detail.get("title", "")
         if not title:
-            return jsonify({"error": "Law not found"}), 404
+            return as_json({"error": "Law not found"}), 404
 
         # Get law text sections
         paragraphs = _download_and_extract(bbbs_id)
@@ -800,7 +802,7 @@ def api_ai_interpret(bbbs_id):
         law_text = "\n".join(condensed)
 
         if not law_text:
-            return jsonify({"error": "Could not extract law text"}), 500
+            return as_json({"error": "Could not extract law text"}), 500
 
         prompt = f"""你是中国资深税务专家。请用通俗易懂的语言为以下法规条文撰写政策解读。
 
@@ -837,14 +839,14 @@ def api_ai_interpret(bbbs_id):
             text = tax_llm.ask(prompt)
         except tax_llm.QuotaExhausted as e:
             # 额度耗尽不重试：在没钱的账号上每重试一次都可能继续计费。
-            return jsonify({"error": f"所用账号额度已用完：{e}",
+            return as_json({"error": f"所用账号额度已用完：{e}",
                             "code": "quota_exhausted",
                             "paid": True, "enabled": True}), 503
         except Exception as e:
-            return jsonify({"error": str(e)[:300], "code": "model_error",
+            return as_json({"error": str(e)[:300], "code": "model_error",
                             "paid": True, "enabled": True}), 502
 
-        return jsonify({
+        return as_json({
             "law_id": bbbs_id,
             "law_title": title,
             "keyword": keyword,
@@ -854,10 +856,10 @@ def api_ai_interpret(bbbs_id):
             "disclaimer": "AI 生成内容仅供参考，以官方政策文件和主管税务机关解释为准。",
         })
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return as_json({"error": str(e)}), 500
 
 
-@app.route("/api/interpretations/<bbbs_id>", methods=["GET"])
+@app.get("/api/interpretations/{bbbs_id}")
 def api_interpretations(bbbs_id):
     """Search official policy interpretations for a law."""
     keyword = request.args.get("keyword", "")
@@ -866,13 +868,13 @@ def api_interpretations(bbbs_id):
         detail = fetch_detail(bbbs_id)
         title = detail.get("title", "")
         if not title:
-            return jsonify({"error": "Law not found"}), 404
+            return as_json({"error": "Law not found"}), 404
 
         result = search_interpretations(title, keyword, province=province)
         result["law_id"] = bbbs_id
-        return jsonify(result)
+        return as_json(result)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return as_json({"error": str(e)}), 500
 
 
 # ── Web-related search (broader, more practical) ──────────────────────────
@@ -882,7 +884,7 @@ def _search_web_broad(query: str, n: int = 8) -> tuple[list, str]:
     return results, note
 
 
-@app.route("/api/web-related/<bbbs_id>", methods=["GET"])
+@app.get("/api/web-related/{bbbs_id}")
 def api_web_related(bbbs_id):
     """Search practice sources (公众号) + broader web for practical tax-policy analysis."""
     keyword = request.args.get("keyword", "")
@@ -890,19 +892,19 @@ def api_web_related(bbbs_id):
         detail = fetch_detail(bbbs_id)
         title = detail.get("title", "")
         if not title:
-            return jsonify({"error": "Law not found"}), 404
+            return as_json({"error": "Law not found"}), 404
 
         payload = tax_related.collect_related(
             title, keyword,
             practice_fetch=_search_practice_sources,
             web_fetch=_search_web_broad)
         payload["law_id"] = bbbs_id
-        return jsonify(payload)
+        return as_json(payload)
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return as_json({"error": str(e)}), 500
 
 
-@app.route("/api/quick-tax-types", methods=["GET"])
+@app.get("/api/quick-tax-types")
 def api_quick_tax_types():
     """首页税种栏与引导面板第二步共用的清单，整份由归类词表渲出。
 
@@ -923,10 +925,10 @@ def api_quick_tax_types():
     发票这一类不在归类词表的键里（它是 tax_search.detect_intent 的五个意图之一），
     界面上的入口在引导面板第三步的"发票问题"。
     """
-    return jsonify([{"label": t, "keyword": t} for t in TAX_TYPE_KEYWORDS])
+    return as_json([{"label": t, "keyword": t} for t in TAX_TYPE_KEYWORDS])
 
 
-@app.route("/api/calc", methods=["GET"])
+@app.get("/api/calc")
 def api_calc_skeletons():
     """算式展开面板的骨架清单，整份由 tax_calc.SKELETONS 渲出。
 
@@ -938,7 +940,7 @@ def api_calc_skeletons():
     那一档记的是"速算扣除系数"而不是"速算扣除数"，猜错的那一列会被 row.get 当没填。
     结果名直接取骨架的 结果 键——那是这一路要展示哪几个数的唯一出处。
     """
-    return jsonify({
+    return as_json({
         "骨架": [{"名称": name, "公式": sk["公式"],
                   "参数": tax_calc.inputs_spec(name), "结果": sk["结果"]}
                  for name, sk in tax_calc.SKELETONS.items()],
@@ -946,7 +948,7 @@ def api_calc_skeletons():
     })
 
 
-@app.route("/api/calc", methods=["POST"])
+@app.post("/api/calc")
 def api_calc_run():
     """把一条骨架按给定参数值展开成算式。纯本地求值：不联网、不调外部模型。
 
@@ -973,33 +975,33 @@ def api_calc_run():
     data = request.get_json(silent=True) or {}
     name = str(data.get("骨架") or "").strip()
     if name not in tax_calc.SKELETONS:
-        return jsonify({"error": f"没有这个骨架：{name}",
+        return as_json({"error": f"没有这个骨架：{name}",
                         "可选": sorted(tax_calc.SKELETONS)}), 400
     params = data.get("参数")
     if not isinstance(params, dict):
-        return jsonify({"error": "参数必须是对象：{参数名: 值}，"
+        return as_json({"error": "参数必须是对象：{参数名: 值}，"
                                  "或带出处的 {参数名: {值: …, 来源: …}}"}), 400
     need = tax_calc.inputs(name)
     extra = [k for k in params if k not in need]
     if extra:
-        return jsonify({"error": f"「{name}」没有这些参数：{'、'.join(extra)}",
+        return as_json({"error": f"「{name}」没有这些参数：{'、'.join(extra)}",
                         "需要的参数": need}), 400
     try:
-        return jsonify(tax_calc.run(name, params))
+        return as_json(tax_calc.run(name, params))
     except tax_calc.Missing as e:
-        return jsonify({"error": f"缺少参数：{'、'.join(e.names)}",
+        return as_json({"error": f"缺少参数：{'、'.join(e.names)}",
                         "缺的参数": e.names, "需要的参数": need}), 400
     except (ValueError, TypeError, AttributeError, KeyError) as e:
         # KeyError 的 str() 只剩一个带引号的键名（'税率'），对着界面那一栏读不出
         # 是哪里缺；这一枚只可能来自表行，所以补一句归属，其余原话照抄。
         why = (f"税率表少给一列：{e.args[0]}"
                if isinstance(e, KeyError) and e.args else str(e))
-        return jsonify({"error": why, "需要的参数": need}), 400
+        return as_json({"error": why, "需要的参数": need}), 400
 
 
 # ── 分析主线 ①：判型与覆盖率 ─────────────────────────────
 
-@app.route("/api/classify", methods=["POST"])
+@app.post("/api/classify")
 def api_classify():
     """① 判型：题型、前提缺口与该查什么，纯离线。
 
@@ -1013,11 +1015,11 @@ def api_classify():
         max_probes = _int_param(data, "max_probes",
                                 tax_analyze.DEFAULT_MAX_PROBES, 1, 10)
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
-    return jsonify(tax_analyze.analyze(question, max_probes=max_probes))
+        return as_json({"error": str(e)}), 400
+    return as_json(tax_analyze.analyze(question, max_probes=max_probes))
 
 
-@app.route("/api/coverage", methods=["POST"])
+@app.post("/api/coverage")
 def api_coverage():
     """② 依据覆盖率：逐项判状态并算覆盖。
 
@@ -1035,29 +1037,29 @@ def api_coverage():
             raise ValueError("evidence 要数组或 null：null 是『还没检』，[] 是『检了没有』")
         params = _object_field(data, "params")
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
-        return jsonify(tax_coverage.assess(qtype, question=question,
+        return as_json(tax_coverage.assess(qtype, question=question,
                                            evidence=evidence, skeleton=skeleton,
                                            params=params))
     except KeyError as e:
-        return jsonify({"error": str(e.args[0]) if e.args else "题型不存在",
+        return as_json({"error": str(e.args[0]) if e.args else "题型不存在",
                         "可选题型": sorted(tax_coverage.load()["题型"])}), 400
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
 
 
 # ── 分析主线 ⑤⑥：计划、取证、成稿底稿 ────────────────────
 
-@app.route("/api/analysis/plan", methods=["POST"])
+@app.post("/api/analysis/plan")
 def api_analysis_plan():
     """⑤ 分析计划：分几轮、每轮查什么、去哪个源。不联网。"""
     try:
         data = _json_body()
         question = _text_field(data, "question")
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
-    return jsonify(tax_answer.build_plan(question))
+        return as_json({"error": str(e)}), 400
+    return as_json(tax_answer.build_plan(question))
 
 
 def _gather_args(data: dict) -> tuple:
@@ -1071,7 +1073,7 @@ def _gather_args(data: dict) -> tuple:
     return question, at, read_body, check_citations, max_per_round
 
 
-@app.route("/api/analysis/gather", methods=["POST"])
+@app.post("/api/analysis/gather")
 def api_analysis_gather():
     """⑤ 取证：按计划逐轮检索、抓正文、核引文，回定级后的依据清单。
 
@@ -1082,16 +1084,16 @@ def api_analysis_gather():
         question, at, read_body, check_citations, max_per_round = \
             _gather_args(_json_body())
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
-        return jsonify(tax_answer.gather(question, at=at, read_body=read_body,
+        return as_json(tax_answer.gather(question, at=at, read_body=read_body,
                                          max_per_round=max_per_round,
                                          check_citations=check_citations))
     except Exception as e:
-        return jsonify({"error": "分析检索失败：" + tax_http.short_reason(e)}), 502
+        return as_json({"error": "分析检索失败：" + tax_http.short_reason(e)}), 502
 
 
-@app.route("/api/analysis/answer", methods=["POST"])
+@app.post("/api/analysis/answer")
 def api_analysis_answer():
     """⑥ 成稿底稿：取证后再按角色分层，出主依据／其余法定依据／实务口径／待核线索。
 
@@ -1102,19 +1104,19 @@ def api_analysis_answer():
         question, at, read_body, check_citations, max_per_round = \
             _gather_args(_json_body())
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
         plan = tax_answer.gather(question, at=at, read_body=read_body,
                                  max_per_round=max_per_round,
                                  check_citations=check_citations)
-        return jsonify(tax_answer.compose(plan))
+        return as_json(tax_answer.compose(plan))
     except Exception as e:
-        return jsonify({"error": "分析检索失败：" + tax_http.short_reason(e)}), 502
+        return as_json({"error": "分析检索失败：" + tax_http.short_reason(e)}), 502
 
 
 # ── 输出模板 ─────────────────────────────────────────────
 
-@app.route("/api/analysis/templates", methods=["GET"])
+@app.get("/api/analysis/templates")
 def api_analysis_templates():
     """成稿模板清单。键集合由 TEMPLATE_KEYS 定，正文从 references 那一份切。
 
@@ -1123,29 +1125,29 @@ def api_analysis_templates():
     """
     sections = _template_sections()
     missing = [k for k, title in TEMPLATE_KEYS.items() if title not in sections]
-    return jsonify({
+    return as_json({
         "count": len(TEMPLATE_KEYS),
         "templates": [{"key": k, "title": t} for k, t in TEMPLATE_KEYS.items()],
         "missing": missing,
     })
 
 
-@app.route("/api/analysis/templates/<key>", methods=["GET"])
+@app.get("/api/analysis/templates/{key}")
 def api_analysis_template(key):
     """单个模板正文。未知 key 回 404 并列出可选值；文件少一节回 500。"""
     if key not in TEMPLATE_KEYS:
-        return jsonify({"error": f"没有这个模板：{key}",
+        return as_json({"error": f"没有这个模板：{key}",
                         "可选": list(TEMPLATE_KEYS)}), 404
     title = TEMPLATE_KEYS[key]
     text = _template_sections().get(title, "")
     if not text:
-        return jsonify({"error": f"模板文件里缺这一节：{title}"}), 500
-    return jsonify({"key": key, "title": title, "text": text})
+        return as_json({"error": f"模板文件里缺这一节：{title}"}), 500
+    return as_json({"key": key, "title": title, "text": text})
 
 
 # ── 检查工具：类案、账套、稽查、受理、内控 ──────────────────
 
-@app.route("/api/cases", methods=["POST"])
+@app.post("/api/cases")
 def api_cases():
     """类案台账：按主题与要素发检索式，过滤去重后回候选清单。
 
@@ -1163,18 +1165,18 @@ def api_cases():
         as_of = _text_field(data, "as_of", required=False)
         shui5 = _bool_field(data, "shui5", False)
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     shui5_fetch = (lambda w: search_shui5(w, size=5)) if shui5 else None
     try:
-        return jsonify(tax_cases.collect(topic, elements, mode, pages, order,
+        return as_json(tax_cases.collect(topic, elements, mode, pages, order,
                                          limit, as_of, shui5_fetch=shui5_fetch))
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     except Exception as e:
-        return jsonify({"error": "类案检索失败：" + tax_http.short_reason(e)}), 502
+        return as_json({"error": "类案检索失败：" + tax_http.short_reason(e)}), 502
 
 
-@app.route("/api/paper", methods=["POST"])
+@app.post("/api/paper")
 def api_paper():
     """中国税务报·网络报（数字报）：按日期取一天一版，或按关键词扫近 N 天。
 
@@ -1195,34 +1197,34 @@ def api_paper():
         date_from = _text_field(data, "date_from", required=False)
         date_to = _text_field(data, "date_to", required=False)
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     if bool(keyword) == bool(date):
-        return jsonify({"error": "keyword 与 date 二选一：看一天一版给 date，"
+        return as_json({"error": "keyword 与 date 二选一：看一天一版给 date，"
                                  "按关键词扫近 N 天给 keyword"}), 400
     # editions 给了就按给的那几版扫（数字报名义 8 版，栏目名逐日漂移，
     # 只扫第 6 版会漏掉别版上的税案稿）；没给沿用 edition 那一枚。
     eds = []
     for x in raw_eds:
         if not re.fullmatch(r"\d{1,2}", x):
-            return jsonify({"error": "editions 里每一项都要是 1~8 的数字，收到 %r" % (x,)}), 400
+            return as_json({"error": "editions 里每一项都要是 1~8 的数字，收到 %r" % (x,)}), 400
         if not 1 <= int(x) <= 8:
-            return jsonify({"error": "editions 只认 1~8 的版面号，收到 %r" % (x,)}), 400
+            return as_json({"error": "editions 只认 1~8 的版面号，收到 %r" % (x,)}), 400
         if int(x) not in eds:
             eds.append(int(x))
     try:
         if date:
-            return jsonify(tax_paper.fetch_edition(date, edition=edition))
-        return jsonify(tax_paper.search_paper(keyword, days=days, size=size,
+            return as_json(tax_paper.fetch_edition(date, edition=edition))
+        return as_json(tax_paper.search_paper(keyword, days=days, size=size,
                                               editions=tuple(eds or [edition]),
                                               date_from=date_from,
                                               date_to=date_to))
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     except Exception as e:
-        return jsonify({"error": "数字报送数失败：" + tax_http.short_reason(e)}), 502
+        return as_json({"error": "数字报送数失败：" + tax_http.short_reason(e)}), 502
 
 
-@app.route("/api/ledger", methods=["POST"])
+@app.post("/api/ledger")
 def api_ledger():
     """账套巡检：按选中规则比账上的数，出风险条目与判不动清单。纯本地，不联网。
 
@@ -1237,16 +1239,16 @@ def api_ledger():
         codes = _list_field(data, "codes")
         tolerance = _float_field(data, "tolerance", 0.0)
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
-        return jsonify(tax_ledger.scan(ledger, params=params, codes=codes,
+        return as_json(tax_ledger.scan(ledger, params=params, codes=codes,
                                        tolerance=tolerance))
     except (tax_ledger.NeedsLedger, tax_ledger.Unresolved,
             tax_ledger.NotInTable, ValueError) as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
 
 
-@app.route("/api/inspection", methods=["POST"])
+@app.post("/api/inspection")
 def api_inspection():
     """稽查模拟问询：按检查要点逐问出六字段单元与缺口。纯离线。"""
     try:
@@ -1258,21 +1260,21 @@ def api_inspection():
         signal = _text_field(data, "signal", required=False)
         tolerance = _float_field(data, "tolerance", 0.0)
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
-        return jsonify(tax_inspect.build(answers, domains, codes, scenario,
+        return as_json(tax_inspect.build(answers, domains, codes, scenario,
                                          signal, tolerance))
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
 
 
-@app.route("/api/intake/blank", methods=["GET"])
+@app.get("/api/intake/blank")
 def api_intake_blank():
     """出一张空白受理表，包在 document 里，改完可直接 POST /api/intake。"""
-    return jsonify({"document": tax_intake.blank()})
+    return as_json({"document": tax_intake.blank()})
 
 
-@app.route("/api/intake", methods=["POST"])
+@app.post("/api/intake")
 def api_intake():
     """多合同受理：合同清单、九维度覆盖、出处待核的抽取。纯离线。"""
     try:
@@ -1281,14 +1283,14 @@ def api_intake():
         if document is None:
             raise ValueError("缺少 document：受理报告要的是合同与判断单元那一份对象")
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
-        return jsonify(tax_intake.intake(document))
+        return as_json(tax_intake.intake(document))
     except (tax_intake.NeedsContracts, ValueError) as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
 
 
-@app.route("/api/reconcile", methods=["POST"])
+@app.post("/api/reconcile")
 def api_reconcile():
     """合同条款与履行记录对账，产出差异条目与证据缺口。纯离线。"""
     try:
@@ -1299,14 +1301,14 @@ def api_reconcile():
         confirmed = _list_field(data, "confirmed")
         dims = _list_field(data, "dims")
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
-        return jsonify(tax_intake.reconcile(document, confirmed, dims))
+        return as_json(tax_intake.reconcile(document, confirmed, dims))
     except (tax_intake.NeedsContracts, ValueError) as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
 
 
-@app.route("/api/controls", methods=["POST"])
+@app.post("/api/controls")
 def api_controls():
     """内控生成：把已确认缺口转成九要素制度文本。纯离线。
 
@@ -1322,14 +1324,14 @@ def api_controls():
         links = _list_field(data, "links")
         codes = _list_field(data, "codes")
     except ValueError as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
     try:
-        return jsonify(tax_control.build(diagnosis, assumptions, links, codes))
+        return as_json(tax_control.build(diagnosis, assumptions, links, codes))
     except (tax_control.NeedsDiagnosis, ValueError) as e:
-        return jsonify({"error": str(e)}), 400
+        return as_json({"error": str(e)}), 400
 
 
-@app.route("/api/health", methods=["GET"])
+@app.get("/api/health")
 def api_health():
     """健康检查顺带报出付费闸门状态。
 
@@ -1337,7 +1339,7 @@ def api_health():
     说明放在这里；否则只能等用户点下去、拿到 503 才知道功能没开。
     """
     cmd, why = tax_llm.channel()
-    return jsonify({"status": "ok", "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+    return as_json({"status": "ok", "time": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "paid_llm": {"enabled": bool(cmd), "explanation": why}})
 
 

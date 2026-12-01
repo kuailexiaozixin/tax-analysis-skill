@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""服务端路由用例（taxapi 载体，原 Flask 形）。全部打桩上游，不联网。
+"""服务端路由用例（taxweb 载体，26 条路由原生登记）。全部打桩上游，不联网。
 
 tax_server.py 是前端唯一的后端，26 个路由注册（`/api/calc` 的 GET 与 POST 各一条）
 需要接口级测试钉住契约——
@@ -30,11 +30,11 @@ from test_offline_guard import assert_offline  # noqa: E402
 
 import tax_server  # noqa: E402
 
-# 3.63.0 起服务载体是 taxapi（FastAPI/ASGI），不再是 Flask。客户端随之换成
+# 3.64.0 起服务载体是 taxweb（原生 FastAPI/ASGI）。客户端随之换成
 # starlette TestClient；响应读法 `r.json()`／`r.content`，见 docstring。
 from starlette.testclient import TestClient  # noqa: E402
 
-from taxapi.app import create_app  # noqa: E402
+from taxweb.app import create_app  # noqa: E402
 
 
 def make_client():
@@ -1007,11 +1007,11 @@ class TestWebRelatedRoute(_RouteCase):
         self.assertEqual(200, r.status_code)
         self.assertEqual(2, r.json()["total"])
 
-    def test_shared_related_layer_merges_for_flask_and_adapters(self):
+    def test_shared_related_layer_merges_for_web_and_adapters(self):
         """三路合并、去重、短标题与拦截说明都在 tax_related 这一层。
 
-        Flask 与三个适配器共用它；只在 Flask 路由上测，适配器那一侧就没有
-        同一份判据的用例。
+        网页端与三个适配器（命令行／MCP／桌面壳）共用它；只在网页路由上测，
+        适配器那一侧就没有同一份判据的用例。
         """
         calls = {}
 
@@ -1153,8 +1153,8 @@ class TestCalcRoutes(_RouteCase):
         （/api/health 报的 paid_llm.enabled 与这一路无关）。
 
         3.63.0 起服务跑在 ASGI 上，测试客户端要在本机端口上起一台服务器
-        （asyncio 事件循环自己还要 socketpair），所以不能像 Flask 时代那样
-        直接把 `socket.socket` 钉死——那会连测试通道一起打断。换成仓库自带
+        （asyncio 事件循环自己还要 socketpair），所以不能把
+        `socket.socket` 整枚钉死——那会连测试通道一起打断。换成仓库自带
         的离线闸门并放行回环：出本机的连接与域名解析照样当场翻脸。
         """
         with assert_offline(allow_local=True):

@@ -2,7 +2,7 @@
 """pywebview 桌面壳：把本技能的 Web 端装进一个原生窗口。
 
 为什么要这一层：用户要的是「Web 网页套上 pywebview 壳」。窗口本身不产 HTML
-——页面还是 `scripts/taxapi/app.py` 那个 FastAPI 应用在 `127.0.0.1:{port}`
+——页面还是 `scripts/taxweb/app.py` 那个 FastAPI 应用在 `127.0.0.1:{port}`
 上服务出来的 `frontend/index.html`。壳只负责四件事：挑端口、起服务、等就绪、
 开窗；窗口关掉，进程就走。
 
@@ -46,7 +46,7 @@ import tax_srcpath  # noqa: E402
 tax_srcpath.install()
 
 import tax_service  # noqa: E402
-from taxapi.app import create_app  # noqa: E402
+from taxweb.app import create_app  # noqa: E402
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5080

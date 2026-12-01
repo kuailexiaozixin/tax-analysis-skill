@@ -34,11 +34,11 @@ import tax_search as T            # noqa: E402
 import tax_server                 # noqa: E402
 
 
-def taxapi_test_client():
-    # 3.63.0 起走 taxapi（ASGI）；Flask 的 test_client 退役
+def web_test_client():
+    # 走 taxweb 的 ASGI 应用（TestClient 打 create_app()）
     from starlette.testclient import TestClient
 
-    from taxapi.app import create_app
+    from taxweb.app import create_app
 
     return TestClient(create_app())
 
@@ -173,7 +173,7 @@ def test_server_aggregated_route_switches_layer_and_drops_npc():
     with mock.patch.object(tax_server, "resolve_tax_type",
                            return_value=dict(T.TAX_TYPE_KEYWORDS[KEY], type=KEY)), \
          mock.patch.object(tax_server, "aggregate_search", return_value=_ok(3)) as m:
-        r = taxapi_test_client().post(
+        r = web_test_client().post(
             "/api/search", json={"keyword": QUESTION, "source": "aggregated"})
     assert r.status_code == 200, r.content
     kwargs = m.call_args.kwargs
@@ -196,7 +196,7 @@ def test_server_single_source_routes_reopen_the_layer():
              mock.patch.object(tax_server, "search_chinatax", return_value=_ok(3)) as m, \
              mock.patch.object(tax_server, "search_fgk", return_value=_ok(3)) as f, \
              mock.patch.object(tax_server, "search_tax", return_value=_ok(3)) as n:
-            r = taxapi_test_client().post(
+            r = web_test_client().post(
                 "/api/search", json={"keyword": QUESTION, "source": src})
         assert r.status_code == 200, (src, r.content)
         assert m.call_args.kwargs["file_only"] is False, (src, m.call_args)

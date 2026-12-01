@@ -25,25 +25,24 @@
 ## 第一步：启动服务
 
 ```bash
-# 方式 A（推荐，一键）：探依赖（缺了才装、装不上当场报错退出）+ 启动服务 + 打开浏览器
-start_local.bat
+# 方式 A（推荐，一键）：探依赖（缺了才装、装不上当场报错退出）+ 启动服务 + 打开原生窗口
+scripts\taxweb\start_local.bat
 
 # 方式 B（手动，只起服务不开原生窗）
-python scripts/taxapi/app.py
+python scripts/taxweb/app.py
 
 # 方式 C（桌面壳）：起服务并套进 pywebview 原生窗口
 python scripts/taxweb/shell.py
 ```
 
-三种方式跑的是同一台服务（另有第四端 MCP，起法与工具目录见 `references/mcp_contract.md`「怎么起」）。3.63.0 起后端是 FastAPI，`scripts/tax_server.py` 的路由体
-经由 `scripts/taxapi/flask_compat.py` 挂到 ASGI 上，不再是 Flask）。方式 C 的壳只在
+三种方式跑的是同一台服务（另有第四端 MCP，起法与工具目录见 `references/mcp_contract.md`「怎么起」）。3.63.0 起后端是 FastAPI；3.64.0 起旧栈兼容层整体退役，`scripts/tax_server.py` 的 26 条路由用原生 `@app.get/@app.post` 登记，由 `scripts/taxweb/webapi.py` 载体层托底（判据见 `references/compatibility.md`）。方式 A 与 C 用的是同一个壳：bat 只做依赖预检与派发，起服务与开窗都在 `shell.py` 里。壳只在
 回环上服务：`--host` 给 `0.0.0.0` 这类对外地址时它退回 `127.0.0.1` 并说明原因——
 把本机服务默认摆进局域网不是这层该有的行为；`--no-window`（或 `SERVER_ONLY=1`）
 只起服务并打印地址，供脚本与没有 WebView2 运行时的机器用。
 
 监听地址与端口由 `TAX_BIND`（默认 `127.0.0.1`）与 `TAX_PORT`（默认 `5080`）决定，
-`start_local.bat` 里那两发探活与随后打开的浏览器都跟随同一组值；把 `TAX_BIND` 设成
-`0.0.0.0` 这类通配地址时，浏览器那一发仍走 `127.0.0.1`——通配地址本身不是可访问地址。
+bat 里那两发探活与随后打开的窗口都跟随同一组值；把 `TAX_BIND` 设成
+`0.0.0.0` 这类通配地址时，窗口那一发仍走 `127.0.0.1`——通配地址本身不是可访问地址。
 起服务后用 `curl http://127.0.0.1:5080/api/health` 验证。
 
 ## 第二步：取数与呈现（后端直连接口）

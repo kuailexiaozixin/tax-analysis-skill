@@ -114,7 +114,7 @@ class TestPureFunctionShapes(unittest.TestCase):
 
     def test_tax_types_carry_name_and_aliases(self):
         # 现读契约：tax_service.tax_types() 出 {name, aliases, parent_law, authority, note}；
-        # Flask 的 /api/quick-tax-types 另在外面压成 {label, keyword}，那是路由层的裁剪，不是这层的形状。
+        # 路由层的 /api/quick-tax-types 另在外面压成 {label, keyword}，那是裁剪，不是这层的形状。
         rows = S.tax_types()
         self.assertIsInstance(rows, list)
         self.assertGreater(len(rows), 10, "税种表不该空——CLI/MCP 的列表端与页面 quick-tax-types 都用它")

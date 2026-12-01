@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
-"""服务载体的契约面用例（3.63.0 起：Flask → taxapi/FastAPI）。
+"""服务载体的契约面用例（3.64.0 起：原生 FastAPI，旧栈已整体退役）。
 
-这文件存在的理由：`scripts/tax_server.py` 的 1371 行路由体一行未改，改的只是
-L52 那枚 import——Flask 换成了 `scripts/taxapi/flask_compat.py`。这种「载体换掉、
-代码不动」的改法最容易被后来的重构悄悄破坏，而且破坏点不在路由文件里，看 diff
-看不出来。落地的判据来自 2026-11-30 的双栈对跑（48 档、逐字段比对，脚本
-`.tmp-inspect/parity63.py`），这里把当时验出来的六件事钉成常驻尺：
+这文件存在的理由：`scripts/tax_server.py` 的路由体在 3.63.0 换载体时一行未改，
+3.64.0 按用户令（m48861「整个技能移除Flask，改用FastAPI」）才改成原生的
+`@app.get/@app.post`。这种「载体换掉、语义必须一模一样」的改法最容易被后来的
+重构悄悄破坏，而且破坏点不在业务逻辑里，看 diff 看不出来。落地的判据来自
+2026-11-30 的双栈对跑（48 档、逐字段比对，脚本 `.tmp-inspect/parity63.py`）与
+2026-12-01 的退役冒烟，这里把当场验出来的六件事钉成常驻尺：
 
-1. 兼容层必须把 Flask 的 `(body, status)` 元组转成**真状态码**。FastAPI 默认
-   会把元组当数据序列化成 `[{"…"},404]` 且回 HTTP 200——那一档实测就是这样炸的。
+1. `(body, status)` 元组要变成**真状态码**：`taxweb.webapi._TupleRoute` 在序列化
+   之前把它拆成 `JSONResponse`。FastAPI 默认会把元组当数据序列化成
+   `[{"…"},404]` 且回 HTTP 200——那一档实测就是这样炸的。
 2. 路由表的**方法与路径**要仍是那 26 枚：`mock.patch.object(tax_server, …)` 在
    服务用例里有 129 处，靠的就是「这些名字挂在 tax_server 命名空间、路由从那儿
    登记」这条契约。
 3. 模块级 `request` 代理要按请求隔离（并发 120 发实测零串号），否则会把上一个
    请求的正文喂给下一个。
-4. `send_from_directory` 只做静态服务，路径穿越必须 404，不能顺着 `..` 出去。
-   3.63.0 起首页改由 FastHTML 装配（`scripts/taxweb/pages.py`），路由不再用它，但它仍是
-   兼容层对外的四件之一，所以直接对它本体钉一刀，别留一枚没人走的门。
-5. 非 JSON 内容体走 400 并给那句「请求体要是一个 JSON 对象」（与 Flask 的 415
-   是登记过的偏离，见 references/compatibility.md）。
-6. 仓库里不许再出现 `from flask import`：载体只有一台，留着第二条路就是留着
+4. 非 JSON 内容体走 400 并给那句「请求体要是一个 JSON 对象」。退役前 Flask 的 415
+   与兼容层的 400 是两个出口，现在合成一条（登记在 references/compatibility.md）。
+5. 仓库里不许再出现 `from flask import`，也不许再出现 `flask_compat`：
+   `scripts/taxweb/flask_compat.py` 已删除，载体只有一台，留着第二条路就是留着
    两份行为。
-7. `python scripts/taxapi/app.py` 直跑不许半瘫。2026-12-01 实测：直跑时本文件是
-   `__main__`，裸 `from flask_compat import install_routes` 会把兼容层载成第二枚
-   模块对象（各持一只 contextvar），包装器 set 的那只没人读，凡碰 `request.*`
-   的路由全 500——GET 全 200、POST 全 500，而测试侧因为全走包内导入而全绿。
-   `start_local.bat` 用的恰是这条直跑路径，所以这一刀必须真起子进程来钉。
+6. `python scripts/taxweb/app.py` 直跑不许半瘫。2026-12-01 实测过那一坑：直跑时
+   本文件是 `__main__`，裸导入会把承载层载成第二枚模块对象（各持一只
+   contextvar），包装器 set 的那只没人读，凡碰 `request.*` 的路由全 500——GET 全
+   200、POST 全 500，而测试侧因为全走包内导入而全绿。`start_local.bat` 用的恰是
+   这条直跑路径，所以这一刀必须真起子进程来钉。
 
 不测的东西：各路由的业务语义——那在 `test_server_routes.py`（已换成 ASGI 客户端）。
 """
@@ -62,7 +62,7 @@ tax_srcpath.install()
 
 import tax_server  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
-from taxapi.app import create_app  # noqa: E402
+from taxweb.app import create_app  # noqa: E402
 
 
 def client():
@@ -120,7 +120,7 @@ class TestStatusCodesAreReal(unittest.TestCase):
                       "路径参没落到 handler 上：" + r.text[:160])
 
 
-class TestRouteTableIsTheFlaskOne(unittest.TestCase):
+class TestRouteTableIsTheNativeOne(unittest.TestCase):
     """26 枚路由、方法与路径逐条核，且都从 tax_server 登记。"""
 
     EXPECTED = {
@@ -185,7 +185,7 @@ class TestRouteTableIsTheFlaskOne(unittest.TestCase):
         self.assertEqual([], missing)
 
 
-class TestRequestProxyIsPerRequest(unittest.TestCase):
+class TestRequestIsPerRequest(unittest.TestCase):
     """模块级 `request` 必须按请求隔离：并发下不许串号。"""
 
     def test_concurrent_posts_keep_their_own_bodies(self):
@@ -222,8 +222,8 @@ class TestStaticServingIsConfined(unittest.TestCase):
         self.assertIn(b"<html", r.content.lower())
 
     def test_parent_traversal_does_not_escape(self):
-        # 路由面上不该有任何一条把仓库根的文件发出去：既没挂静态目录，
-        # 兼容层的 send_from_directory 也只认 frontend/ 下那一枚文件。
+        # 这一层不挂静态目录（3.64.0 退役了 send_from_directory，前端也没有磁盘
+        # 入口文件），所以任何带 `..` 的地址都不该把仓库根的文件发出去。
         c = client()
         for probe in ("/../requirements.txt", "/%2e%2e/requirements.txt",
                       "/..%2fSKILL.md"):
@@ -232,19 +232,6 @@ class TestStaticServingIsConfined(unittest.TestCase):
                 self.assertNotEqual(200, r.status_code, r.text[:120])
                 if r.status_code == 200:
                     self.assertNotIn("version:", r.text, "静态服务把仓库根的文件发出去了")
-
-    def test_send_from_directory_still_confines(self):
-        # 首页路由 3.63.0 起不再用 send_from_directory（改走 taxweb.pages），
-        # 但兼容层对外四件里它还在：直接对本体钉，别留一枚没人走的门。
-        from taxapi.flask_compat import send_from_directory
-
-        for probe in ("..%2f..%2fSKILL.md", "../SKILL.md", "..%2f..%2fdata"):
-            with self.subTest(probe=probe):
-                r = send_from_directory(str(ROOT / "frontend"), probe)
-                self.assertEqual(404, r.status_code, probe)
-                self.assertNotIn(b"version:", getattr(r, "body", b""), probe)
-        resp = send_from_directory(str(ROOT / "frontend"), "index.html")
-        self.assertTrue(getattr(resp, "body", b"") or resp.path)
 
 
 class TestBodyParsing(unittest.TestCase):
@@ -256,7 +243,7 @@ class TestBodyParsing(unittest.TestCase):
 
     def test_json_body_that_is_not_an_object_is_400(self):
         # 走 _json_body 的路由才谈得上"是不是对象"：/api/search 用的是裸
-        # request.get_json()，传数组在 Flask 时代就是 500（tax_server.py:488
+        # request.get_json()，传数组在换载体前后都是 500（tax_server.py 里
         # data.get AttributeError），属既有面、与载体无关，别在这枚尺上当回归追。
         r = client().post("/api/classify", content=json.dumps(["a"]),
                           headers={"content-type": "application/json"})
@@ -264,15 +251,18 @@ class TestBodyParsing(unittest.TestCase):
         self.assertIn("对象", r.json()["error"])
 
 
-class TestFlaskIsGoneFromTheRuntime(unittest.TestCase):
-    """载体只有一台：scripts/ 与 search_source/ 不许再有 `from flask import`。
+class TestCarrierIsGoneFromTheRuntime(unittest.TestCase):
+    """载体只有一台：scripts/ 与 search_source/ 连「flask」这个字都不许再出现。
 
-    `sys.modules["flask"] = shim` 那种偷换也不要——装了 flask 与没装的机器会走出
-    两份行为，读代码也看不出这文件不在 Flask 上跑。
+    3.64.0 起旧兼容层整份删除（m48861），所以这枚不再是「flask 只许住在兼容层
+    里」，而是全仓运行时文件零 flask 字面——`sys.modules["flask"] = shim` 那种
+    偷换、叙述句里留旧名，都会让装了 flask 与没装的机器走出两份行为、读代码也
+    看不出这文件不在 Flask 上跑。扫描面含 `scripts/taxweb/`（退役件就死在这儿）。
     """
-    SCAN = list((SCRIPTS).glob("*.py")) + sorted((ROOT / "search_source").glob("*/*.py"))
+    SCAN = (list(SCRIPTS.glob("*.py")) + sorted((SCRIPTS / "taxweb").glob("*.py"))
+            + sorted((ROOT / "search_source").glob("*/*.py")))
 
-    def test_no_direct_flask_import(self):
+    def test_no_direct_legacy_import(self):
         hits = []
         for p in self.SCAN:
             t = p.read_text(encoding="utf-8")
@@ -282,53 +272,46 @@ class TestFlaskIsGoneFromTheRuntime(unittest.TestCase):
                 hits.append(str(p.relative_to(ROOT)) + " (sys.modules 偷换)")
         self.assertEqual([], hits)
 
-    def test_compat_layer_is_where_flask_lives(self):
-        # 唯一允许出现 Flask 字面的运行时文件是兼容层与它的使用者
-        allowed = {"scripts/taxapi/flask_compat.py", "scripts/taxapi/__init__.py",
-                   "scripts/tax_server.py", "scripts/tax_service.py",
-                   "scripts/tax_related.py", "scripts/tax_doc.py"}
+    def test_not_a_word_left_anywhere(self):
         strays = []
         for p in self.SCAN:
-            rel = str(p.relative_to(ROOT)).replace("\\", "/")
-            if rel in allowed:
-                continue
             if "flask" in p.read_text(encoding="utf-8").lower():
-                strays.append(rel)
-        self.assertEqual([], strays)
+                strays.append(str(p.relative_to(ROOT)).replace("\\", "/"))
+        self.assertEqual([], strays, "退役件或叙述残留——旧名字不该再进运行时文件")
 
 
-class TestOneCompatModuleOnly(unittest.TestCase):
-    """兼容层的可变状态只许有一份（2026-12-01 直跑缺陷的静态面与守卫面）。
+class TestOneCarrierModuleOnly(unittest.TestCase):
+    """承载层的可变状态只许有一份（2026-12-01 直跑缺陷的静态面与守卫面）。
 
-    那一坑的完整链：`app.py` 在 `__main__` 下裸 `from flask_compat import …`
-    ⇒ 两枚模块对象、两只 `_current` contextvar ⇒ 包装器 set 的没人读 ⇒
+    那一坑的完整链：`app.py` 在 `__main__` 下裸 `import webapi` 拿到的承载层
+    与包内那份是两枚模块、各持一只 `_current` contextvar ⇒ 中间件 set 的没人读 ⇒
     凡碰 `request.*` 的路由全 500。这里钉三刀：源头不许裸导入、包 `__init__`
     的守卫真会咬、直跑路径真起服务打一发 POST。
     """
 
-    def test_no_bare_flask_compat_import_in_shipped_code(self):
-        # 源头闸：scripts/ 与 search_source/ 不许再出现裸 `from flask_compat
-        # import`／`import flask_compat`——唯一合法名是 `taxapi.flask_compat`。
-        # 本文件自己也遵守（探测守卫那次 import 用的是子进程，不算）。
+    def test_no_bare_carrier_import_in_shipped_code(self):
+        # 源头闸：scripts/ 与 search_source/ 不许出现裸 `from webapi import`／
+        # `import webapi`——唯一合法名是 `taxweb.webapi`（裸名会让 scripts/taxweb
+        # 那一层被挂上 sys.path 时多出第二份）。本文件自己也遵守：探测守卫那
+        # 次 import 在子进程里，不算。
         hits = []
-        for p in self.SCAN if hasattr(self, "SCAN") else self._scan():
+        for p in self.SCAN:
             t = p.read_text(encoding="utf-8")
-            if re.search(r"^\s*(from flask_compat import|import flask_compat)\b",
-                         t, re.M):
+            if re.search(r"^\s*(from webapi import|import webapi)\b", t, re.M):
                 hits.append(str(p.relative_to(ROOT)))
-        self.assertEqual([], hits, "裸导入会把 flask_compat 载成第二枚模块对象")
+        self.assertEqual([], hits, "裸导入会把承载层载成第二枚模块对象")
 
     SCAN = list(SCRIPTS.glob("*.py")) + sorted(
-        (SCRIPTS / "taxapi").glob("*.py")) + sorted(
+        (SCRIPTS / "taxweb").glob("*.py")) + sorted(
         (ROOT / "search_source").glob("*/*.py"))
 
     def _scan(self):
         return self.SCAN
 
     def test_package_init_guard_fires_on_a_second_copy(self):
-        # 守卫闸：`taxapi/__init__.py` 那道双份检查不是摆设——子进程里先
-        # `import flask_compat`（裸）再 `import taxapi` 必须炸 ImportError。
-        # 用子进程是因为本进程已经载过 taxapi，重复导入不会重新执行守卫。
+        # 守卫闸：`taxweb/__init__.py` 那道双份检查不是摆设——子进程里先
+        # `import webapi`（裸）再 `import taxweb` 必须炸 ImportError。
+        # 用子进程是因为本进程已经载过 taxweb，重复导入不会重新执行守卫。
         # `-c` 单串写 try/except 会被引号转义咬（首版 SyntaxError），改用临
         # 时 .py 落盘执行——门禁直跑测试文件没有 conftest，别依赖 pytes
         # tmp_path。
@@ -336,24 +319,24 @@ class TestOneCompatModuleOnly(unittest.TestCase):
         probe = Path(tempfile.mkdtemp(prefix="tax-guard-")) / "probe.py"
         probe.write_text(textwrap.dedent("""
             import sys
-            # 复刻直跑场景的两条 path：脚本目录（scripts/taxapi，裸 import 从
-            # 这儿命中 flask_compat.py）＋ scripts/（app.py L28 会自己挂上，
-            # import taxapi 从这儿命中包）。两条都在，双份载入才会发生。
+            # 复刻直跑场景的两条 path：脚本目录（scripts/taxweb，裸 import 从
+            # 这儿命中 webapi.py）＋ scripts/（app.py 会自己挂上，
+            # import taxweb 从这儿命中包）。两条都在，双份载入才会发生。
             sys.path.insert(0, %r)
             sys.path.insert(0, %r)
-            import flask_compat
+            import webapi
             try:
-                import taxapi
+                import taxweb
                 print("NO-GUARD")
             except ImportError as e:
                 print("GUARDED:", "载了两份" in str(e))
-        """) % (str(SCRIPTS), str(SCRIPTS / "taxapi")), encoding="utf-8")
+        """) % (str(SCRIPTS), str(SCRIPTS / "taxweb")), encoding="utf-8")
         r = subprocess.run([sys.executable, str(probe)], capture_output=True,
                            text=True, encoding="utf-8", cwd=str(ROOT))
         self.assertIn("GUARDED: True", r.stdout, r.stdout + r.stderr)
 
     def test_direct_boot_serves_post_routes(self):
-        # 真值闸：`python scripts/taxapi/app.py`（start_local.bat 用的那条）
+        # 真值闸：`python scripts/taxweb/app.py`（start_local.bat 用的那条）
         # 真起子进程，探活后打一发 POST。修好之前这一发是 500（GET 全 200、
         # POST 全 500——六套尺走 TestClient 的包内导入，全绿看不到这个）。
         port = _free_port()
@@ -363,7 +346,7 @@ class TestOneCompatModuleOnly(unittest.TestCase):
         env["TAX_CACHE_DIR"] = tempfile.mkdtemp(prefix="tax-carrier-boot-")
         env["PYTHONHOME"] = ""
         with subprocess.Popen(
-                [sys.executable, str(SCRIPTS / "taxapi" / "app.py")],
+                [sys.executable, str(SCRIPTS / "taxweb" / "app.py")],
                 cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT) as proc:
             try:
@@ -409,12 +392,12 @@ class TestGateRunsThisFile(unittest.TestCase):
 
 TESTS = [
     ("状态码是真码不是数组", TestStatusCodesAreReal),
-    ("路由表与打桩面", TestRouteTableIsTheFlaskOne),
-    ("request 按请求隔离", TestRequestProxyIsPerRequest),
+    ("路由表与打桩面", TestRouteTableIsTheNativeOne),
+    ("request 按请求隔离", TestRequestIsPerRequest),
     ("静态服务受限", TestStaticServingIsConfined),
     ("正文解析", TestBodyParsing),
-    ("Flask 退役干净", TestFlaskIsGoneFromTheRuntime),
-    ("兼容层只有一份", TestOneCompatModuleOnly),
+    ("运行时零旧栈字面", TestCarrierIsGoneFromTheRuntime),
+    ("承载层只有一份", TestOneCarrierModuleOnly),
     ("门禁登记", TestGateRunsThisFile),
 ]
 

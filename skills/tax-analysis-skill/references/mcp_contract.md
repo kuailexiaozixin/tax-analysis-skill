@@ -134,7 +134,7 @@ fastmcp call scripts/taxmcp/server.py classify_tax_question question="研发费�
 四端共用 `scripts/tax_service.py` 这一份服务层，端与端之间只差呈现与调用方式：
 
 - 命令行：`scripts/taxcli/app.py`，22 枚子命令，退出码 0/2/3/1。
-- Web：`scripts/taxapi/app.py` 出页面，桌面壳 `scripts/taxweb/shell.py`。
+- Web：`scripts/taxweb/app.py` 出页面，桌面壳 `scripts/taxweb/shell.py`。
 - API：同一台服务的 26 条 `/api/*` 路由。
 - MCP：本文件这一端，20 工具 / 3 资源 / 1 模板资源 / 11 prompt。
 

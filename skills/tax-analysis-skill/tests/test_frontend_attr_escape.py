@@ -28,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HTML = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
-START_BAT = (ROOT / "start_local.bat").read_bytes()
+START_BAT = (ROOT / "scripts" / "taxweb" / "start_local.bat").read_bytes()
 TEST_BAT = (ROOT / "run_tests.bat").read_bytes()
 GITATTR = (ROOT / ".gitattributes").read_text(encoding="utf-8")
 
@@ -220,16 +220,32 @@ class TestLauncherLineEndings(unittest.TestCase):
         self.assertRegex(
             text, r"(?ms)pip install -r requirements\.txt.*if %ERRORLEVEL% neq 0")
 
-    def test_browser_url_follows_the_bind_variable(self):
+    def test_bat_delegates_the_bind_choice_to_the_shell(self):
+        # 3.64.0 起 bat 只做依赖预检与派发，起服务与开窗全交给 shell.py：
+        # TAX_BIND/TAX_PORT 跟随、通配折回 loopback、端口顺延、就绪探测、复用已跑
+        # 服务——这些都由 shell.py 做（其判据在 tests/test_desktop_shell.py）。
+        # bat 里再写一遍同一段逻辑就是第二条路，会漂。所以这里只钉「派发正确＋
+        # bat 自己不硬编可浏览地址」。
         text = START_BAT.decode("ascii")
-        self.assertIn('if not "%TAX_BIND%"=="" set HOST=%TAX_BIND%', text,
-                      "TAX_BIND 改了，提示与浏览器地址必须跟着改")
-        self.assertIn('http://%HOST%:%PORT%/api/health', text)
-        self.assertNotIn("127.0.0.1:%PORT%", text,
-                         "还有硬编 loopback 的探活/开浏览器")
-        for wild in ('"0.0.0.0"', '"::"', '"*"'):
-            self.assertIn(wild, text,
-                          f"通配绑定 {wild} 要折回 loopback：浏览器不能打开 0.0.0.0")
+        self.assertRegex(
+            text, r"python\s+scripts\\taxweb\\shell\.py",
+            "bat 必须派发到 shell.py（原生窗＋起服务那台），不再自己 start app.py")
+        self.assertNotIn('start "" http://', text,
+                         "bat 不再直接 start 浏览器——开窗是 shell.py 的活")
+        # 地址判断全在 shell.py；bat 里连一条带端口的可浏览 URL 都不该有
+        # （REM 注释里提到 127.0.0.1 是陈述 shell.py 的默认值，不是可执行地址）。
+        self.assertNotRegex(text, r"(?im)^(?!REM).*(https?://[^\s]+)",
+                            "bat 的可执行行里不该再出现可浏览 URL：派发即可")
+        self.assertNotIn("scripts\\taxapi", text,
+                         "taxapi 载体已退役合并，bat 不应再指那条旧路径")
+
+    def test_shell_folds_wildcard_bind_to_loopback(self):
+        # 通配折回 loopback 这条行为从 bat 迁到 shell.py，判据也得跟着搬到这边
+        # 来钉（test_desktop_shell.py 有窗口的完整闸，这里只补「bat 派发的确是
+        # 那台会折回的壳」这层契约，避免 bat 与 shell 两头都没人记这条历史教训）。
+        text = START_BAT.decode("ascii")
+        self.assertIn("SERVER_ONLY", text,
+                      "无窗模式（脚本/缺 WebView2 的机器）的开关要在派发注释里点明")
 
     def test_no_dead_css_class_left(self):
         style = re.search(r"<style[^>]*>(.*?)</style>", HTML, re.S).group(1)

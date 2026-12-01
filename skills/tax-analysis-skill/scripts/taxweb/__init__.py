@@ -1,15 +1,42 @@
-"""桌面/网页端的承载层（3.63.0）。
+"""web 端承载层（3.64.0 起：API 载体与桌面壳合进这一份包，旧栈退役）。
 
-分两件事，各自独立可用：
+3.63.0–3.63.8 期间这里与 `scripts/taxapi/` 是两个包；3.64.0 按用户令（m48768）
+合并为一份。同一批（用户令 m48861：整个技能移除旧栈、改用 FastAPI）里，供旧写法
+跑在 ASGI 上的那层替身整体删除，换成 `webapi.py` 的 FastAPI 原生件——旧栈的名字
+与文件名在本包里不再出现，退役记录在 references/compatibility.md。
 
-- `shell.py`：pywebview 原生窗口。它不生成 HTML，只做「起服务 → 等就绪 →
-  开窗 → 关窗即退」，页面本身仍由 FastAPI 那一端提供（见
-  `scripts/taxapi/app.py`）。这样做的原因是 `frontend/index.html` 现在是
-  一整块带 23 条 `/api/*` 调用的前端脚本，服务端逐块改写它会把已经钉住的
-  转义面/取消面/委托面全部推翻（尺在 `tests/test_frontend_attr_escape.py`）。
-- `pages.py`：FastHTML 侧的服务端渲染页面，承载壳之外的入口（浏览器直接
-  访问时的骨架页）。
+包内分工：
 
-窗口里跑的是 http://127.0.0.1:{port}，不是 file://，所以前端的相对路径
-`/api/...` 天然可用，不需要给它注入 base 标签。
+- `webapi.py`：FastAPI 原生件。`Web`（`route_class=_TupleRoute`，允许路由体
+  `return as_json({...}), 400`）、按请求隔离的 `request` 代理、`as_json`。
+- `app.py`：ASGI 载体。`create_app()` 返回挂好 26 条路由的应用
+  （路由体仍住在 `scripts/tax_server.py`，判据没搬走）。
+- `pages.py`：页面装配层。
+- `shell.py`：pywebview 原生窗口壳（起服务 → 等就绪 → 开窗 → 关窗即退）。
+- `start_local.bat`：一键启动（起服务 → 探活 → 开窗）。
+
+模块级 `request` 仍是 contextvar 传递：中间件 set、线程池里的同步 handler 读
+（16 线程 × 120 次并发实测零串号，`tests/test_api_carrier.py` 钉并发 8×4）。
+
+守卫（本模块剩下的唯一一道关卡）：这一层的 `request` 代理读 `_current`
+contextvar。模块若被载成两份（比如有人退回裸 `import webapi`／把
+`scripts/taxweb` 直接挂上 sys.path），会各持一只 contextvar——包装器 set 的
+那只没人读，路由永远取不到正文（2026-12-01 实测过整台服务 POST 全 500 而测试
+侧全绿）。所以：出现第二份时宁可在导入期炸出来，也不要静默半瘫。
 """
+
+import sys as _sys
+
+from .webapi import Web, request, as_json  # noqa: F401  (re-export)
+
+# 载体只许一台：`tax_server.app` 是模块级单例，129 处 mock.patch 打桩面、
+# 路由表尺都靠「就这一份」成立。谁把 taxweb 载成两份，谁就得到两台互不相识的
+# 应用——宁可在导入期炸，也不要让整台服务静默半瘫。
+_bare = _sys.modules.get("webapi")
+if _bare is not None and _bare is not _sys.modules[__name__ + ".webapi"]:
+    raise ImportError(
+        "taxweb 被载了两份：`webapi` 与 `taxweb.webapi` 不是同一枚模块，"
+        "两枚 contextvar 会让 request 代理读不到请求。请统一用 "
+        "`from taxweb.webapi import …`（或包名 `taxweb.app`）。")
+
+__all__ = ["Web", "request", "as_json"]

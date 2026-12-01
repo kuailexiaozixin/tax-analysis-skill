@@ -392,11 +392,11 @@ class TestServerForwardsDates(unittest.TestCase):
                     "search_term": "特别纳税调整", "aliases": ["转让定价"]}
 
     def setUp(self):
-        tax_server.app.config["TESTING"] = True
-        # 3.63.0 起走 taxapi（ASGI）；Flask 的 test_client 退役
+        # 3.64.0 起载体是原生 FastAPI，没有旧栈那枚 `app.config` 可设；
+        # 客户端一律经 taxweb.app.create_app() 取（TestClient 打 ASGI）。
         from starlette.testclient import TestClient
 
-        from taxapi.app import create_app
+        from taxweb.app import create_app
 
         self.client = TestClient(create_app())
 

@@ -514,7 +514,7 @@ python scripts/tax_aggregator.py "<关键词>" --from 2024-01-01 --to 2026-12-31
 
 ```bash
 # Web／API：26 条 /api/* 路由，默认 http://127.0.0.1:5080
-python scripts/taxapi/app.py                    # 只起服务
+python scripts/taxweb/app.py                    # 只起服务
 python scripts/taxweb/shell.py                  # 起服务并开桌面窗口（pywebview）
 
 # 命令行：22 枚子命令，--json 出结构化，退出码 0/2/3/1

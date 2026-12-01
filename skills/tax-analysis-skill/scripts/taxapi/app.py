@@ -37,10 +37,18 @@ from fastapi import FastAPI  # noqa: E402
 import tax_server  # noqa: E402
 import tax_service  # noqa: E402
 
-try:                                # 正常按包导入
-    from .flask_compat import install_routes  # noqa: E402
-except ImportError:                 # `python scripts/taxapi/app.py` 直跑：本文件是
-    from flask_compat import install_routes   # __main__，没有包上下文，退回绝对导入
+# 一律按包名导入，**不许**退回裸 `import flask_compat`：直跑
+# （`python scripts/taxapi/app.py`，start_local.bat 用的就是这条）时本文件是
+# `__main__`，裸导入会把 `flask_compat` 载成第二枚模块对象，而 `tax_server.py`
+# 用的是 `taxapi.flask_compat` 那一枚——两份各有一只 contextvar，包装器 set 的
+# 那只没人读，凡碰 `request.*` 的路由全 500（2026-12-01 实测：GET 全 200、
+# POST 全 500，六套尺因为都走包内导入而全绿）。`scripts/` 在 L28 已经挂上了，
+# 所以包名导入在两种启动路径下都成立。
+try:
+    from taxapi.flask_compat import install_routes  # noqa: E402
+except ImportError:                 # 极端情况：scripts/ 不在 sys.path（例如被别的
+    from .flask_compat import install_routes      # 程序用路径外的 loader 载入），
+                                                  # 退回同目录那份，仍是同一个包
 
 DEFAULT_TITLE = "tax-analysis-skill"
 

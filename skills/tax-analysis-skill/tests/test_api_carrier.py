@@ -21,15 +21,25 @@ L52 那枚 import——Flask 换成了 `scripts/taxapi/flask_compat.py`。这种
    是登记过的偏离，见 references/compatibility.md）。
 6. 仓库里不许再出现 `from flask import`：载体只有一台，留着第二条路就是留着
    两份行为。
+7. `python scripts/taxapi/app.py` 直跑不许半瘫。2026-12-01 实测：直跑时本文件是
+   `__main__`，裸 `from flask_compat import install_routes` 会把兼容层载成第二枚
+   模块对象（各持一只 contextvar），包装器 set 的那只没人读，凡碰 `request.*`
+   的路由全 500——GET 全 200、POST 全 500，而测试侧因为全走包内导入而全绿。
+   `start_local.bat` 用的恰是这条直跑路径，所以这一刀必须真起子进程来钉。
 
 不测的东西：各路由的业务语义——那在 `test_server_routes.py`（已换成 ASGI 客户端）。
 """
 
 import json
+import os
 import re
+import subprocess
 import sys
+import tempfile
 import threading
+import time
 import unittest
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
@@ -39,6 +49,13 @@ SCRIPTS = ROOT / "scripts"
 for _p in (str(SCRIPTS), str(Path(__file__).resolve().parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+
+def _free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 import tax_srcpath
 tax_srcpath.install()
@@ -280,6 +297,107 @@ class TestFlaskIsGoneFromTheRuntime(unittest.TestCase):
         self.assertEqual([], strays)
 
 
+class TestOneCompatModuleOnly(unittest.TestCase):
+    """兼容层的可变状态只许有一份（2026-12-01 直跑缺陷的静态面与守卫面）。
+
+    那一坑的完整链：`app.py` 在 `__main__` 下裸 `from flask_compat import …`
+    ⇒ 两枚模块对象、两只 `_current` contextvar ⇒ 包装器 set 的没人读 ⇒
+    凡碰 `request.*` 的路由全 500。这里钉三刀：源头不许裸导入、包 `__init__`
+    的守卫真会咬、直跑路径真起服务打一发 POST。
+    """
+
+    def test_no_bare_flask_compat_import_in_shipped_code(self):
+        # 源头闸：scripts/ 与 search_source/ 不许再出现裸 `from flask_compat
+        # import`／`import flask_compat`——唯一合法名是 `taxapi.flask_compat`。
+        # 本文件自己也遵守（探测守卫那次 import 用的是子进程，不算）。
+        hits = []
+        for p in self.SCAN if hasattr(self, "SCAN") else self._scan():
+            t = p.read_text(encoding="utf-8")
+            if re.search(r"^\s*(from flask_compat import|import flask_compat)\b",
+                         t, re.M):
+                hits.append(str(p.relative_to(ROOT)))
+        self.assertEqual([], hits, "裸导入会把 flask_compat 载成第二枚模块对象")
+
+    SCAN = list(SCRIPTS.glob("*.py")) + sorted(
+        (SCRIPTS / "taxapi").glob("*.py")) + sorted(
+        (ROOT / "search_source").glob("*/*.py"))
+
+    def _scan(self):
+        return self.SCAN
+
+    def test_package_init_guard_fires_on_a_second_copy(self):
+        # 守卫闸：`taxapi/__init__.py` 那道双份检查不是摆设——子进程里先
+        # `import flask_compat`（裸）再 `import taxapi` 必须炸 ImportError。
+        # 用子进程是因为本进程已经载过 taxapi，重复导入不会重新执行守卫。
+        # `-c` 单串写 try/except 会被引号转义咬（首版 SyntaxError），改用临
+        # 时 .py 落盘执行——门禁直跑测试文件没有 conftest，别依赖 pytes
+        # tmp_path。
+        import textwrap
+        probe = Path(tempfile.mkdtemp(prefix="tax-guard-")) / "probe.py"
+        probe.write_text(textwrap.dedent("""
+            import sys
+            # 复刻直跑场景的两条 path：脚本目录（scripts/taxapi，裸 import 从
+            # 这儿命中 flask_compat.py）＋ scripts/（app.py L28 会自己挂上，
+            # import taxapi 从这儿命中包）。两条都在，双份载入才会发生。
+            sys.path.insert(0, %r)
+            sys.path.insert(0, %r)
+            import flask_compat
+            try:
+                import taxapi
+                print("NO-GUARD")
+            except ImportError as e:
+                print("GUARDED:", "载了两份" in str(e))
+        """) % (str(SCRIPTS), str(SCRIPTS / "taxapi")), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(probe)], capture_output=True,
+                           text=True, encoding="utf-8", cwd=str(ROOT))
+        self.assertIn("GUARDED: True", r.stdout, r.stdout + r.stderr)
+
+    def test_direct_boot_serves_post_routes(self):
+        # 真值闸：`python scripts/taxapi/app.py`（start_local.bat 用的那条）
+        # 真起子进程，探活后打一发 POST。修好之前这一发是 500（GET 全 200、
+        # POST 全 500——六套尺走 TestClient 的包内导入，全绿看不到这个）。
+        port = _free_port()
+        env = dict(os.environ)
+        env["TAX_PORT"] = str(port)
+        env["TAX_BIND"] = "127.0.0.1"
+        env["TAX_CACHE_DIR"] = tempfile.mkdtemp(prefix="tax-carrier-boot-")
+        env["PYTHONHOME"] = ""
+        with subprocess.Popen(
+                [sys.executable, str(SCRIPTS / "taxapi" / "app.py")],
+                cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT) as proc:
+            try:
+                base = "http://127.0.0.1:%d" % port
+                deadline = time.time() + 30
+                ready = False
+                while time.time() < deadline:
+                    try:
+                        with urllib.request.urlopen(base + "/api/health",
+                                                    timeout=2) as r:
+                            ready = r.status == 200
+                            if ready:
+                                break
+                    except Exception:
+                        time.sleep(0.5)
+                self.assertTrue(ready, "服务 30 秒没就绪")
+                req = urllib.request.Request(
+                    base + "/api/classify",
+                    data=json.dumps({"text": "研发费用加计扣除",
+                                     "question": "研发费用加计扣除的口径"}).encode(),
+                    headers={"content-type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    self.assertEqual(200, r.status)
+                    body = r.read().decode("utf-8", "replace")
+                    self.assertIn("question", body[:200])
+            finally:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=8)
+                except Exception:
+                    proc.kill()
+
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     """本尺必须真跑在门禁里——一枚没人调的尺比没尺更糟（假安全）。"""
 
@@ -296,6 +414,7 @@ TESTS = [
     ("静态服务受限", TestStaticServingIsConfined),
     ("正文解析", TestBodyParsing),
     ("Flask 退役干净", TestFlaskIsGoneFromTheRuntime),
+    ("兼容层只有一份", TestOneCompatModuleOnly),
     ("门禁登记", TestGateRunsThisFile),
 ]
 

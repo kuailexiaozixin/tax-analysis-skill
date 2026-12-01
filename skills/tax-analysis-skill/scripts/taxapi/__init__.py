@@ -21,6 +21,21 @@
   前端与 `references/web_interface.md` 已经在用的那一套，本轮换的是载体。
 """
 
+import sys as _sys
+
 from .flask_compat import Flask, jsonify, request, send_from_directory
+
+# 这一层的状态只许有一份。`request` 是一只 contextvar 代理，裸 `import
+# flask_compat` 与包内 `taxapi.flask_compat` 会各载一枚模块对象、各持一只
+# contextvar：包装器 set 的是其中一只，`tax_server.py` 读的是另一只，于是
+# 路由永远「working outside of request context」（2026-12-01 实测：直跑
+# `python scripts/taxapi/app.py` 时 POST 全 500、GET 全 200）。两个名字若
+# 已经各自成了一份，宁可在导入期炸出来，也不要让整台服务静默半瘫。
+_bare = _sys.modules.get("flask_compat")
+if _bare is not None and _bare is not _sys.modules[__name__ + ".flask_compat"]:
+    raise ImportError(
+        "taxapi 被载了两份：`flask_compat` 与 `taxapi.flask_compat` 不是同一枚模块，"
+        "两枚 contextvar 会让 request 代理读不到请求。请统一用 "
+        "`from taxapi.flask_compat import …`。")
 
 __all__ = ["Flask", "jsonify", "request", "send_from_directory"]

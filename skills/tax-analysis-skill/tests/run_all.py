@@ -46,6 +46,16 @@ def _gate_env():
         GATE_CACHE_DIR = tempfile.mkdtemp(prefix="tax-gate-cache-")
     env = dict(os.environ)
     env["TAX_CACHE_DIR"] = GATE_CACHE_DIR
+    # 3.63.7：离线守卫量的是「getaddrinfo/connect 打了谁」；若开发机挂着
+    # 系统代理（注册表 WinINET，requests 的 trust_env 会读到），被测代码
+    # 拨号对象会变成 127.0.0.1:<代理端口>——回环地址被判 local、不当违规
+    # 抛出，于是守卫段抛的是第一道「tried to resolve」话术，用例里那句
+    # 「次真实连接」的断言就假红（2026-12-01 实测：GetSystemWebProxy 回
+    # http://127.0.0.1:7897/）。门禁的环境要的是「没代理」这台机器本来的
+    # 行为，所以给全部子进程钉死 NO_PROXY=*，实测同一条尺 1 failed → 7
+    # passed；这不改任何判据，只是把环境变量面从「本机代理在不在」里解耦。
+    env["NO_PROXY"] = "*"
+    env["no_proxy"] = "*"
     # 3.62.62：七枚源脚本搬进 search_source/<源>/。门禁是 subprocess 逐文件直跑，
     # 测试文件里的 `import tax_search` 靠的是各自的引导层；但**测试文件本身**若
     # 在 sys.path 挂上之前就读 env（例如拼 PYTHONPATH 给被测子进程），这里兜一层

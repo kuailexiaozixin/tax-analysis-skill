@@ -40,3 +40,10 @@ search_source/*_bk_*/
 # 是为了让「顺手 add」这条路彻底不存在。
 netblock-report.txt
 
+# 探针与缓存的可再生落点（2026-12-01 那次把 TEMP/TAX_CACHE_DIR 指进发布树跑尺，
+# 缓存 json 就被 `git add -A` 收进发布提交并推上了远端）。不加前导斜杠：发布树里
+# 这层内容挂在 skills/tax-analysis-skill/ 下，锚在根上的规则盖不住它。
+.tmp-inspect/
+# 提交信息写进仓内同样会被顺手 add（本轮就收进过 flat 提交），一律放仓外。
+commitmsg*.txt
+

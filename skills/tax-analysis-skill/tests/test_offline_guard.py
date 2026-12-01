@@ -214,6 +214,14 @@ class TestGatherStaysOffline(unittest.TestCase):
         2026-11-24 那枚用例就是这么漏出 18 次真连的。哪天点名定位改成走
         `_FETCHERS` 或 gather 有了默认离线开关，这一条会因为抓不到连接而红：
         那时该改的是桩清单（以及上一条），别把这条删掉。
+
+        断言认「resolve 与 connect 两种话术都算抓住」：挂着系统代理的机器
+        （2026-12-01 实测 `getproxies()` 回 `http://127.0.0.1:7897/`）会把
+        拨号对象变成回环代理地址，`is_local` 判真 ⇒ 记账进 tried 但不算
+        违规，于是守卫段抛的是第一道 `blocked_getaddr` 的「tried to
+        resolve」而不是退出兜底的「次真实连接」——两种都是「真的打了网络」，
+        这里要的是「抓到了」，不是哪一道先翻脸。run_all 门禁已给子进程钉
+        `NO_PROXY=*`，手工直跑没那层时这条也照常绿。
         """
         import tax_answer as AN
         # 直接测漏网那一路（`gather` 里它排在轮次循环之前，走的是同一个
@@ -228,7 +236,13 @@ class TestGatherStaysOffline(unittest.TestCase):
                     pass
         self.assertTrue(tried, "没抓到连接：点名定位路已不再外连，"
                                "桩清单与本条断言都要同步改")
-        self.assertIn("次真实连接", str(cm.exception))
+        # 三种翻脸话术都算「真的打了网络」：没代理＝退出兜底「次真实连接」；
+        # 系统代理指回环＝第一道 getaddr「tried to resolve」；NO_PROXY=*＝
+        # 退出兜底但 host 是真域名。要的是「抓到了」，不是哪一道先翻脸。
+        msg = str(cm.exception)
+        self.assertTrue(
+            "次真实连接" in msg or "offline section tried" in msg,
+            "守卫翻脸的话术对不上任何一道闸：%s" % msg)
 
 
 TESTS = [

@@ -23,6 +23,7 @@ import sys  # noqa: E402
 if str(sys_path) not in sys.path:
     sys.path.insert(0, str(sys_path))
 
+from taxweb import page_body  # noqa: E402
 from taxweb import page_css  # noqa: E402
 from taxweb import pages as pg  # noqa: E402
 
@@ -83,8 +84,56 @@ class TestGateRunsThisFile(unittest.TestCase):
                       "新增尺没登记进 run_all.OFFLINE_GROUP，改了也没人跑")
 
 
+def _walk_markup(node, bad):
+    """递归看 `t` 节点：出现两处以上标签形状就算成段标记（数据表退化预警）。"""
+    if node[0] == "t":
+        if len(re.findall(r"</?[A-Za-z]", node[1])) >= 2:
+            bad.append(node[1][:60])
+        return
+    if node[0] == "e":
+        for kid in node[3]:
+            _walk_markup(kid, bad)
+
+
+class TestBodyIsATable(unittest.TestCase):
+    """body 内层同样是数据表；逐字节还原与「不许塞成段 HTML」两条一起钉。"""
+
+    def test_emit_equals_the_body_segment_byte_for_byte(self):
+        m = re.search(r"<body[^>]*>", PAGE)
+        seg = PAGE[m.end():PAGE.index("<script", m.end())]
+        gen = page_body.emit_body()
+        self.assertEqual(len(seg), len(gen), "长度就不对")
+        self.assertEqual(seg, gen, "节点表发射出来的 body 与页面文件那段不等")
+
+    def test_no_markup_runs_in_the_table(self):
+        # 表里的 `t` 节点只许是标签之间的零碎文本；成段标记＝又退回「把 HTML 存字符串」。
+        bad = []
+        for n in page_body.BODY_ITEMS:
+            _walk_markup(n, bad)
+        self.assertEqual([], bad, "page_body.py 的表里出现了带标记的文本节点")
+
+    def test_shipping_path_uses_the_table_not_the_file(self):
+        p = pg.page_parts()
+        self.assertEqual(page_body.emit_body(), p["body_html"],
+                         "发货路径没走 page_body.emit_body()")
+        p2 = pg.page_parts(PAGE)
+        m = re.search(r"<body[^>]*>", PAGE)
+        self.assertEqual(PAGE[m.end():PAGE.index("<script", m.end())], p2["body_html"])
+
+    def test_mutation_dropping_a_node_is_caught(self):
+        # 摘掉头一枚节点，发射结果必须对不上原文——否则上面那枚是恒等式。
+        nodes = list(page_body.BODY_ITEMS)
+        self.assertTrue(nodes, "body 表是空的，这层闸无从谈起")
+        del nodes[0]
+        self.assertNotEqual(page_body.emit_body(nodes),
+                            page_body.emit_body(),
+                            "摘掉一枚节点后仍还原得出来＝这层闸没在管节点表")
+
+
+
 TESTS = [
     ("CSS 数据表还原", TestCssTableRoundtrips),
+    ("body 节点表还原", TestBodyIsATable),
     ("门禁登记", TestGateRunsThisFile),
 ]
 

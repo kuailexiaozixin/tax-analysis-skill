@@ -1,4 +1,4 @@
-"""页面层：文档骨架由 FastHTML 组件组装，CSS 与应用 JS 原样注入。
+"""页面层：文档骨架与 body 结构由 Python 装配，应用 JS 原样注入。
 
 这一刀的分工与判据：
 
@@ -10,6 +10,10 @@
   `page_css.emit_css()`（207 个规则块、578 条声明、171 段裸规则的结构表，见该文件 docstring）。
   等价性由 `tests/test_frontend_assembly.py` 钉：发射结果必须与页面文件那段
   `<style>` **逐字节相同**。CSS 没有引号形状问题，所以这一段保得住逐字节。
+- **body 结构同样已搬进数据表**（3.64.3）：改取 `page_body.emit_body()`——516 个节点
+  （202 元素＋303 段文本＋8 条注释＋3 枚空 `textarea`），属性表连「属性前的空白」一起存，
+  所以原文件里折行写的长标签也逐字节保得住。判据同 CSS：发射结果与页面文件那段 body
+  逐字节相同（12,583 字符）。
 - **应用 JS 那一段（约 79,808 字符）仍按原样注入**。六枚尺文件
   （`tests/test_frontend_attr_escape.py`、`tests/test_frontend_aging_control.py`、
   `tests/test_frontend_province_ui.py`、`tests/test_server_routes.py`、
@@ -31,6 +35,7 @@ from pathlib import Path
 
 import fasthtml.common as fh
 
+from taxweb.page_body import emit_body
 from taxweb.page_css import emit_css
 
 _HERE = Path(__file__).resolve().parent
@@ -54,10 +59,11 @@ def source() -> str:
 def page_parts(text: str | None = None) -> dict:
     """把页面拆成组件拼装要用的六段；缺锚即报错，不静默补默认。
 
-    不传 `text` 时走发货路径：CSS 由 `page_css.emit_css()` 现拼，其余五段仍取自
-    页面文件。传 `text`（测试给的样本页）时六段都从那段文本里取——这样两侧都用
-    同一套拆分口径，而 `tests/test_frontend_assembly.py` 负责钉住「现拼的那段与
-    该文件里的 <style> 逐字节相同」。
+    不传 `text` 时走发货路径：CSS 由 `page_css.emit_css()` 现拼、body 内层由
+    `page_body.emit_body()` 现拼，其余四段仍取自页面文件。传 `text`（测试给的样本页）
+    时六段都从那段文本里取——这样两侧都用同一套拆分口径，而
+    `tests/test_frontend_assembly.py` 负责钉住「现拼的那两段与该文件里的
+    `<style>`／`<body>` 内层逐字节相同」。
     """
     src = source() if text is None else text
     style = _STYLE_RE.search(src)
@@ -71,12 +77,13 @@ def page_parts(text: str | None = None) -> dict:
     if not title or not viewport:
         raise ValueError("页面文件里找不到 <title> 或 viewport，head 组装缺件")
     icon = _ICON_RE.search(head_src[title.end() : style.start()])
+    shipped = text is None
     return {
         "title": title.group(1),
         "viewport": viewport.group(1),
         "head_extra": (icon.group(0).strip() if icon else ""),
-        "css": emit_css() if text is None else style.group(1),
-        "body_html": src[body.end() : script.start()],
+        "css": emit_css() if shipped else style.group(1),
+        "body_html": emit_body() if shipped else src[body.end() : script.start()],
         "js": script.group(1),
     }
 

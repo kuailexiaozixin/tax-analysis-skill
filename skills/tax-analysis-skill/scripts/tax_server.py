@@ -56,7 +56,9 @@ import tax_intake
 import tax_ledger
 import tax_llm
 import tax_paper
-
+import tax_fgk
+import tax_shui5
+import tax_wechat
 from taxweb.webapi import Web, request, as_json
 import urllib3
 urllib3.disable_warnings()
@@ -464,6 +466,50 @@ def search_interpretations(law_title: str, keyword: str = "",
     return result
 
 
+def fetch_article_body(url: str) -> dict:
+    """非 NPC 条目的正文：按源走各源自己的取正文入口，不在这里裸发请求。
+
+    旧页面的弹窗只服务 NPC（四标签全靠 `bbbs_id`），其余源的条目「点开无弹窗」，
+    要正文只能回命令行——那是 2026-12-01 用户点名的缺口（m49953）。这一枚把
+    「拿一篇非 NPC 文章的正文」收到服务层，各源仍用自己的节流与解析：
+    fgk → `tax_fgk.fetch_fgk_body`；税屋 → `tax_shui5.read_article`；
+    公众号 → `tax_wechat.read_article`；总局文章页没有独立取正文件，
+    走 fgk 那一路的 search5 详情口径（同一站点同一套节流）。
+    取不到就回 `{ok: False, error: …}`，由调用方按「给直链」呈现，不抛到路由外。
+    """
+    if not is_http_url(url):
+        return {"ok": False, "error": "条目没给可访问的原文地址"}
+    host = (url.split("/")[2] if url.count("/") >= 3 else "").lower()
+    try:
+        if "shui5" in host:
+            title, text = tax_shui5.read_article(url)
+        elif "chinatax" in host or "fgk" in host or host.startswith("www."):
+            got = tax_fgk.fetch_fgk_body(url)
+            title = got.get("title", "")
+            text = got.get("body") or got.get("text") or ""
+        else:
+            title, text = tax_wechat.read_article(url)
+    except Exception as exc:
+        return {"ok": False, "error": tax_http.short_reason(exc)}
+    text = (text or "").strip()
+    if not text:
+        return {"ok": False, "error": "文章页取回了但没有可显示的正文", "title": title}
+    return {"ok": True, "title": title, "text": text, "note": "正文取回自 " + host}
+
+
+def is_http_url(url: str) -> bool:
+    """协议闸：只有 http(s) 绝对地址可进 href、可被取正文。
+
+    与旧页面里那枚 `isHttpUrl` 同判据（`/^https?:\\/\\/[^\\s"'<>]+$/`）。
+    条目自带的 url 字段来自站点，`javascript:` 之类的值一旦拼进 href 就是
+    存储型执行点；这一层把它挡在取数与渲染两处。
+    """
+    return bool(_HTTP_URL_RE.match((url or "").strip()))
+
+
+_HTTP_URL_RE = re.compile(r"^https?://[^\s\"'<>\\]+$", re.I)
+
+
 def _download_and_extract(bbbs_id: str) -> list[str]:
     """Download DOCX from NPC and extract text paragraphs. Returns list of non-empty lines."""
     if bbbs_id in _text_cache:
@@ -498,6 +544,16 @@ def index():
 @app.post("/api/search")
 def api_search():
     data = request.get_json() or {}
+    return _search_core(data)
+
+
+def _search_core(data):
+    """`api_search` 的函数体，入参已是 dict。
+
+    3.64.4 抽出来只有一个理由：`/ui/results` 收的是 HTMX 的表单而不是 JSON，要复用
+    **同一套**校验与取数，不能两个入口两套口径。数组正文在 `data.get` 上炸成 500
+    那一档（登记过的既有面）因此原样保留。
+    """
     keyword = data.get("keyword", "").strip()
     if not keyword:
         return as_json({"error": "keyword required"}), 400
@@ -1341,6 +1397,128 @@ def api_health():
     cmd, why = tax_llm.channel()
     return as_json({"status": "ok", "time": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "paid_llm": {"enabled": bool(cmd), "explanation": why}})
+
+
+# ── 服务端装配的新页面（3.64.4）：`/ui` 与它的片段路由 ─────────────────────────
+#
+# 与上面那些 API 的区别只在交付物：那边交 JSON，这边交 HTML 片段。取数一律复用
+# 既有名字（`search_tax`、`fetch_detail`、`_download_and_extract`、
+# `search_interpretations`、`_search_web_broad`、`fetch_article_body`），校验话术与
+# 状态码档位沿用同一套载体约定（`_TupleRoute` 把元组拆成真状态码）。`taxweb.ui`
+# 一律在函数体里延迟 import，理由与 `/` 那枚路由相同：命令行与 MCP 两端都 import
+# 本模块，不该为一次页面请求付 fasthtml 的导入成本。
+
+@app.get("/ui")
+def ui_page():
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    return HTMLResponse(ui.page_html(), media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui.css")
+def ui_css():
+    from fastapi.responses import Response
+    from taxweb import ui
+    return Response(ui.css_text(), media_type="text/css; charset=utf-8")
+
+
+@app.get("/static/htmx.min.js")
+def ui_htmx_asset():
+    # 离线可用：交互框架是仓内 vendor 件，不从 CDN 拉。
+    from fastapi.responses import Response
+    from taxweb import ui
+    return Response(ui.htmx_bytes(),
+                    media_type="application/javascript; charset=utf-8")
+
+
+@app.post("/ui/results")
+def ui_results():
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    data = _ui_payload()
+    keyword = str(data.get("keyword") or "").strip()
+    if not keyword:
+        return as_json({"error": "keyword required"}), 400
+    out = _search_core(data)
+    body, status = out if isinstance(out, tuple) else (out, 200)
+    if status != 200:
+        return body, status
+    return HTMLResponse(ui.render(ui.results_fragment(body)),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui/modal")
+def ui_modal(kind: str = "", id: str = "", url: str = "", title: str = "",
+             source: str = "", tab: str = "law"):
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    if kind not in ("npc", "article"):
+        return as_json({"error": "kind 只认 npc 或 article，收到的是 %r" % kind}), 400
+    if kind == "npc" and not id.strip():
+        return as_json({"error": "NPC 条目要带 id"}), 400
+    if kind == "article" and not (url.strip() or title.strip()):
+        return as_json({"error": "这一档要带 url 或 title"}), 400
+    return HTMLResponse(ui.render(ui.modal_fragment(
+        kind, ident=id, url=url, title=title, source=source, tab=tab)),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui/blank")
+def ui_blank():
+    # 关闭弹窗＝交一只空容器。不写一行 JS，也不把 DOM 状态留在客户端。
+    # 装配交给 taxweb.ui：本模块没 import fasthtml，直跑时也不该为这一枚路由付它。
+    from fastapi.responses import HTMLResponse
+    from fasthtml.common import Div
+    from taxweb.ui import render
+    return HTMLResponse(render(Div(id="uiModal")),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui/modal/interp")
+def ui_modal_interp(title: str = ""):
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    if not title.strip():
+        return as_json({"error": "title 不能为空"}), 400
+    try:
+        found = search_interpretations(title.strip())
+    except Exception as e:
+        return as_json({"error": "解读检索失败：%s" % tax_http.short_reason(e)}), 502
+    return HTMLResponse(ui.render(ui.interp_fragment(title.strip(), found)),
+                        media_type="text/html; charset=utf-8")
+
+
+@app.get("/ui/modal/web")
+def ui_modal_web(title: str = ""):
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    if not title.strip():
+        return as_json({"error": "title 不能为空"}), 400
+    try:
+        found = _search_web_broad(title.strip())
+    except Exception as e:
+        return as_json({"error": "相关网页检索失败：%s" % tax_http.short_reason(e)}), 502
+    return HTMLResponse(ui.render(ui.web_fragment(title.strip(), found)),
+                        media_type="text/html; charset=utf-8")
+
+
+def _ui_payload():
+    """`/ui/results` 的入参归一：HTMX 表单发的是 URL 编码键值对，不是 JSON。
+
+    归一到与 `POST /api/search` 同形的 dict，两个入口共用同一套校验——否则同一份
+    筛选参数会有两套取值口径。表单里 `exact` 这类勾选框不勾时整个键不提交，
+    与 JSON 侧缺键同义，所以不补 False。
+    """
+    raw = request.get_json(silent=True)
+    if isinstance(raw, dict):
+        return raw
+    pairs = request.form.items()
+    if pairs:
+        data = dict(pairs)
+        if data.get("exact") in ("on", "true", "1"):
+            data["exact"] = True
+        return data
+    return {}
 
 
 def _force_utf8_console():

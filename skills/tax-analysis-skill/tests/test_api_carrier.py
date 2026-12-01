@@ -11,7 +11,7 @@
 1. `(body, status)` 元组要变成**真状态码**：`taxweb.webapi._TupleRoute` 在序列化
    之前把它拆成 `JSONResponse`。FastAPI 默认会把元组当数据序列化成
    `[{"…"},404]` 且回 HTTP 200——那一档实测就是这样炸的。
-2. 路由表的**方法与路径**要仍是那 26 枚：`mock.patch.object(tax_server, …)` 在
+2. 路由表的**方法与路径**要仍是那 34 枚（3.64.4 起含八条 `/ui*`）：`mock.patch.object(tax_server, …)` 在
    服务用例里有 129 处，靠的就是「这些名字挂在 tax_server 命名空间、路由从那儿
    登记」这条契约。
 3. 模块级 `request` 代理要按请求隔离（并发 120 发实测零串号），否则会把上一个
@@ -121,7 +121,11 @@ class TestStatusCodesAreReal(unittest.TestCase):
 
 
 class TestRouteTableIsTheNativeOne(unittest.TestCase):
-    """26 枚路由、方法与路径逐条核，且都从 tax_server 登记。"""
+    """34 枚路由、方法与路径逐条核，且都从 tax_server 登记。
+
+    3.64.4 起多出八条 `/ui*` 与 `/static/htmx.min.js`——它们与 /api/* 用的是同一台
+    `Web`，只是交付 HTML 片段，所以必须进同一张表，不许另立一套路由。
+    """
 
     EXPECTED = {
         ("/", ("GET",)),
@@ -150,6 +154,14 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
         ("/api/reconcile", ("POST",)),
         ("/api/controls", ("POST",)),
         ("/api/health", ("GET",)),
+        ("/ui", ("GET",)),
+        ("/ui.css", ("GET",)),
+        ("/static/htmx.min.js", ("GET",)),
+        ("/ui/results", ("POST",)),
+        ("/ui/modal", ("GET",)),
+        ("/ui/blank", ("GET",)),
+        ("/ui/modal/interp", ("GET",)),
+        ("/ui/modal/web", ("GET",)),
     }
 
     def test_registered_pairs(self):
@@ -165,7 +177,7 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
                     continue
                 seen.add((route.path, (m,)))
         self.assertEqual(sorted(self.EXPECTED), sorted(seen),
-                         "路由表与 26 枚清单不符：多=%s 少=%s" % (
+                         "路由表与 34 枚清单不符：多=%s 少=%s" % (
                              sorted(seen - self.EXPECTED), sorted(self.EXPECTED - seen)))
 
     def test_stub_targets_still_live_on_tax_server(self):
@@ -180,7 +192,9 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
                  "resolve_tax_type", "SEARCH_SOURCES", "TAX_TYPE_KEYWORDS",
                  "TEMPLATE_KEYS", "UNROUTED_NOTE", "tax_llm", "tax_related",
                  "tax_analyze", "tax_calc", "tax_paper", "tax_cases",
-                 "tax_coverage", "tax_intake", "tax_ledger", "app")
+                 "tax_coverage", "tax_intake", "tax_ledger",
+                  # 3.64.4：`/ui/modal` 的 article 档打的是这枚名字
+                  "fetch_article_body", "app")
         missing = [n for n in names if not hasattr(tax_server, n)]
         self.assertEqual([], missing)
 

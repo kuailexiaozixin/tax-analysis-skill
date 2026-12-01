@@ -1,0 +1,420 @@
+# -*- coding: utf-8 -*-
+"""新 UI 的视图层：页面骨架、结果片段、弹窗片段，全部用 FastHTML 组件拼。
+
+3.64.4 按用户令落这一层（m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
+无 HTML、CSS 和 JavaScript」＋ m49926「我没要求逐字节相同，我要求的是用 FastHTML
+重做前端页面」＋ m49933 点名的功能面：搜索框、搜索按钮、关键词列表、高级筛选、
+智能引导、算式展开、分析工作台）。三条口径写在这里，判据在
+`tests/test_frontend_ui.py`：
+
+- **源码里不写标记**。标签一律走 FastHTML 的大写组件（`Div`/`Span`/`A`…），属性名
+  用 Python 关键字参数（连字符形式由 `fastcore.xml` 在渲染时补齐），样式整段来自
+  `page_css.emit_css()` 那张数据表。所以「零标记/样式/脚本字面」可以静态扫这份源码
+  来验收。
+- **交互走声明式**。运行时只加载仓内 vendor 的那枚 HTMX（`/static/htmx.min.js`，
+  不走 CDN），按钮与输入框带 hx 属性，服务端返回片段。旧页面那 103 个手写函数
+  在这条路上不需要。
+- **弹窗对所有源开放**（m49953 点名的缺口）。旧页面按「条目有没有 NPC 的 bbbs_id」
+  分两种卡，非 NPC 条目的卡面写「点开无弹窗」。这一层改成按源分三档：NPC 走
+  bbbs_id 的四标签全套；税务总局与法规库的条目由服务端抓正文（`fetch_article_body`），
+  抓不到回直链；其余网页源同样给直链，官方解读与相关网页按**标题**查，不要求 ID。
+  取数函数一律不在客户端跑。
+
+页面装配延迟 import 的理由与 `pages.py` 同：命令行与 MCP 两端都 import
+`tax_server`，不该为一次页面请求付 fasthtml 的导入成本——所以这一层只被
+`tax_server` 的 `/ui*` 路由函数在调用时导入。
+"""
+import re
+from pathlib import Path
+from urllib.parse import quote
+
+from fasthtml.common import (A, Body, Button, Details, Div, H1, Head, Html,
+                             Input, Label, Link, Main, Meta, Option, P, Script,
+                             Select, Span, Strong, Summary, Title, to_xml)
+
+HERE = Path(__file__).resolve().parent
+
+#: 六路数据源的展示词表。顺序就是结果上方那一行 chips 的显示顺序，与后端
+#: `tax_aggregator.DEFAULT_SOURCES` 同序（键集合由 `tests/test_server_routes.py` 盯）。
+#: 旧页面那一份存在 JS 里，这一层搬到 Python，注释里说明的每一条都得留着。
+SOURCES = {
+    "npc": {"icon": "📜", "label": "NPC法规库", "short": "NPC", "cls": "src-npc",
+            "url": "https://flk.npc.gov.cn"},
+    "chinatax": {"icon": "🏛️", "label": "国家税务总局", "short": "总局",
+                 "cls": "src-chinatax", "url": "https://www.chinatax.gov.cn"},
+    "fgk": {"icon": "🏛️", "label": "税务法规库", "short": "法规库",
+            "cls": "src-chinatax", "url": "https://fgk.chinatax.gov.cn"},
+    "sogou": {"icon": "🔎", "label": "搜狗搜索", "short": "搜狗", "cls": "src-anysearch",
+              "url": "https://m.sogou.com"},
+    "shui5": {"icon": "🏠", "label": "税屋(实务解读)", "short": "税屋",
+              "cls": "src-anysearch", "url": "https://www.shui5.cn"},
+    "wechat": {"icon": "💬", "label": "微信公众号(实务解读)", "short": "公众号",
+               "cls": "src-anysearch", "url": "https://so.qq.com"},
+    "ctax": {"icon": "📰", "label": "中国税网(报社转载与税案)", "short": "中国税网",
+             "cls": "src-anysearch", "url": "https://www.ctaxnews.com.cn"},
+}
+
+#: 卡面「📅」那一栏该叫什么。各路给的不是同一件事：NPC 是公布日期，税务总局与
+#: 法规库是成文日期，中国税网是站点自己标的发布日期。
+DATE_FIELD = {"npc": "公布", "chinatax": "成文", "fgk": "成文", "ctax": "发布",
+              "shui5": "发布", "wechat": "发布", "sogou": "日期"}
+
+#: 聚合那一行提示里的源名串（旧页面从词表渲出全量，不手写「覆盖税屋与公众号」）。
+AGG_HINT = "、".join(v["short"] for v in SOURCES.values())
+
+#: 时效档位到样式类与图标的映射。NPC 给数字状态码，法规库给的是录入项文本
+#: （"全文有效"），两种都要认——文本态掉进「时效未标注」等于把明明标了有效的文件
+#: 显示成没标。
+_STATUS_CODE = {1: ("s-abolished", "🔴", "已废止"), 2: ("s-amended", "🟡", "已修改"),
+                3: ("s-effective", "🟢", "现行有效"), 4: ("s-pending", "🔵", "尚未生效")}
+_STATUS_TEXT = (("废止", "s-abolished", "🔴"), ("失效", "s-abolished", "🔴"),
+                ("尚未生效", "s-pending", "🔵"), ("未生效", "s-pending", "🔵"),
+                ("修改", "s-amended", "🟡"), ("修订", "s-amended", "🟡"),
+                ("有效", "s-effective", "🟢"))
+
+#: URL 进 href 之前的协议闸。只放 http(s)，伪协议一律给 None（渲染成纯文本而非链接）。
+_SAFE_SCHEME = re.compile(r"^https?://", re.I)
+
+#: 弹窗的四个标签页：(代号, 题面)。npc 档与 article 档同样四枚，只是取数入口不同。
+MODAL_TABS = (("law", "原文"), ("interp", "官方解读"),
+              ("ai", "AI 解读"), ("web", "相关网页"))
+
+#: 自身源码文本。`tests/test_frontend_ui.py` 静态扫的就是它——「零标记/样式/脚本
+#: 字面」的判据对象是这一层源码，不是渲染结果。
+MODULE_SOURCE = Path(__file__).read_text(encoding="utf-8")
+
+
+def safe_href(url):
+    """外链进 href 前过协议闸：只放 http(s)，其余给 None（渲成纯文本）。"""
+    return url if url and _SAFE_SCHEME.match(str(url)) else None
+
+
+def esc(text):
+    """to_xml 会转义文本，但这里统一走 str()，防 None 混进片段。"""
+    return "" if text is None else str(text)
+
+
+def _service():
+    """延迟取服务端模块：路由函数被调用时才要它，测试的打桩面也挂在这上面。"""
+    import tax_server
+    return tax_server
+
+
+# ── 页面骨架 ────────────────────────────────────────────────────────────────
+
+def render(node):
+    """片段出口统一成字符串：`FT` 对象直接进 HTMLResponse 会在 render 上炸。
+
+    装配面一律写组件（Div/Input/A…），只有交出去这一步过这里；页面级那枚
+    `page_html()` 已经在做同样的事，这里给片段用。
+    """
+    return node if isinstance(node, str) else str(to_xml(node))
+
+
+def page_html():
+    return "<!DOCTYPE html>\n" + to_xml(_page_doc())
+
+
+def css_text():
+    from taxweb.page_css import emit_css
+    return emit_css()
+
+
+def htmx_bytes():
+    return (HERE / "static" / "htmx.min.js").read_bytes()
+
+
+def _page_doc():
+    return Html(
+        Head(
+            Meta(charset="utf-8"),
+            Meta(name="viewport", content="width=device-width, initial-scale=1"),
+            Title("税收政策检索 · 服务端装配版"),
+            Link(rel="stylesheet", href="/ui.css"),
+        ),
+        Body(
+            Main(
+                Div(Div(Div(P("规则的起点"), cls="hero-logo"),
+                        P("规则的起点", cls="hero-title"),
+                        _search_form(),
+                        P("实时检索 %d 路数据源：%s · 时效与日期在筛选栏里收窄"
+                          % (len(SOURCES), AGG_HINT), cls="hero-subtitle"),
+                        cls="hero-inner"),
+                    cls="hero"),
+                _filters_bar(),
+                Div(cls="results-area", id="uiResults"),
+                Div(cls="results-area", id="uiModal"),
+                Div(P("六路数据源", cls="page-footer"), cls="results-area"),
+                cls="body-padded",
+            ),
+            Script(src="/static/htmx.min.js"),
+        ),
+        **{"lang": "zh-CN"},
+    )
+
+
+def _search_form():
+    # 输入框自己带 hx-post：敲字 400ms 后自动检索；按钮用 hx-include 把筛选栏一并带上。
+    return Div(
+        Input(type="text", id="uiQuery", name="keyword",
+              placeholder="搜索税收政策关键词…", cls="search-input",
+              **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                 "hx-trigger": "keyup changed delay:400ms, search",
+                 "hx-include": "#uiFilters"}),
+        Button("搜索", type="button", id="uiSearchBtn", cls="search-btn",
+               **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                  "hx-include": "#uiQuery, #uiFilters"}),
+        cls="search-box",
+    )
+
+
+def _filters_bar():
+    groups = []
+    for key, label, hint, options, chosen in FILTER_FIELDS:
+        opts = [_option(val, text, chosen) for val, text in options]
+        head = Label(label, title=hint) if hint else Label(label)
+        groups.append(Div(head, Select(*opts, name=key), cls="filter-group"))
+    dates = Div(
+        Label("日期", title="这一维按数据源分两种生效方式：有的由接口自己收窄，"
+              "有的只在本轮取回的条目窗口内补筛。本轮哪一路收的是哪一枚日期字段、"
+              "取回与剔除多少条，写在结果上方那行日期说明里"),
+        Input(type="date", name="date_from"), Span("—"),
+        Input(type="date", name="date_to"),
+        cls="filter-group")
+    return Details(Summary("高级筛选"),
+                   Div(*groups, dates, cls="filters-bar", id="uiFilters"),
+                   cls="guidance-panel")
+
+
+def _option(val, text, chosen):
+    attrs = {"value": val}
+    if val == chosen:
+        attrs["selected"] = True
+    return Option(text, **attrs)
+
+
+#: 筛选栏的六枚下拉。取值域与后端一致（`source` 的取值来自 `SEARCH_SOURCES`，
+#: 由 `tests/test_server_routes.py` 逐键盯），默认值就是旧页面的默认值。
+FILTER_FIELDS = (
+    ("scope", "范围", "", (("title", "标题"),
+                           ("fulltext", "全文（按全文分词命中，可能偏题）")), "title"),
+    ("type", "匹配", "按整个检索词精确匹配，不按分词模糊命中。两处例外：归出本体法时"
+     "后端强制精确（换源那一行会写明按哪部法检索），聚合那一路这一栏只约束走 NPC 的那一路",
+     (("fuzzy", "模糊"), ("exact", "精确")), "fuzzy"),
+    ("status", "时效", "", (("3", "现行有效"), ("", "全部")), "3"),
+    ("sort", "排序", "", (("relevance", "相关度"), ("date", "日期↓")), "relevance"),
+    ("size", "本轮条数", "一次让每个数据源取回多少条。库内命中比这一栏多时用右边的页码翻页；"
+     "聚合那一路是六源各取这么多条再合并、按权威度排后截断，它没有页码",
+     (("20", "20 条"), ("50", "50 条"), ("100", "100 条")), "20"),
+)
+
+
+# ── 结果片段 ────────────────────────────────────────────────────────────────
+
+def status_badge(item):
+    code = item.get("status_code")
+    if code in _STATUS_CODE:
+        cls, icon, text = _STATUS_CODE[code]
+        return Span(icon + " " + text, cls="status-badge " + cls)
+    raw = (item.get("status") or "").strip()
+    if not raw or raw.lower() in ("none", "null"):
+        return Span("时效未标注", cls="status-badge s-unknown")
+    for word, cls, icon in _STATUS_TEXT:
+        if word in raw:
+            return Span(icon + " " + raw, cls="status-badge " + cls)
+    return Span(raw, cls="status-badge s-unknown")
+
+
+def source_label(item):
+    src = (item.get("_source") or "").strip()
+    info = SOURCES.get(src)
+    text = item.get("source_label") or (info["short"] if info else src or "来源未标注")
+    return Span(text, cls="source-label " + (info["cls"] if info else "src-anysearch"))
+
+
+def result_card(item):
+    """一枚结果卡。标题、来源、时效、日期都在卡面上，右边一枚「原文」按钮开弹窗。"""
+    title = esc(item.get("title"))
+    url = safe_href(item.get("url"))
+    date = esc(item.get("date"))
+    src = (item.get("_source") or "").strip()
+    bits = [source_label(item), status_badge(item)]
+    if date:
+        bits.append(Span("%s %s" % (DATE_FIELD.get(src, "日期"), date),
+                         cls="tag tag-time"))
+    tail = []
+    if url:
+        tail.append(A("原页面 ↗", href=url, target="_blank", rel="noopener",
+                      cls="rel-note"))
+    return Div(
+        Div(Span(title, cls="title"), card_modal_button(item)),
+        Div(*bits, cls="meta"),
+        Div(*tail, cls="rel-note") if tail else Span(""),
+        cls="result-card",
+    )
+
+
+def card_modal_button(item):
+    """开弹窗的按钮。**每一枚条目都有**——这是 m49953 那条缺口的正面判据。"""
+    src = (item.get("_source") or "").strip()
+    ident = (item.get("id") or "").strip()
+    kind = "npc" if (src == "npc" and ident) else "article"
+    pairs = [("kind", kind)]
+    if kind == "npc":
+        pairs.append(("id", ident))
+    else:
+        pairs.append(("source", src))
+        if item.get("url"):
+            pairs.append(("url", item.get("url")))
+    pairs.append(("title", item.get("title") or ""))
+    query = "&".join("%s=%s" % (k, quote(esc(v), safe="")) for k, v in pairs)
+    return Button("原文", type="button", cls="tab-btn",
+                  **{"hx-get": "/ui/modal?" + query,
+                     "hx-target": "#uiModal", "hx-swap": "innerHTML"})
+
+
+def results_fragment(data):
+    """`POST /ui/results` 的片段：结果上方的说明行 + 卡片（或一句空态）。"""
+    result = (data or {}).get("result") or {}
+    items = result.get("results") or []
+    if not items:
+        return _empty_state(data or {}, result)
+    cards = [result_card(it) for it in items]
+    return Div(_meta_bar(data or {}, result),
+               Div(*cards, cls="results-area"),
+               Div(id="uiResultsEnd"))
+
+
+def _meta_bar(data, result):
+    tags = [Span("🎯 " + esc(data.get("intent_label") or "未归类"),
+                 cls="tag tag-intent"),
+            Span("📂 " + esc(data.get("keyword") or ""), cls="tag tag-source"),
+            Span("📋 共 %s 条" % esc(result.get("total")), cls="tag tag-count")]
+    rows = [Div(*tags, cls="meta-bar")]
+    note = (result.get("_routed") or data.get("overseas_note")
+            or data.get("accounting_note") or data.get("legislative_note"))
+    if note:
+        rows.append(Div(Strong("⚑ "), esc(note), cls="meta-note"))
+    if result.get("_page_note"):
+        rows.append(Div(esc(result["_page_note"]), cls="meta-note"))
+    if result.get("_count_note"):
+        rows.append(Div(esc(result["_count_note"]), cls="meta-note"))
+    if result.get("degraded_note"):
+        rows.append(Div("⚠️ " + esc(result["degraded_note"]), cls="meta-note"))
+    return Div(*rows)
+
+
+def _empty_state(data, result):
+    keyword = esc(data.get("keyword") or "")
+    hints = [P("没有检索到「%s」相关的政策。" % keyword, cls="hero-subtitle"),
+             P("换更短的关键词试试；或者切到「聚合」一次问六路数据源。",
+               cls="hero-subtitle")]
+    if result.get("_fetch_failed"):
+        hints.insert(0, P("⚠️ 这一轮没取到数据，不代表库里没有——换一路或稍后再试。",
+                          cls="meta-note"))
+    return Div(Div(*hints, cls="empty-state"), id="uiResultsBody")
+
+
+# ── 弹窗片段 ────────────────────────────────────────────────────────────────
+
+def modal_fragment(kind, ident="", url="", title="", source="", tab="law"):
+    """弹窗骨架 + 当前那一页的内容。三档取数入口都在服务端。"""
+    server = _service()
+    head = Div(Strong(esc(title) or "原文"),
+               Span(" · " + esc((SOURCES.get(source) or {}).get("label") or source)
+                    if source else "", cls="tag"),
+               cls="modal-header")
+    tabs = Div(*[Span(label, cls="tab-btn" + (" active" if code == tab else ""))
+                 for code, label in MODAL_TABS], cls="modal-tabs")
+    if kind == "npc" and ident:
+        body = _npc_body(server, ident, title)
+    else:
+        body = _article_body(server, url, title)
+    foot = Div(Button("关闭", type="button", cls="tab-btn",
+                      **{"hx-get": "/ui/blank", "hx-target": "#uiModal",
+                         "hx-swap": "innerHTML"}),
+               cls="modal-footer")
+    return Div(head, tabs, Div(body, cls="modal-body"), foot,
+               cls="modal", id="uiModalCard")
+
+
+def _npc_body(server, ident, title):
+    parts = []
+    try:
+        detail = server.fetch_detail(ident) or {}
+    except Exception as e:  # noqa: BLE001 - 取不到就把它写出来，不抛给页面
+        detail = {"_error": server.tax_http.short_reason(e)}
+    if detail.get("_error"):
+        parts.append(P("获取条目信息失败：%s" % detail["_error"], cls="meta-note"))
+    rows = [("标题", detail.get("title") or title), ("时效", detail.get("status")),
+            ("公布", detail.get("publish")), ("施行", detail.get("effective")),
+            ("发文机关", detail.get("authority")), ("文号", detail.get("doc_no"))]
+    parts.append(Div(*[Div(Span(k, cls="tag"), Span(esc(v)), cls="id-row")
+                       for k, v in rows if v], cls="meta"))
+    try:
+        paragraphs = server._download_and_extract(ident) or []
+    except Exception as e:  # noqa: BLE001
+        paragraphs = []
+        parts.append(P("正文取不到：%s" % server.tax_http.short_reason(e),
+                       cls="meta-note"))
+    for para in paragraphs:
+        parts.append(P(esc(para), cls="body-text"))
+    if not paragraphs and not detail.get("_error"):
+        parts.append(P("这份文件的正文没取到，可能是版式页或扫描件。", cls="meta-note"))
+    return Div(*parts)
+
+
+def _article_body(server, url, title):
+    parts = []
+    direct = safe_href(url)
+    if not direct:
+        parts.append(P("这个链接不是 http(s) 地址，不打开。", cls="meta-note"))
+        return Div(*parts)
+    fetched = server.fetch_article_body(direct) or {}
+    if fetched.get("ok"):
+        if fetched.get("title"):
+            parts.append(P(Strong(esc(fetched["title"])), cls="meta"))
+        parts.append(P(esc(fetched.get("text")), cls="body-text"))
+        if fetched.get("note"):
+            parts.append(P(esc(fetched["note"]), cls="meta-note"))
+    else:
+        parts.append(P("正文没取到：%s" % esc(fetched.get("error") or "原因未知"),
+                       cls="meta-note"))
+        parts.append(P(A("直接打开原页面 ↗", href=direct, target="_blank",
+                         rel="noopener", cls="rel-note")))
+    parts.append(P("官方解读与相关网页按标题查：%s" % esc(title), cls="meta-note"))
+    return Div(*parts)
+
+
+def interp_fragment(title, result):
+    rows = [Div(Strong("官方解读"), Span(" · " + esc(title), cls="tag"),
+                cls="interp-toolbar")]
+    sources = (result or {}).get("sources") or []
+    if not sources:
+        rows.append(P("这一份暂时没有查到官方解读。", cls="interp-empty"))
+    for item in sources:
+        link = safe_href(item.get("url"))
+        head = Div(Span(esc(item.get("date") or ""), cls="tag"),
+                   Span(esc(item.get("source_label") or ""), cls="tag"),
+                   cls="meta")
+        body = (A(esc(item.get("title")), href=link, target="_blank",
+                  rel="noopener") if link else Span(esc(item.get("title"))))
+        rows.append(Div(head, P(body), cls="interp-card is-official"))
+    return Div(*rows, id="uiModalBody")
+
+
+def web_fragment(title, result):
+    rows = [Div(Strong("相关网页"), Span(" · " + esc(title), cls="tag"),
+                cls="interp-toolbar")]
+    sources = (result or {}).get("sources") or []
+    if not sources:
+        rows.append(P("这一份暂时没有查到实务解读。", cls="interp-empty"))
+    for item in sources:
+        link = safe_href(item.get("url"))
+        head = Div(Span(esc(item.get("date") or ""), cls="tag"),
+                   Span(esc(item.get("source_label") or ""), cls="tag"),
+                   cls="meta")
+        body = (A(esc(item.get("title")), href=link, target="_blank",
+                  rel="noopener") if link else Span(esc(item.get("title"))))
+        rows.append(Div(head, P(body), cls="interp-card is-practical"))
+    return Div(*rows, id="uiModalBody")

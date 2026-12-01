@@ -1,0 +1,306 @@
+# -*- coding: utf-8 -*-
+"""服务端装配的新页面（`/ui`）：纯 Python 组件、零 HTML/CSS/JS 字面、弹窗对所有源开放。
+
+这一层守四件事（用户令 m48768「前端页面用 FastHTML 完全替代，纯 Python 代码，
+无 HTML、CSS 和 JavaScript」＋ m49953「弹窗只支持 NPC 条目，这个缺失比较大」）：
+
+1. **源码层零标记字面**：`scripts/taxweb/ui.py` 里不许出现小写标签字面、内联事件
+   属性、`javascript:`、样式块或 JS 函数体。样式来自 `page_css.emit_css()`，
+   交互来自 HTMX 的声明式属性（`**{"hx-…": …}`），所以这条判据是可以静态扫的。
+2. **页面不再读 `frontend/index.html`**：`GET /ui` 的文档由组件现拼，骨架里带
+   `hx-post="/ui/results"` 与结果容器；页面里出现的那枚 `<script>` 只能是
+   `/static/htmx.min.js` 的 src 引用，不许有内联脚本。
+3. **弹窗按源三档，对所有条目开放**：结果片段里每一枚卡片都带一枚打开弹窗的
+   按钮；NPC 条目 `kind=npc`，其余源 `kind=article`。旧页面那句「非 NPC 库条目，
+   点开无弹窗」在这一层必须不存在。
+4. **片段路由的取数走 tax_server 的既有名字**：打桩面与状态码档位沿用载体约定
+   （`_TupleRoute` 元组→真状态码），不另立一套错误话术。
+
+外加两枚变异自检：把「非 NPC 不开弹窗」写回去、把一段 HTML 字面塞进源码，
+都必须红。跑法同目录其它用例：`python tests/test_frontend_ui.py`。
+"""
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import tax_server  # noqa: E402
+from taxweb.app import create_app  # noqa: E402
+from taxweb.ui import MODULE_SOURCE  # noqa: E402
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+
+def client():
+    return TestClient(create_app())
+
+
+NPC_ITEM = {
+    "id": "AAA111", "title": "中华人民共和国增值税法", "source_label": "国家法律法规数据库",
+    "url": "https://flk.npc.gov.cn/detail?id=AAA111", "date": "2024-12-01",
+    "status": "现行有效", "_source": "npc",
+}
+CHINATAX_ITEM = {
+    "id": "", "title": "国家税务总局关于增值税若干征管事项的公告",
+    "source_label": "国家税务总局", "url": "https://www.chinatax.gov.cn/chinatax/n810341/n1801090/c102088/catalog.shtml",
+    "date": "2026-11-05", "_source": "chinatax",
+}
+SHUI5_ITEM = {
+    "id": "", "title": "增值税进项税额抵扣实务十问", "source_label": "税屋",
+    "url": "https://www.shui5.cn/article/c7/125031.html", "date": "2025-06-18",
+    "_source": "shui5",
+}
+
+SEARCH_RESULT = {
+    "keyword": "增值税", "total": 3,
+    "results": [NPC_ITEM, CHINATAX_ITEM, SHUI5_ITEM],
+    "sources_searched": ["npc", "chinatax", "shui5"],
+}
+
+
+class TestSourceIsPurePython(unittest.TestCase):
+    """用户要的是「无 HTML、CSS 和 JavaScript」——那就静态扫得出。"""
+
+    def test_no_markup_literals_in_the_module(self):
+        src = MODULE_SOURCE
+        # 小写标签字面（div/span/script/…）。FastHTML 的组件名首字母大写，
+        # `<!DOCTYPE` 以 `!` 开头，都不该被这条命中。
+        tags = re.findall(r"<[a-z][a-z0-9-]*[\s/>]", src)
+        self.assertEqual([], sorted(set(tags)), "模块里出现了标签字面")
+
+    def test_no_inline_event_handlers_or_script_urls(self):
+        src = MODULE_SOURCE
+        for pat, why in ((r"\bon(?:click|change|input|keydown)\s*=", "内联事件属性"),
+                         (r"javascript\s*:", "伪协议"),
+                         (r"\bfunction\s*\(", "JS 函数体"),
+                         (r"\bdocument\.", "DOM 访问")):
+            self.assertIsNone(re.search(pat, src), "模块里出现了%s" % why)
+
+    def test_style_comes_from_the_table_not_a_literal(self):
+        # 样式必须是现拼的那张表：字节数与 page_css 一致，且源码里没有裸声明行。
+        from taxweb.page_css import emit_css
+        import inspect
+        from taxweb import ui
+
+        self.assertIn("emit_css", inspect.getsource(ui))
+        self.assertGreater(len(emit_css()), 18000)
+        self.assertIsNone(re.search(r"[;-]\s*[a-z-]+\s*:\s*[^;\n]+\s*;", ui.MODULE_SOURCE),
+                          "模块里写了 CSS 声明字面")
+
+
+class TestUiPage(unittest.TestCase):
+    def test_page_renders_from_components(self):
+        r = client().get("/ui")
+        self.assertEqual(200, r.status_code)
+        self.assertIn("text/html", r.headers["content-type"])
+        body = r.text
+        self.assertIn("<!DOCTYPE html>", body)
+        self.assertIn('lang="zh-CN"', body)
+        self.assertIn('id="uiQuery"', body)
+        self.assertIn('hx-post="/ui/results"', body)
+        self.assertIn('hx-target="#uiResults"', body)
+        self.assertIn('href="/ui.css"', body)
+
+    def test_only_script_is_the_vendored_htmx(self):
+        body = client().get("/ui").text
+        scripts = re.findall(r"<script[^>]*>", body)
+        self.assertEqual(1, len(scripts), "页面里 <script> 应只剩框架注入的那一枚")
+        self.assertIn("/static/htmx.min.js", scripts[0])
+        self.assertNotIn("function ", body.split("</link>")[-1][:200])
+
+    def test_css_route_serves_the_table(self):
+        from taxweb.page_css import emit_css
+
+        r = client().get("/ui.css")
+        self.assertEqual(200, r.status_code)
+        self.assertIn("text/css", r.headers["content-type"])
+        self.assertEqual(emit_css(), r.text)
+
+    def test_htmx_asset_is_served_from_the_repo(self):
+        # 离线可用：htmx 是仓内 vendor 件，不许指 CDN。
+        r = client().get("/static/htmx.min.js")
+        self.assertEqual(200, r.status_code)
+        self.assertGreater(len(r.content), 40000)
+        self.assertNotIn("cdn.jsdelivr", client().get("/ui").text.lower())
+
+
+class TestResultsPartial(unittest.TestCase):
+    """结果片段服务端渲染；每一枚卡片都能开弹窗——这是 m49953 那条缺口的正面判据。"""
+
+    def _post(self, payload=None):
+        with mock.patch.object(tax_server, "search_tax",
+                               return_value=dict(SEARCH_RESULT)), \
+             mock.patch.object(tax_server, "detect_intent", return_value=None), \
+             mock.patch.object(tax_server, "resolve_tax_type", return_value=None):
+            return client().post("/ui/results", json=payload or {"keyword": "增值税"})
+
+    def test_every_card_offers_the_modal(self):
+        r = self._post()
+        self.assertEqual(200, r.status_code)
+        html = r.text
+        self.assertIn('kind=npc', html)
+        self.assertIn('kind=article', html)
+        self.assertEqual(3, html.count('hx-get="/ui/modal'),
+                         "三枚条目应各有一枚开弹窗的按钮")
+        self.assertNotIn("点开无弹窗", html)
+        self.assertNotIn("非 NPC 库条目", html)
+
+    def test_source_badges_and_dates_are_rendered(self):
+        html = self._post().text
+        self.assertIn("source-label", html)
+        self.assertIn("中华人民共和国增值税法", html)
+        self.assertIn("2026-11-05", html)
+
+    def test_empty_keyword_is_the_same_400_words(self):
+        r = self._post({"keyword": "  "})
+        self.assertEqual(400, r.status_code)
+        self.assertIn("keyword required", r.text)
+
+    def test_no_hits_says_so_without_a_card(self):
+        with mock.patch.object(tax_server, "search_tax",
+                               return_value={"keyword": "zzz", "total": 0,
+                                             "results": [], "sources_searched": []}), \
+             mock.patch.object(tax_server, "detect_intent", return_value=None), \
+             mock.patch.object(tax_server, "resolve_tax_type", return_value=None):
+            html = client().post("/ui/results", json={"keyword": "zzz"}).text
+        self.assertIn("没有检索到", html)
+        self.assertNotIn('hx-get="/ui/modal', html)
+
+
+class TestModalByKind(unittest.TestCase):
+    """三档：NPC 走 bbbs_id 全接口；总局/法规库服务端抓正文；其余给直链＋按标题查。"""
+
+    def test_npc_modal_has_four_tabs(self):
+        with mock.patch.object(tax_server, "_download_and_extract",
+                               return_value=["第一条 为了……", "第二条 ……"]), \
+             mock.patch.object(tax_server, "fetch_detail", return_value={
+                 "title": "中华人民共和国增值税法", "status": "现行有效",
+                 "publish": "2024-12-01", "effective": "2026-01-01",
+                 "authority": "全国人民代表大会", "doc_no": ""}):
+            html = client().get("/ui/modal", params={"kind": "npc", "id": "AAA111",
+                                                     "title": "增值税法"}).text
+        self.assertIn("原文", html)
+        self.assertIn("官方解读", html)
+        self.assertIn("AI 解读", html)
+        self.assertIn("相关网页", html)
+        self.assertIn("第一条", html)
+
+    def test_article_modal_uses_server_side_body_fetch(self):
+        with mock.patch.object(tax_server, "fetch_article_body",
+                               return_value={"ok": True, "text": "全文要点：进项税额按第二条扣。",
+                                             "note": "取回自税务总局文章页"}):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "chinatax",
+                "url": "https://www.chinatax.gov.cn/x.shtml",
+                "title": "关于增值税征管事项的公告"}).text
+        self.assertIn("进项税额按第二条扣", html)
+        # 按标题查解读/相关网页，不许要求 bbbs_id
+        self.assertIn("官方解读", html)
+        self.assertNotIn("获取全文失败", html)
+
+    def test_article_modal_falls_back_to_the_direct_link(self):
+        with mock.patch.object(tax_server, "fetch_article_body",
+                               return_value={"ok": False, "error": "上游非 200"}):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "shui5",
+                "url": "https://www.shui5.cn/article/c7/125031.html",
+                "title": "进项税额抵扣实务十问"}).text
+        self.assertIn("https://www.shui5.cn/article/c7/125031.html", html)
+        self.assertIn("上游非 200", html)
+
+    def test_javascript_url_is_not_followed(self):
+        # URL 过协议闸：`javascript:` 之类的值不许进 href，也不许去抓。
+        with mock.patch.object(tax_server, "fetch_article_body") as fb:
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "shui5",
+                "url": "javascript:alert(1)", "title": "x"}).text
+        fb.assert_not_called()
+        self.assertNotIn('href="javascript', html)
+
+    def test_missing_arguments_are_400(self):
+        r = client().get("/ui/modal", params={"kind": "npc"})
+        self.assertEqual(400, r.status_code)
+
+    def test_interpretations_tab_by_title(self):
+        with mock.patch.object(tax_server, "search_interpretations",
+                               return_value={"total": 1, "sources": [
+                                   {"title": "关于增值税法若干执行口径的解读",
+                                    "url": "https://www.chinatax.gov.cn/a.html",
+                                    "source_label": "国家税务总局", "date": "2025-02-02"}],
+                                   "searched_at": "2026-12-01 10:00:00"}):
+            html = client().get("/ui/modal/interp", params={
+                "title": "中华人民共和国增值税法"}).text
+        self.assertIn("官方解读", html)
+        self.assertIn("若干执行口径", html)
+
+    def test_web_related_tab_by_title(self):
+        with mock.patch.object(tax_server, "_search_web_broad",
+                               return_value={"total": 1, "sources": [
+                                   {"title": "增值税法十条实务问答",
+                                    "url": "https://www.shui5.cn/a.html",
+                                    "source_label": "税屋"}], "searched_at": "2026-12-01"}):
+            html = client().get("/ui/modal/web", params={
+                "title": "中华人民共和国增值税法"}).text
+        self.assertIn("实务问答", html)
+
+
+class TestMutation(unittest.TestCase):
+    """两条判据不是摆设。"""
+
+    def test_the_card_count_is_carried_by_the_modal_button(self):
+        # 「每枚卡片都有一枚弹窗按钮」这条判据的承重件是 `card_modal_button`。
+        # 把它退回旧页那种「非 NPC 不给按钮」的写法，计数必须掉下来——否则上面
+        # 那枚 assertEqual(3, …) 是恒真的假自检。
+        from taxweb import ui
+
+        real = ui.card_modal_button
+
+        def old_shape(item):
+            # 「只有带 id 的条目才给按钮」＝旧页的写法。这里要先攥住真身再包，
+            # 直接写 ui.card_modal_button 会在 patch 之后自我递归。
+            return real(item) if item.get("id") else ""
+
+        html = "".join(ui.render(ui.result_card(it))
+                       for it in (NPC_ITEM, CHINATAX_ITEM, SHUI5_ITEM))
+        self.assertEqual(3, html.count('hx-get="/ui/modal'))
+        with mock.patch.object(ui, "card_modal_button", old_shape):
+            broken = "".join(ui.render(ui.result_card(it))
+                             for it in (NPC_ITEM, CHINATAX_ITEM, SHUI5_ITEM))
+        self.assertEqual(1, broken.count('hx-get="/ui/modal'),
+                         "退回「只有 NPC 开弹窗」的写法没被判据抓到")
+
+    def test_a_literal_tag_in_the_source_is_caught(self):
+        pat = r"<[a-z][a-z0-9-]*[\s/>]"
+        self.assertIsNone(re.search(pat, MODULE_SOURCE))
+        self.assertIsNotNone(re.search(pat, 'return f"<div>{x}</div>"'))
+
+
+TESTS = [
+    ("源码纯 Python", TestSourceIsPurePython),
+    ("页面装配", TestUiPage),
+    ("结果片段", TestResultsPartial),
+    ("弹窗三档", TestModalByKind),
+    ("注入自检", TestMutation),
+]
+
+
+class TestGateRunsThisFile(unittest.TestCase):
+    def test_listed_in_gate(self):
+        text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")
+        self.assertIn("test_frontend_ui.py", text,
+                      "新用例没登记进门禁，等于不会跑")
+
+
+if __name__ == "__main__":
+    ok = 0
+    for name, case in TESTS + [("门禁登记", TestGateRunsThisFile)]:
+        r = unittest.TextTestRunner(verbosity=1).run(
+            unittest.TestLoader().loadTestsFromTestCase(case))
+        ok += r.wasSuccessful()
+    print("结果：%d/%d 组通过" % (ok, len(TESTS) + 1))
+    sys.exit(0 if ok == len(TESTS) + 1 else 1)

@@ -326,10 +326,16 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
     `TEMPLATE_KEYS` 顺序铺进下拉，选中即取单篇正文原样显示。清单里 `missing` 非空时
     正文区先报缺哪几节、不加载首篇——模板文件与注册表不同源时，先看见缺口而不是
     一篇看似正常的文本。
-- 结果卡片分两种，别对用户说"都能点开看原文"：带 `id`（NPC bbbs_id）的条目点开是
-  四标签弹窗；多源聚合里总局、税屋、公众号的条目没有这个 ID，卡面只给条目自带的
-  原文链接，点开无弹窗。要这些条目的正文得回命令行——总局/法规库条目用
-  `python search_source/fgk/tax_fgk.py "<关键词>" --body`，税屋与公众号用各自的取正文入口
+- 弹窗这一层，旧页与新页不是同一句话术，报出口时要认清楚在哪一页：
+  - 旧页（`/`）：结果卡片分两种，别对用户说"都能点开看原文"——带 `id`（NPC bbbs_id）的
+    条目点开是四标签弹窗；总局、税屋、公众号的条目没有这个 ID，卡面只给条目自带的
+    原文链接，点开无弹窗。要这些条目的正文得回命令行——总局/法规库条目用
+    `python search_source/fgk/tax_fgk.py "<关键词>" --body`，税屋与公众号用各自的取正文入口。
+  - 新页（`/ui`，3.64.4 起并存）：**所有条目都开弹窗**，按源三档取正文——NPC 仍走
+    `id` 那四个接口；`source_label` 是 chinatax/fgk 的走 `fetch_article_body(url)` 抓文章页；
+    其余源取不到正文时给直链，并把「官方解读／相关网页」两页改按**标题**查
+    （`search_interpretations(title)` 与 `_search_web_broad`，都不需要 ID）。url 进
+    href 前一律过 `is_http_url` 协议闸。判据在 `tests/test_frontend_ui.py`。
 - 卡面 📅 那一栏的词按源给：`frontend/index.html` 的 `DATE_FIELD`，六枚键与
   `tax_aggregator.DEFAULT_SOURCES` 同集再加单源那一路的 `fgk`，值写这一路收的是哪枚
   字段（公布／成文／发布／站点发布）；`renderResults` 经 `dateFieldLabel(item)` 取词。

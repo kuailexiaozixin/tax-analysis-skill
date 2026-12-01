@@ -118,6 +118,9 @@ class _Args:
     def getlist(self, key):
         return [v for k, v in self._pairs if k == key]
 
+    def items(self):
+        return list(self._pairs)
+
     def __contains__(self, key):
         return any(k == key for k, v in self._pairs)
 
@@ -129,7 +132,7 @@ class _View:
     """一枚请求的只读视图。体在中间件里读过，端点侧不再碰协程。"""
 
     __slots__ = ("method", "path", "query_string", "headers", "content_type",
-                 "args", "_body", "_parsed", "_failed")
+                 "args", "_body", "_parsed", "_failed", "_form")
 
     def __init__(self, req: StarRequest, body: bytes):
         self.method = req.method
@@ -141,6 +144,25 @@ class _View:
         self._body = body
         self._parsed: Any = _UNSET
         self._failed = False
+        self._form: Optional[_Args] = None
+
+    @property
+    def form(self) -> _Args:
+        """`application/x-www-form-urlencoded` 的正文，HTMX 的默认发法。
+
+        旧替身没有这一枚（旧栈侧的表单入口另叫一名），3.64.4 加它只为一件事：
+        `/ui/results` 收的是表单，要能归一到与 `POST /api/search` 同形的 dict，
+        两个入口共用同一套校验，而不是让界面自己拼 JSON。
+        """
+        if self._form is None:
+            ctype = (self.content_type or "").lower()
+            pairs: list = []
+            if "urlencoded" in ctype and self._body:
+                from urllib.parse import parse_qsl
+                pairs = parse_qsl(self._body.decode("utf-8", "replace"),
+                                  keep_blank_values=True)
+            self._form = _Args(pairs)
+        return self._form
 
     def get_json(self, silent: bool = False, force: bool = False):
         """解析请求体。`silent=True` 失败回 None；否则抛 `BodyError`。

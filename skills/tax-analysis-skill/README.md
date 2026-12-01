@@ -111,7 +111,7 @@
 | **输出格式化** | `tax_formatter.py` | **检索路**的渲染器：stdin 收 `tax_search` / `tax_aggregator` 的原始 JSON，stdout 出四段式 Markdown。主线不经过它——主线的答案骨架是 `tax_answer.compose` 产出、`tax_answer._print_answer` 打印，两处模板不共用。`--intent` 是检索路自己的五档意图（`tax_search.INTENTS`），只决定标题措辞，与主线九类题型（`tax_analyze.QUESTION_TYPES`）不能互换，键集合由 `test_routing_terms.py` 钉住。命令行形态：`python scripts/tax_formatter.py --intent policy_lookup < result.json`（加 `--mode aggregated` 走多源归并；stdin 的字段要求见「命令行搜索」） |
 | **模型通道** | `tax_llm.py` | 外部模型调用的唯一出口：付费闸门只认环境变量、不探测本机 CLI、额度类错误分型上抛 |
 | **后端 API** | `taxweb/app.py` ＋ `tax_server.py` | FastAPI 宿主＋`taxweb/webapi.py` 载体层托 26 条路由（3.64.0 起旧栈兼容层已整体退役）；法规原文提取、解读搜索、AI 解读（走付费闸门）、取数失败与空结果分离 |
-| **页面装配** | `taxweb/pages.py` | 首页骨架用 FastHTML 组件装配、CSS 与应用 JS 原样注入；渲染结果与 `frontend/index.html` 逐字节相同（`tests/test_frontend_pages.py` 钉这条等价） |
+| **页面装配** | `taxweb/pages.py` ＋ `taxweb/page_css.py` | 首页骨架用 FastHTML 组件装配；**CSS 已搬成 Python 数据表**（`page_css.py`：207 个规则块、578 条声明、171 段裸规则、54 段空白，`emit_css()` 定式发射），发货路径不再从页面文件取样式；应用 JS 那一段仍原样注入（组件化另起刀）；渲染结果与 `frontend/index.html` 逐字节相同（`tests/test_frontend_pages.py` 钉等价、`tests/test_frontend_assembly.py` 钉数据表还原） |
 | **桌面壳** | `taxweb/shell.py` | pywebview 原生窗口：起服务 → 轮询就绪 → 开 127.0.0.1 的窗 → 关窗即退；只在回环服务，不挂 js 桥 |
 | **命令行端** | `taxcli/app.py` | Typer，22 枚子命令（判型／检索／算式／类案／数字报／账套／稽查／受理／内控），退出码 0/2/3/1 |
 | **MCP 端** | `taxmcp/server.py` | FastMCP，20 工具 / 3 资源 / 11 prompt；stdio 默认、`TAX_MCP_TRANSPORT=http` 起 8765；判据见 `references/mcp_contract.md` |
@@ -144,6 +144,7 @@
 | **探针** | `probe_rate_limit.py` | 限流记录复测：把生产路径实际要发的那一份请求抓出来重放（跳过串行闸，量的就是并行），按形态逐项计数并回吐台账那三字段；单次总量卡 `MAX_REQUESTS=60`，`--dry-run` 一个请求都不发 |
 | **测试** | `test_service_layer.py` | 服务契约层用例（13 条）：扁平 import 可用、全仓只有唯一一份 `tax_service.py`/`tax_doc.py`、`configure()` 之前不许静默成功、纯函数返回的形状（税种表带 `name`/`aliases`，不是页面那层压出来的 `label`/`keyword`） |
 | **测试** | `test_api_carrier.py` | 服务载体契约用例（16 条）：`(body, status)` 元组必须拆成真状态码（FastAPI 默认会序列化成 JSON 数组并回 200）、26 枚路由表的方法与路径逐条核、`mock.patch.object(tax_server, …)` 那些名字仍挂在 `tax_server` 命名空间、模块级 `request` 按请求隔离、路径参不许被当必填 query、非 JSON 正文 400 一句话、运行时文件零旧栈字面、承载层只有一份（零裸导入／包守卫真会咬／直跑子进程 POST 200） |
+| **测试** | `test_frontend_assembly.py` | CSS 数据表还原用例（5 条，全离线）：`emit_css()` 与页面 `<style>` 段逐字节相同（数据表没丢内容也没掺私货的唯一硬证明）／表体零裸 CSS 行（防有人把整段样式塞回字符串）／发货路径 `page_parts()` 取的是表现拼而不是文件段／摘掉一条声明后发射结果必须对不上原文（防恒等式） |
 | **测试** | `test_frontend_pages.py` | 页面装配用例（8 条）：FastHTML 渲染结果与 `frontend/index.html` 逐字节相同、文档只有一枚内联 `<script>`、缺 `<style>`/`<script>`/`<body>`/`<title>` 任一枚锚时报错而不是补一份默认页、`GET /` 交付的就是这份 |
 | **测试** | `test_desktop_shell.py` | 桌面壳用例（14 条）：回环判据（`0.0.0.0` 与空串都不算回环）、端口顺延、就绪探测、服务线程必须 daemon、壳指向的是 127.0.0.1 那台服务且不挂 js 桥 |
 | **测试** | `test_cli_embedded.py` | 命令行端用例（21 条）：裸 `python scripts/taxcli/app.py` 直跑、22 枚子命令齐全、退出码 0/2/3/1 各档、`--json` 开关、渲染措辞里的诚实项 |
@@ -661,6 +662,7 @@ tax-analysis-skill/
 │   ├── test_frontend_province_ui.py # 前端省份控件契约：控件在哪 / 筛选组数 / 站点清单与后端一致
 │   ├── test_frontend_aging_control.py # 前端时效控件值域契约：五档与后端一致 / option 两项齐全 / 赋值只走共享入口
 │   ├── test_frontend_attr_escape.py # 前端属性位与取消面契约：值不进 onclick / href 过协议闸 / 旧回包不许写屏
+│   ├── test_frontend_assembly.py  # CSS 数据表还原：emit_css 与 <style> 逐字节 / 表体零裸 CSS 行 / 摘声明必红
 │   ├── test_source_defects.py      # 源缺陷回归：深页标记 / 缺口说明 / 定级三轴与提醒 / 搜狗闸与下载收口 / tuple 返回值契约
 │   ├── test_eval_set.py            # 评测集规则的离线用例：时效判档、去重键、分类表同步
 │   ├── test_routing_terms.py       # 判型与词表用例：选项干扰剥离 / 会计口径缺口 / 点名文件同一性 / 立法阶段 / 意图词表三处对齐
@@ -703,7 +705,7 @@ python tests/build_eval_set.py --verify          # 本地数据与清单逐项�
 | 5 | 官方解读搜索 | 搜狗手机端 `site:`：默认 chinatax.gov.cn、mof.gov.cn、www.gov.cn 每站 1 问 | 默认 3 站有序查询，不再独立查 fgk；父域检索不保证法规库召回，显式 fgk／省局保留。只复用取数层 30 分钟缓存，到期重查；移除无期限组合缓存与 15 秒线程等待上限。冷却立即报错；离线验证不等于联网放行保证 |
 | 6 | AI 解读引擎 | 使用者自配的外部模型 CLI，默认关闭 | 技能会被分发出去，任何"自动发现本机已装的模型命令"都会让接收方在不知情时产生调用费用；改为只认环境变量、不设默认，闸门未开时接口返回 503 |
 | 7 | DOCX 解析 | Python stdlib (zipfile+ET) | 零 pip 依赖，不需要 python-docx |
-| 8 | 前端技术 | 页面仍是单文件纯 HTML/CSS/JS；骨架由 FastHTML 组件装配 | 无构建步骤，且不改写那枚内联应用 JS——六枚前端尺钉的是它的逐行字面与零余量计数，重排等于推翻契约。首页从「直发文件」改成「装配后交付」是为了让页面层真的用上 FastHTML，同时把交付物锁成逐字节相同（`tests/test_frontend_pages.py`） |
+| 8 | 前端技术 | 骨架与样式已由 FastHTML/Python 数据表装配，应用 JS 与页面文件仍是旧的（组件化进行中） | 无构建步骤，且不改写那枚内联应用 JS——六枚前端尺钉的是它的逐行字面与零余量计数，重排等于推翻契约。首页从「直发文件」改成「装配后交付」是为了让页面层真的用上 FastHTML，同时把交付物锁成逐字节相同（`tests/test_frontend_pages.py`） |
 | 9 | 服务载体 | 26 条路由在 `tax_server.py` 里原生登记（`@app.get`／`@app.post`），只有三件事交给 `scripts/taxweb/webapi.py`：`request` 代理、元组→真状态码、错误话术 | 3.63.0 换载体时先写了一层旧栈形状的兼容层保平（双栈对跑 48 档逐字段零分歧）；3.64.0 按用户令把那层整体退役，路由逐条改原生，`jsonify` 换成 `as_json`（只作语义锚，不转换）。裸契约不变（真状态码＋`{"error":"…"}`），校验话术逐条原样。判据见 `references/compatibility.md` |
 | 10 | 技能格式 | SKILL.md + frontmatter | 宿主自动发现和激活，不需要额外注册步骤 |
 | 11 | 安全约束 | 禁止行为清单 + 强制免责与时间戳 | 税收领域法律风险高，必须限制 AI 自由发挥；条目见 SKILL.md ⑦ |

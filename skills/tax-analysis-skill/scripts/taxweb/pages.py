@@ -6,18 +6,23 @@
   组件；换行用 `NotStr("\\n")` 显式注入（实测 `to_xml(indent=False)` 会原样带过 NotStr 里的
   换行，而 `indent=True` 会在每个元素内部插缩进、`indent=False` 会把整个 body 挤成一行——
   两种都会打坏按行取内容的判据）。目标是渲染结果与 `frontend/index.html` **逐字节相同**。
-- **CSS 与应用 JS 两段不重写**（约 19,374 与 79,808 字符）。六枚尺文件
+- **CSS 已从文件里搬进数据表**：本模块不再从页面文件取样式，改取
+  `page_css.emit_css()`（207 个规则块、578 条声明、171 段裸规则的结构表，见该文件 docstring）。
+  等价性由 `tests/test_frontend_assembly.py` 钉：发射结果必须与页面文件那段
+  `<style>` **逐字节相同**。CSS 没有引号形状问题，所以这一段保得住逐字节。
+- **应用 JS 那一段（约 79,808 字符）仍按原样注入**。六枚尺文件
   （`tests/test_frontend_attr_escape.py`、`tests/test_frontend_aging_control.py`、
   `tests/test_frontend_province_ui.py`、`tests/test_server_routes.py`、
-  `tests/test_source_defects.py`、`tests/test_date_window.py`）钉的是这两块的逐行字面与
+  `tests/test_source_defects.py`、`tests/test_date_window.py`）钉的是它的逐行字面与
   切片配对，其中 `addEventListener(`==3、`const round=beginRound(`==5 这类计数没有余量；
-  把它们改写成组件等价于把契约一起改掉。
+  把它们改写成组件等价于把契约一起改掉——那一刀另起版本，见
+  `references/source_defects.md` 的 3.64.2 行。
 - **不用 `fast_app()` 的默认 hdrs**：实测那样渲染出来的文档里有 5 枚 `<script>`，头一枚是
   `htmx.js` 的 `<script src>`；尺取"文档第一枚 `<script>`"（现页面只有一枚内联 script），
   htmx 若插在前面这批判据会全指向错的块。
 
-`scripts/tax_server.py` 的 `/` 路由改调本模块的 `page_response()`：路由条数仍是 26 枚，
-`send_from_directory` 退回给兼容层自己的静态服务能力，页面不再由"直发文件"服务。
+`scripts/tax_server.py` 的 `/` 路由调本模块的 `page_response()`：路由条数仍是 26 枚。
+3.64.0 起旧栈兼容层整体退役，页面不再由「直发文件」服务，也不再有静态目录那一路。
 """
 from __future__ import annotations
 
@@ -25,6 +30,8 @@ import re
 from pathlib import Path
 
 import fasthtml.common as fh
+
+from taxweb.page_css import emit_css
 
 _HERE = Path(__file__).resolve().parent
 ROOT = _HERE.parents[1]
@@ -45,7 +52,13 @@ def source() -> str:
 
 
 def page_parts(text: str | None = None) -> dict:
-    """把页面文件拆成组件拼装要用的六段；缺锚即报错，不静默补默认。"""
+    """把页面拆成组件拼装要用的六段；缺锚即报错，不静默补默认。
+
+    不传 `text` 时走发货路径：CSS 由 `page_css.emit_css()` 现拼，其余五段仍取自
+    页面文件。传 `text`（测试给的样本页）时六段都从那段文本里取——这样两侧都用
+    同一套拆分口径，而 `tests/test_frontend_assembly.py` 负责钉住「现拼的那段与
+    该文件里的 <style> 逐字节相同」。
+    """
     src = source() if text is None else text
     style = _STYLE_RE.search(src)
     script = _SCRIPT_RE.search(src)
@@ -62,7 +75,7 @@ def page_parts(text: str | None = None) -> dict:
         "title": title.group(1),
         "viewport": viewport.group(1),
         "head_extra": (icon.group(0).strip() if icon else ""),
-        "css": style.group(1),
+        "css": emit_css() if text is None else style.group(1),
         "body_html": src[body.end() : script.start()],
         "js": script.group(1),
     }

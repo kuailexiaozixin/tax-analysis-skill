@@ -165,6 +165,8 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_desktop_shell.py")]),
     ("页面装配用例（FastHTML 渲染与 index.html 逐字节相同/锚计数/缺锚即报错/路由交付这份）",
      [PY, str(TESTS_DIR / "test_frontend_pages.py")]),
+    ("CSS 数据表还原用例（emit_css 与页面 <style> 逐字节相同/表体零裸 CSS 行/发货路径走表/摘一条声明必红）",
+     [PY, str(TESTS_DIR / "test_frontend_assembly.py")]),
     ("命令行端（内嵌）（裸 python 直跑/命令清单 22 枚/退出码 0-2-3-1/渲染诚实措辞/JSON 开关）",
      [PY, str(TESTS_DIR / "test_cli_embedded.py")]),
     ("MCP端（内嵌）（裸脚本直跑/20 工具 3 资源 11 prompt 目录齐全/错误 [code] 形/联网边界在发请求前/参数逐枚转达）",

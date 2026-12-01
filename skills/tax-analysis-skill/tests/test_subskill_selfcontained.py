@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """子技能"自成一体、可单独对外分发"的离线结构用例。不联网、不开浏览器、不调模型。
 
-这一层守的是七件事，全都不问内容对错，只问"这一份文档单独拿出去还站不站得住"：
+这一层守的是八件事，全都不问内容对错，只问"这一份文档单独拿出去还站不站得住"：
    下面 1.–5. 是原有的五件；6. 是子技能自己声明的文件哈希（2026-11-26 那一轮加），
-   7. 是镜像件的声明要有当日读数背书（同一轮加）。
+   7. 是镜像件的声明要有当日读数背书（同一轮加）；8. 是子技能互相 import 的边
+   要登记在册且声明写在依赖方那两份文档里（2026-12-01 加，见下第 8 段）。
 
   1. **两份文档齐全**：每个子技能目录都有 `SKILL.md` 与 `NOTE.md`，且
      `SKILL.md` 里有 `## 工作流` 那一节。只留一份的目录，读者拿到的是命令清单
@@ -1096,6 +1097,145 @@ class TestMaoDocsShapes(unittest.TestCase):
         self.assertIn("2026-11-30", note)
 
 
+# ── 8 子技能互相 import 的边必须登记，且声明要在依赖方那份文档里 ──────────
+
+# 任务令③要的是「各搜索源子技能平行、并列，不重叠、不交叉、不互引」，可单独分发。
+# 2026-12-01 用 AST 扫全部 16 枚子技能 .py（`search_source/*/*.py` +
+# `subskills/*/*.py`，含探针）量到的是**两条边、三处语句**：
+#   fgk/tax_fgk.py:82   from tax_web_search import (…10 枚名字…) → chinatax
+#   shui5/tax_shui5.py:112 与 shui5/probe_shui5.py:210  from tax_sogou import sogou_search → sogou
+# 这两条边本批没拆：`search_source/chinatax/SKILL.md` 的「命令依赖」那节写着不搬的
+# 理由（那几枚模块不只服务这一域，搬进子技能就要在两边各维护一份实现）。所以这一层
+# 不承诺「零交叉 import」，钉的是**交叉必须可清点、有登记、且带上声明**：单独把 fgk
+# 分发出去的人手上没有 chinatax 那本子技能，文档不写清他就不知道这份脚本为什么起不来。
+# 新增一条没登记的边＝报红；登记了但边已经不在了＝报红；把某条边的声明抹掉＝报红。
+
+CROSS_IMPORT_EDGES = {
+    ("fgk", "chinatax", "tax_web_search"),
+    ("shui5", "sogou", "tax_sogou"),
+}
+
+DYNAMIC_IMPORT_RE = re.compile(r"\b(?:importlib\.import_module|__import__)\s*\(")
+EDGE_PATH_FORM = "search_source/%s/%s.py"
+EDGE_SYM_FORM = r"`%s\.[A-Za-z_][A-Za-z0-9_]*`"
+
+
+def subskill_py_sources():
+    """两个子技能根下一级 .py：[(目录名, 模块名, 相对路径, 文本)]。
+
+    交回文本而不是路径，注入自检才拿同一套判据跑内存副本——判据若是「读盘再算」，
+    变异就只能靠改仓库文件来做，那种自检跑完还得还原，本层其余七件都不这么写。
+    """
+    return [(p.parent.name, p.stem, p.relative_to(ROOT).as_posix(),
+             p.read_text(encoding="utf-8"))
+            for base in DOC_ROOTS for p in sorted(base.glob("*/*.py"))]
+
+
+def cross_import_edges(sources):
+    """sources 同上 → 边集合 {(引方目录, 被引方目录, 模块名)}。
+
+    只认顶层绝对导入（level==0）、且模块名落在**另一个**子技能目录。同目录自引、
+    引 `scripts/` 下母技能共用模块（tax_http/tax_cache/…）都不算交叉——那些是母技能
+    这一层的公共件，子技能对它们的依赖在「命令依赖」那节另有说法。
+    """
+    owners = {}
+    for dir_name, stem, _rel, _text in sources:
+        owners.setdefault(stem, set()).add(dir_name)
+    edges = set()
+    for dir_name, _stem, _rel, text in sources:
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                mods = [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                mods = [node.module.split(".")[0]] if (not node.level and node.module) else []
+            else:
+                continue
+            for mod in mods:
+                for other in owners.get(mod, ()):
+                    if other != dir_name:
+                        edges.add((dir_name, other, mod))
+    return edges
+
+
+def edge_declared(from_dir, to_dir, module, doc_texts):
+    """该边在依赖方两份文档里有没有声明。doc_texts: [(文件名, 文本)]。
+
+    两种形态都认：路径形 `search_source/<被引方>/<模块>.py`（fgk 用的是这种），
+    或符号形 `` `<模块>.<任意成员>` ``（shui5 用的是这种）。
+    """
+    needle = EDGE_PATH_FORM % (to_dir, module)
+    sym = re.compile(EDGE_SYM_FORM % re.escape(module))
+    for _name, text in doc_texts:
+        if needle in text or sym.search(text):
+            return True
+    return False
+
+
+class TestCrossSkillImports(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sources = subskill_py_sources()
+        cls.edges = cross_import_edges(cls.sources)
+
+    def test_the_corpus_is_the_whole_subskill_tree(self):
+        """语料不能悄悄变空——空集会让「边集合与登记相等」恒真。"""
+        self.assertEqual(16, len(self.sources),
+                         "子技能 .py 枚数不再是 16，先重跑 AST 探针数一遍再动这条口径："
+                         + ", ".join(rel for _d, _m, rel, _t in self.sources))
+        rels = {rel for _d, _m, rel, _t in self.sources}
+        for must in ("search_source/fgk/tax_fgk.py", "search_source/shui5/tax_shui5.py",
+                     "search_source/chinatax/tax_web_search.py", "search_source/sogou/tax_sogou.py"):
+            self.assertIn(must, rels, "判据没扫到这份文件，边集合就是不可信的：%s" % must)
+
+    def test_the_edges_are_exactly_the_registered_ones(self):
+        self.assertEqual(set(CROSS_IMPORT_EDGES), self.edges,
+                         "子技能之间的 import 边与登记表不符。多出来的： %s；少了的（边已拆，"
+                         "登记表与文档声明要一并撤）： %s" % (
+                             sorted(self.edges - set(CROSS_IMPORT_EDGES)),
+                             sorted(set(CROSS_IMPORT_EDGES) - self.edges)))
+
+    def test_no_dynamic_import_hides_an_edge(self):
+        """白名单挡得住字面 import，挡不住 importlib——这条钉它没被用来引兄弟源。"""
+        bad = [rel for _d, _m, rel, text in self.sources if DYNAMIC_IMPORT_RE.search(text)]
+        self.assertEqual([], bad, "子技能里出现动态导入，交叉边就不止登记的那些：%s" % bad)
+
+    def test_every_registered_edge_is_declared_by_the_importing_side(self):
+        for from_dir, to_dir, module in sorted(CROSS_IMPORT_EDGES):
+            docs = [(p.name, p.read_text(encoding="utf-8"))
+                    for p in sorted(doc_dir(from_dir).glob("*.md"))]
+            self.assertTrue(docs, "依赖方 %s 没有文档可声明" % from_dir)
+            self.assertTrue(edge_declared(from_dir, to_dir, module, docs),
+                            "%s 在 import %s，可它自己那两份文档里既没有 "
+                            "`search_source/%s/%s.py` 也没有 `` `%s.…` `` 形引用——"
+                            "单独分发 %s 的人拿到的是起不来的脚本" % (
+                                from_dir, module, to_dir, module, module, from_dir))
+
+    def test_mutation_an_undeclared_new_edge_is_caught(self):
+        """注入 chinatax 的一枚脚本 import sogou 的模块：边集合必须多出来。"""
+        poisoned = self.sources + [
+            ("chinatax", "probe_injected", "search_source/chinatax/probe_injected.py",
+             "import tax_sogou\n")]
+        got = cross_import_edges(poisoned)
+        self.assertIn(("chinatax", "sogou", "tax_sogou"), got, "注入的边没被扫出来")
+        self.assertNotEqual(set(CROSS_IMPORT_EDGES), got, "边集合没变，那条相等断言是假的")
+
+    def test_mutation_stripped_declaration_is_caught(self):
+        """把 shui5 两份文档里的 `tax_sogou.sogou_search` 抹掉，声明判据要报缺。"""
+        real = [(p.name, p.read_text(encoding="utf-8"))
+                for p in sorted(doc_dir("shui5").glob("*.md"))]
+        self.assertTrue(edge_declared("shui5", "sogou", "tax_sogou", real),
+                        "对照：原文本来有声明")
+        stripped = [(n, t.replace("`tax_sogou.sogou_search`", "`sogou 那一路`")
+                     .replace("search_source/sogou/tax_sogou.py", "搜狗那份脚本"))
+                    for n, t in real]
+        changed = sum(1 for (n, t), (n2, t2) in zip(real, stripped) if t != t2)
+        self.assertGreaterEqual(changed, 1, "注入锚一份文档都没落进去，这条自检是空的")
+        self.assertFalse(edge_declared("shui5", "sogou", "tax_sogou", stripped),
+                         "声明被抹干净了还算有声明——判据没在查东西")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -9,8 +9,10 @@
    属性、`javascript:`、样式块或 JS 函数体。样式来自 `page_css.emit_css()`，
    交互来自 HTMX 的声明式属性（`**{"hx-…": …}`），所以这条判据是可以静态扫的。
 2. **页面不再读 `frontend/index.html`**：`GET /ui` 的文档由组件现拼，骨架里带
-   `hx-post="/ui/results"` 与结果容器；页面里出现的那枚 `<script>` 只能是
-   `/static/htmx.min.js` 的 src 引用，不许有内联脚本。
+   `hx-post="/ui/results"` 与结果容器；页面里出现的那枚脚本只能是钉了版本号的
+   htmx CDN 件（3.64.12 起，见 `test_only_script_is_the_pinned_htmx`），不许有
+   内联脚本，也不许再供仓内副本——那条 `/static/htmx.min.js` 路由与 46→45 枚
+   路由表的变化见 `test_the_asset_route_is_gone` 与 `test_api_carrier.py`。
 3. **弹窗按源三档，对所有条目开放**：结果片段里每一枚卡片都带一枚打开弹窗的
    按钮；NPC 条目 `kind=npc`，其余源 `kind=article`。旧页面那句「非 NPC 库条目，
    点开无弹窗」在这一层必须不存在。
@@ -139,12 +141,26 @@ class TestUiPage(unittest.TestCase):
         self.assertIn('hx-target="#uiResults"', body)
         self.assertIn('href="/ui.css"', body)
 
-    def test_only_script_is_the_vendored_htmx(self):
+    def test_only_script_is_the_pinned_htmx(self):
+        # 3.64.12 按用户令 m55829 换成官方 CDN：页面仍只有一枚 <script>，但那枚必须
+        # 是钉了版本号的 htmx，不许是 `@latest`／不许是本地路由——判据取常量本身。
         body = client().get("/ui").text
+        from taxweb import ui
+
         scripts = re.findall(r"<script[^>]*>", body)
         self.assertEqual(1, len(scripts), "页面里 <script> 应只剩框架注入的那一枚")
-        self.assertIn("/static/htmx.min.js", scripts[0])
+        self.assertIn("htmx.org@2.0.7", scripts[0])
+        self.assertIn(ui.HTMX_SRC, scripts[0])
+        self.assertNotIn("/static/", scripts[0])
+        self.assertNotIn("@latest", scripts[0])
         self.assertNotIn("function ", body.split("</link>")[-1][:200])
+
+    def test_the_page_says_scripts_are_required(self):
+        # 换 CDN 后被质疑的那一档：脚本取不到时不许静默。`Noscript` 只在禁用脚本时
+        # 显形，所以它只能静态断——渲染结果里那枚标签在，话术说的是「要靠脚本」。
+        body = client().get("/ui").text
+        self.assertIn("<noscript>", body)
+        self.assertIn("允许执行脚本", body)
 
     def test_css_route_serves_the_table(self):
         from taxweb.page_css import emit_css
@@ -154,12 +170,12 @@ class TestUiPage(unittest.TestCase):
         self.assertIn("text/css", r.headers["content-type"])
         self.assertEqual(emit_css(), r.text)
 
-    def test_htmx_asset_is_served_from_the_repo(self):
-        # 离线可用：htmx 是仓内 vendor 件，不许指 CDN。
-        r = client().get("/static/htmx.min.js")
-        self.assertEqual(200, r.status_code)
-        self.assertGreater(len(r.content), 40000)
-        self.assertNotIn("cdn.jsdelivr", client().get("/ui").text.lower())
+    def test_the_asset_route_is_gone(self):
+        # 仓内副本撤了，供给它的路由也要一起撤——留着就是一条返回 404 的死路由，
+        # 而且 `EXPECTED` 表里多一枚不再存在的东西。
+        self.assertEqual(404, client().get("/static/htmx.min.js").status_code)
+        self.assertFalse((ROOT / "scripts" / "taxweb" / "static" / "htmx.min.js").exists(),
+                         "仓内 static/htmx.min.js 应已移除")
 
 
 class TestResultsPartial(unittest.TestCase):
@@ -191,7 +207,7 @@ class TestResultsPartial(unittest.TestCase):
 
     def test_empty_keyword_keeps_the_words_but_not_the_status(self):
         # 留空点搜索是读者做得出的动作。htmx 2.0.7 的默认 `responseHandling` 把
-        # `[45]..` 记成 swap:false＋error（本仓 vendor 件实测），非 2xx 不回片段
+        # `[45]..` 记成 swap:false＋error（钉死的 2.0.7 实测），非 2xx 不回片段
         # ⇒ 面板这一侧必须 200，把服务端原话渲进空态；`/api/search` 那侧仍 400，
         # 两个入口各有各的读者。这句话术两处一字不差。
         r = self._post({"keyword": "  "})
@@ -577,7 +593,7 @@ class TestPanels(unittest.TestCase):
         from taxweb.page_css import emit_css
 
         known = set(re.findall(r"\.([A-Za-z][A-Za-z0-9_-]*)", emit_css()))
-        # htmx 自己那两枚运行时类名除外：vendor 件 `includeIndicatorStyles:!0` 会
+        # htmx 自己那两枚运行时类名除外：2.0.7 的 `includeIndicatorStyles:!0` 会
         # 在页面里注入 `.htmx-indicator{opacity:0…}` 与 `.htmx-request .htmx-indicator
         # {opacity:1…}` 两条规则（仓内实测偏移 50138），把它抄进 CSS 表是重复一份。
         known |= {"htmx-indicator", "htmx-request"}
@@ -1270,6 +1286,109 @@ class TestCarriedDetails(unittest.TestCase):
         self.assertIn("模板文件缺这些小节", r.text)
 
 
+#: 类案与数字报两路是 3.64.12 才逐件对账对出来的：面板摆了输入、按钮也发了请求，
+#: 但渲侧读的键与引擎交回的键不是一套（类案交 `candidates`、数字报关键词分支交
+#: `results`），跑通也永远渲「这一轮没有取到候选」；下拉的值域还是照旧页视觉抄的
+#: （`title`/`fulltext`/`date`），引擎只认 `exhaustive`/`recent` 与四枚排序键，
+#: 一选就 400。判据一律照引擎源码，不照语义猜。
+CASE_MODE_OK = ("exhaustive", "recent")
+CASE_ORDER_OK = ("relevance", "date_desc", "category", "date_asc")
+CASES_EMPTY_SAY = "没有候选不等于没有这类案件"
+
+
+class TestCasesPaperFidelity(unittest.TestCase):
+    """类案与数字报：输入面、值域、读键三头都要跟引擎对上。"""
+
+    def test_the_cases_pane_collects_elements_and_pages(self):
+        # 旧页七件输入（主题/要素/模式/排序/翻页轮数/条数/税屋），新页少了两件：
+        # 要素是拼三轮检索式的原料，翻页轮数决定发几页——都不填就等于只跑第一轮。
+        r = client().get("/ui/wb", params={"pane": "cases"})
+        self.assertIn('name="elements"', r.text, "要素那一栏没搬过来")
+        self.assertIn('name="pages"', r.text, "翻页轮数没搬过来")
+
+    def test_the_cases_option_ranges_are_the_engine_ones(self):
+        from taxweb import ui_panels as panels
+
+        modes = [v for v, _t in panels.CASE_MODES if v]
+        orders = [v for v, _t in panels.CASE_ORDERS if v]
+        self.assertEqual(sorted(CASE_MODE_OK), sorted(modes),
+                         "类案模式的下拉值与引擎校验的不是同一套")
+        self.assertEqual(sorted(CASE_ORDER_OK), sorted(orders),
+                         "类案排序的下拉值与引擎校验的不是同一套")
+
+    def test_the_cases_button_sends_elements_and_pages(self):
+        # 桩打引擎层：`api_cases` 把这两枚原样透传给 `tax_cases.collect`。位置参数
+        # 次序照源码 `collect(topic, elements, mode, pages, order, ...)`。
+        with mock.patch.object(tax_server.tax_cases, "collect",
+                               return_value={"candidates": [], "rounds": []}) as col:
+            r = client().post(
+                "/ui/wb/cases",
+                data={"topic": "骗取出口退税", "elements": "虚构业务、买单配票",
+                      "pages": "3", "limit": "20", "mode": "exhaustive",
+                      "order": "date_desc"})
+        self.assertEqual(200, r.status_code)
+        args, kwargs = col.call_args
+        got_elements = args[1] if len(args) > 1 else kwargs.get("elements")
+        got_pages = args[3] if len(args) > 3 else kwargs.get("pages")
+        self.assertEqual(["虚构业务", "买单配票"], list(got_elements),
+                         "要素没切成列表送进引擎（旧页按逗号/顿号/分号切）")
+        self.assertEqual(3, int(got_pages), "翻页轮数没送到引擎")
+
+    def test_the_cases_result_reads_the_candidates_key(self):
+        from taxweb import ui, ui_panels as panels
+
+        r = {"candidates": [{"标题": "某出口退税案", "链接": "https://a/x.html",
+                             "日期": "2025-03-01", "机关": "某市税务局",
+                             "核验状态": "已核验"}],
+             "candidate_count": 1, "case_support": "两篇支撑",
+             "fetch_failures": [{"word": "虚构业务", "error": "超时"}]}
+        html = ui.render(panels.wb_result_fragment("cases", r))
+        self.assertIn("某出口退税案", html, "候选标题没渲出来")
+        self.assertIn("已核验", html, "候选的核验状态没渲出来")
+        self.assertIn("超时", html, "取数失败那一档没写出来")
+        self.assertNotIn("这一轮没有取到候选", html)
+
+    def test_the_empty_cases_says_a_miss_is_not_an_absence(self):
+        from taxweb import ui, ui_panels as panels
+
+        html = ui.render(panels.wb_result_fragment(
+            "cases", {"candidates": [], "candidate_count": 0, "rounds": 3}))
+        self.assertIn(CASES_EMPTY_SAY, html,
+                      "空清单那句必须说「没候选不等于没这类案件」，旧页就是这么写的")
+
+    def test_a_wrong_candidates_key_renders_nothing(self):
+        # 反证：读键若宽容到「任何键都当候选」，上面两条都会假绿。
+        from taxweb import ui, ui_panels as panels
+
+        html = ui.render(panels.wb_result_fragment(
+            "cases", {"cases": [{"标题": "不该出现的一案"}]}))
+        self.assertIn(CASES_EMPTY_SAY, html)
+        self.assertNotIn("不该出现的一案", html)
+
+    def test_the_paper_result_renders_both_branches(self):
+        from taxweb import ui, ui_panels as panels
+
+        # `api_paper` 两支互斥：日期支交 articles，关键词支交 results。
+        one = ui.render(panels.wb_result_fragment(
+            "paper", {"date": "2026-11-24", "edition_name": "A版",
+                      "articles": [{"title": "一天的稿子",
+                                    "url": "https://a/1.html"}]}))
+        self.assertIn("一天的稿子", one)
+        many = ui.render(panels.wb_result_fragment(
+            "paper", {"query": "虚开",
+                      "results": [{"title": "扫几天的稿子",
+                                   "url": "https://a/2.html"}],
+                      "total": 1}))
+        self.assertIn("扫几天的稿子", many)
+
+    def test_the_paper_pane_offers_editions_and_says_the_gap_days(self):
+        r = client().get("/ui/wb", params={"pane": "paper"})
+        self.assertIn('name="editions"', r.text,
+                      "多版面输入没搬：只扫第 6 版会漏掉别版上的税案稿")
+        self.assertIn("周四、周六、周日不出报", r.text,
+                      "不出报那三天得先写在页上，否则读者以为查的是空结果")
+
+
 TESTS = [
     ("源码纯 Python", TestSourceIsPurePython),
     ("页面装配", TestUiPage),
@@ -1280,6 +1399,7 @@ TESTS = [
     ("聚合键", TestAggregatedItemsKey),
     ("垃圾标题", TestJunkTitles),
     ("旧页三处细节", TestCarriedDetails),
+    ("类案与数字报保真", TestCasesPaperFidelity),
     ("弹窗三档", TestModalByKind),
     ("三块面板", TestPanels),
     ("旧页三件随行能力", TestCarriedAbilities),

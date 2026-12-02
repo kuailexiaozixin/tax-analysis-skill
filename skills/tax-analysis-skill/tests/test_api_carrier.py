@@ -121,13 +121,16 @@ class TestStatusCodesAreReal(unittest.TestCase):
 
 
 class TestRouteTableIsTheNativeOne(unittest.TestCase):
-    """46 枚路由、方法与路径逐条核，且都从 tax_server 登记。
+    """45 枚路由、方法与路径逐条核，且都从 tax_server 登记。
 
-    3.64.4 起多出八条 `/ui*` 与 `/static/htmx.min.js`，3.64.5 再加九条面板路由
+    3.64.4 起多出八条 `/ui*`（含一枚 `/static/htmx.min.js`），3.64.5 再加九条面板路由
     （`/ui/guide`·`/ui/guide/search`·`/ui/calc` 两法·`/ui/panel/close`·`/ui/wb`·
     `/ui/wb/example`·`/ui/wb/blank-intake`·`/ui/wb/{step}`），3.64.8 加 `/ui/quick`
     （快捷税种行的「展开其余」换的就是那一行）——它们与 /api/* 用的是同一台 `Web`，
     只是交付 HTML 片段，所以必须进同一张表，不许另立一套路由。
+    3.64.12 按用户令 m55829 把交互框架换成官方 CDN 那枚钉了版本号的 URL，仓内副本与
+    供给它的 `/static/htmx.min.js` 路由一并撤掉——这张表少了一枚，判据在
+    `test_frontend_ui.py::test_the_asset_route_is_gone`。
     """
 
     EXPECTED = {
@@ -159,7 +162,6 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
         ("/api/health", ("GET",)),
         ("/ui", ("GET",)),
         ("/ui.css", ("GET",)),
-        ("/static/htmx.min.js", ("GET",)),
         ("/ui/results", ("POST",)),
         ("/ui/quick", ("GET",)),
         ("/ui/modal", ("GET",)),
@@ -196,7 +198,7 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
                     continue
                 seen.add((route.path, (m,)))
         self.assertEqual(sorted(self.EXPECTED), sorted(seen),
-                         "路由表与 46 枚清单不符：多=%s 少=%s" % (
+                         "路由表与 45 枚清单不符：多=%s 少=%s" % (
                              sorted(seen - self.EXPECTED), sorted(self.EXPECTED - seen)))
 
     def test_the_panel_step_tables_point_at_real_handlers(self):

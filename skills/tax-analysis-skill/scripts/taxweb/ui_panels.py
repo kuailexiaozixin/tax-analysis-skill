@@ -76,8 +76,22 @@ WB_EXAMPLES = {
     "controls": {"assumptions": ["缺少书面合同"]},
 }
 
-CASE_MODES = (("", "默认"), ("title", "只匹配标题"), ("fulltext", "匹配全文"))
-CASE_ORDERS = (("", "默认"), ("relevance", "按相关度"), ("date", "按日期"))
+# 值域不是照旧页下拉的视觉抄的，是照引擎校验那句抄的：`tax_cases.build_queries`
+# 报「mode 只认 exhaustive / recent」，排序走 `tax_web_search.ORDER_VALUES`（四枚）。
+# 抄视觉的那一版给了 title/fulltext/date，读者一选就 400。
+CASE_MODES = (("", "穷尽（全要素）"), ("exhaustive", "穷尽（全要素）"),
+              ("recent", "最近有没有查过"))
+CASE_ORDERS = (("", "相关度"), ("relevance", "相关度"), ("date_desc", "日期↓"),
+               ("category", "栏目"), ("date_asc", "日期↑"))
+
+#: 要素与版面号在旧页都是「一栏里塞多个值」：分隔符允许半角/全角逗号、顿号、分号
+#: （旧页 `split(/[,，、;；]/)`），空段丢掉。服务端 `api_cases` 要的是 list、
+#: `api_paper` 的 `editions` 也是 list（逐项还要 1~8），所以切分只在这一层做。
+_SPLIT_RE = re.compile(r"[,，、;；]")
+
+
+def _split_words(value):
+    return [s.strip() for s in _SPLIT_RE.split(str(value or "")) if s.strip()]
 
 #: 分析主线五步与法规页四步：按钮名 → (标题, 引擎路由名)。路由名交给
 #: `tax_server` 那边按名字取函数，这层不 import 服务模块，免得两头都有引用。
@@ -129,7 +143,7 @@ def _btn(label, route, target, method="get", extra=None):
 
 
 #: 占位件的两枚类名。`.wb-loading` 在本仓 CSS 表里；`htmx-indicator` 不在——它由
-#: htmx 自己在运行时注入（vendor 件 `includeIndicatorStyles:!0` 实测），样式表里
+#: htmx 自己在运行时注入（2.0.7 `includeIndicatorStyles:!0` 实测），样式表里
 #: 写它是重复。`tests/test_frontend_ui.py` 的类名对账闸认这两枚是「有风格的」。
 PENDING_ID = "wbPending"
 
@@ -528,7 +542,13 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                 Label("条数", cls="wb-label"),
                 Input(name="limit", value=esc(state.get("limit") or ""),
                       inputmode="numeric", placeholder="默认"), cls="wb-row"),
-            Div(Label("匹配", cls="wb-label"), _sel("mode", CASE_MODES, state.get("mode")),
+            Div(Label("要素（逗号分隔，可空）", cls="wb-label"),
+                Input(name="elements", value=esc(state.get("elements") or ""),
+                      placeholder="例如：虚构业务、买单配票"),
+                Label("翻页轮数", cls="wb-label"),
+                Input(name="pages", value=esc(state.get("pages") or ""),
+                      inputmode="numeric", placeholder="默认 1"), cls="wb-row"),
+            Div(Label("模式", cls="wb-label"), _sel("mode", CASE_MODES, state.get("mode")),
                 Label("排序", cls="wb-label"), _sel("order", CASE_ORDERS, state.get("order")),
                 _tick("shui5", "含税屋", state.get("shui5")), cls="wb-row"),
             _btn("跑类案", "/ui/wb/cases", "#wbOut", method="post",
@@ -550,13 +570,23 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                                extra={"hx-include": "closest .wb-panel"}))
     elif pane == "paper":
         fields = [
-            P("中国税务报数字报：一天一版，或按关键词扫近 N 天。两个分支互斥。",
+            P("中国税务报数字报：一天一版，或按关键词扫近 N 天。两个分支互斥，都填或"
+              "都不填会被退回。周四、周六、周日不出报，会回「当天没出报」——那不是没稿子。",
               cls="wb-hint"),
             Div(Label("日期", cls="wb-label"),
                 Input(type="date", name="date", value=esc(state.get("date") or "")),
+                Label("版面号（1–8）", cls="wb-label"),
+                Input(name="edition", value=esc(state.get("edition") or ""),
+                      inputmode="numeric", placeholder="默认 6"),
                 Label("关键词", cls="wb-label"),
                 Input(name="keyword", value=esc(state.get("keyword") or "")),
-                Label("近 N 天", cls="wb-label"),
+                cls="wb-row"),
+            # 数字报名义 8 版，栏目名逐日漂移：只扫第 6 版会漏掉别版上的税案稿。
+            # 所以关键词那一支另给一枚多版面输入（旧页 `wbPaperEditions`）。
+            Div(Label("扫哪几个版面（逗号分隔，留空＝只扫上面那个版面号）", cls="wb-label"),
+                Input(name="editions", value=esc(state.get("editions") or ""),
+                      placeholder="全版面填 1,2,3,4,5,6,7,8"), cls="wb-row"),
+            Div(Label("近 N 天", cls="wb-label"),
                 Input(name="days", value=esc(state.get("days") or ""),
                       inputmode="numeric", placeholder="默认 7"),
                 Label("每版条数", cls="wb-label"),
@@ -581,7 +611,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
             Div(Label("工具", cls="wb-label"),
                 _sel("tool", [(k, t) for k, t, _r in WB_TOOLS], tool),
                 # 填示例/填空白表都不是「改这只输入框的 value」：htmx 的默认交换
-                # 只换容器内容，`hx-swap:value` 这一档在本仓 vendor 件里没有实现。
+                # 只换容器内容，`hx-swap:value` 这一档在钉死的 2.0.7 里没有实现。
                 # 所以两枚按钮都是重渲整块面板——示例是本地常量、空白表由服务端现取，
                 # 值跟着 Textarea 一起回片段，一次请求解决。
                 _btn("填示例", "/ui/wb?pane=tools&preset=example&tool=%s" % _q(tool),
@@ -817,12 +847,50 @@ def wb_result_fragment(kind, r):
             if rows:
                 parts += [H4(label), Ul(*[Li(_row_title(x)) for x in rows])]
         return Div(*parts)
-    if kind in ("cases", "paper"):
-        rows = r.get("cases") or r.get("articles") or r.get("结果") or []
-        title = "类案" if kind == "cases" else "数字报"
-        parts = [H4("%s：%d 条" % (title, len(rows)))]
+    if kind == "cases":
+        # 读键照引擎：`tax_cases.collect` 交回的是 `candidates`（中文键的行），
+        # 不是 `cases`。原先写 `r.get("cases")` 时这一路永远走空态——面板看着跑通，
+        # 实际一条没渲。
+        rows = r.get("candidates") or []
+        parts = [H4("类案候选：%d 条（本轮检索 %s 轮）" % (
+            len(rows), esc(str(r.get("rounds") or r.get("candidate_count") or ""))))]
         if not rows:
-            parts.append(P("这一轮没有取到候选；换更短的主题，或把时间窗放宽再试。",
+            parts.append(P(
+                "没有候选不等于没有这类案件：这一轮是按主题词与要素拼出的检索式取的，"
+                "一轮没取回只说明这些检索式没命中。先核下面列出的取数失败与检索轮次，"
+                "再换更短的主题或放宽翻页轮数重取——别把「没查到」读成「没有这类案」。",
+                cls="wb-k"))
+        for x in rows:
+            bits = [Strong(esc(x.get("标题")))]
+            meta = " ｜ ".join(esc(v) for v in
+                               (x.get("日期"), x.get("机关"), x.get("子类型"),
+                                x.get("来源等级"), x.get("核验状态")) if v)
+            if meta:
+                bits.append(Div(meta, cls="wb-k"))
+            hits = x.get("要素命中") or []
+            if hits:
+                bits.append(Div("要素命中：" + esc("、".join(hits)), cls="wb-k"))
+            link = str(x.get("链接") or "")
+            if link.startswith("http"):
+                bits.append(A("原文 ↗", href=link, target="_blank", rel="noopener"))
+            parts.append(Div(*bits, cls="interp-card is-official"))
+        fails = r.get("fetch_failures") or []
+        if fails:
+            parts.append(H4("取数失败 %d 轮（失败与判空是两件事）" % len(fails)))
+            parts.append(Ul(*[Li("%s：%s" % (esc(str(f.get("word") or "")),
+                                            esc(str(f.get("error") or ""))))
+                              for f in fails]))
+        if r.get("note"):
+            parts.append(Div(esc(r["note"]), cls="calc-note"))
+        return Div(*parts)
+    if kind == "paper":
+        # `api_paper` 两支互斥：日期支交 `articles`、关键词支交 `results`，行键是
+        # 英文 title/url（与类案的中文键不同一套，两支不能共用一处读取）。
+        rows = r.get("articles") or r.get("results") or []
+        parts = [H4("数字报：%d 条" % len(rows))]
+        if not rows:
+            parts.append(P("这一天/这一轮没取到稿件。周四、周六、周日不出报——那回的是"
+                           "「当天没出报」；若是关键词扫几天仍为空，试更短的关键词或放宽天数。",
                            cls="wb-k"))
         for x in rows:
             parts.append(_link_card(x))
@@ -933,18 +1001,25 @@ def wb_payload(step, form, extra=None):
         return data
     if step == "cases":
         out = {"topic": str(form.get("topic") or "")}
+        els = _split_words(form.get("elements"))
+        if els:
+            out["elements"] = els
         for k in ("mode", "order"):
             if form.get(k):
                 out[k] = form[k]
-        if str(form.get("limit") or "").strip():
-            out["limit"] = str(form["limit"]).strip()
+        for k in ("pages", "limit"):
+            if str(form.get(k) or "").strip():
+                out[k] = str(form[k]).strip()
         out["shui5"] = form.get("shui5") in ("1", "on", "true")
         return out
     if step == "paper":
         out = {}
-        for k in ("date", "keyword", "days", "size"):
+        for k in ("date", "keyword", "days", "size", "edition"):
             if str(form.get(k) or "").strip():
                 out[k] = str(form[k]).strip()
+        eds = _split_words(form.get("editions"))
+        if eds:
+            out["editions"] = eds
         return out
     if step == "tool":
         raw = str(form.get("body") or "").strip()

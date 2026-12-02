@@ -11,9 +11,18 @@
   用 Python 关键字参数（连字符形式由 `fastcore.xml` 在渲染时补齐），样式整段来自
   `page_css.emit_css()` 那张数据表。所以「零标记/样式/脚本字面」可以静态扫这份源码
   来验收。
-- **交互走声明式**。运行时只加载仓内 vendor 的那枚 HTMX（`/static/htmx.min.js`，
-  不走 CDN），按钮与输入框带 hx 属性，服务端返回片段。旧页面那 103 个手写函数
-  在这条路上不需要。
+- **交互走声明式，脚本走官方 CDN**（3.64.12 按用户令 m55829 改）。页面只加载
+  `HTMX_SRC` 那一枚脚本，版本钉在 **2.0.7**——与 FastHTML 官方默认头同源
+  （`fasthtml/core.py` 的 `htmxsrc` 就是这个 URL）。为什么不再供仓内副本：这技能
+  六个源全要联网，「断网也能用」本来就不成立，而 vendor 换来的只是「同源」这一层
+  自足，代价是仓里躺一枚 51,076 字节的二进制资产、多一条 `/static` 路由、以及打包
+  时要 `--add-data` 带它进包并按冻结基路径读（CDN 只是个 URL，反而没有这层）。
+  **钉版本的理由留下来了**：本仓「读者做得出的动作一律 200＋服务端原话进片段」整套
+  状态码口径是按 2.0.7 的默认 `responseHandling` 实测定的（`ui_panels.py` 里那句
+  「`hx-swap:value` 这一档没实现」也是同一份实测），所以 URL 带版本号、不写 `@latest`，
+  升级要重跑前端行为尺。取不到脚本时页面不是白屏也不是静默：`Body` 里另有一枚
+  `Noscript`，写明「这一页的动作要靠浏览器的脚本」——旧页那 103 个手写函数在这条路
+  上不需要。
 - **弹窗对所有源开放**（m49953 点名的缺口）。旧页面按「条目有没有 NPC 的 bbbs_id」
   分两种卡，非 NPC 条目的卡面写「点开无弹窗」。这一层改成按源分三档：NPC 走
   bbbs_id 的四标签全套；税务总局与法规库的条目由服务端抓正文（`fetch_article_body`），
@@ -30,8 +39,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fasthtml.common import (A, Body, Button, Details, Div, H1, Head, Html,
-                             Input, Label, Link, Main, Meta, Option, P, Script,
-                             Select, Span, Strong, Summary, Title, to_xml)
+                             Input, Label, Link, Main, Meta, Noscript, Option, P,
+                             Script, Select, Span, Strong, Summary, Title, to_xml)
 
 HERE = Path(__file__).resolve().parent
 
@@ -220,8 +229,8 @@ def css_text():
     return emit_css()
 
 
-def htmx_bytes():
-    return (HERE / "static" / "htmx.min.js").read_bytes()
+# 版本钉死在 2.0.7：状态码口径与 `hx-swap` 档位都是按这一版实测的（见模块 docstring）。
+HTMX_SRC = "https://cdn.jsdelivr.net/npm/htmx.org@2.0.7/dist/htmx.min.js"
 
 
 def _panel_slots():
@@ -256,6 +265,7 @@ def _page_doc(quick=()):
             Meta(name="viewport", content="width=device-width, initial-scale=1"),
             Title("税收政策检索 · 服务端装配版"),
             Link(rel="stylesheet", href="/ui.css"),
+            Link(rel="preload", href=HTMX_SRC, **{"as": "script"}),
         ),
         Body(
             Main(
@@ -275,7 +285,9 @@ def _page_doc(quick=()):
                 Div(P("六路数据源", cls="page-footer"), cls="results-area"),
                 cls="body-padded",
             ),
-            Script(src="/static/htmx.min.js"),
+            Script(src=HTMX_SRC),
+            Noscript(P("这一页的检索、筛选与弹窗都要靠浏览器的脚本运转。"
+                       "请在浏览器设置里允许执行脚本后刷新。", cls="hero-subtitle")),
         ),
         **{"lang": "zh-CN"},
     )
@@ -294,8 +306,8 @@ def _pending_slot(pid="uiPending"):
 
 def _search_form():
     # 输入框自己带 hx-post：敲字 400ms 后自动检索；按钮用 hx-include 把筛选栏一并带上。
-    # `hx-indicator` 写在这层容器上：htmx 找指示器是从触发元素往上找最近一枚（vendor 件
-    # 里 `ne`→`we` 实测），所以输入框与按钮两处都吃这一枚，不必各写一遍。
+    # `hx-indicator` 写在这层容器上：htmx 找指示器是从触发元素往上找最近一枚（2.0.7
+    # 实测 `ne`→`we`），所以输入框与按钮两处都吃这一枚，不必各写一遍。
     return Div(
         Input(type="text", id="uiQuery", name="keyword",
               placeholder="搜索税收政策关键词…", cls="search-input",

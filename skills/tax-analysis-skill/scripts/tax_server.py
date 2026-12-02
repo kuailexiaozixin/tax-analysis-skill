@@ -1491,15 +1491,6 @@ def ui_css():
     return Response(ui.css_text(), media_type="text/css; charset=utf-8")
 
 
-@app.get("/static/htmx.min.js")
-def ui_htmx_asset():
-    # 离线可用：交互框架是仓内 vendor 件，不从 CDN 拉。
-    from fastapi.responses import Response
-    from taxweb import ui
-    return Response(ui.htmx_bytes(),
-                    media_type="application/javascript; charset=utf-8")
-
-
 @app.post("/ui/results")
 def ui_results():
     from fastapi.responses import HTMLResponse
@@ -1670,7 +1661,7 @@ def _panel_html(fragment, status: int = 200):
 def _panel_error(text, step: str = ""):
     """一句校验话术渲进片段，不留在 JSON 里。
 
-    htmx 2.0.7 的默认 `responseHandling` 是 `[45]..`→不换屏（仓内 vendor 件实测），
+    htmx 2.0.7 的默认 `responseHandling` 是 `[45]..`→不换屏（这一版实测），
     所以「读者的输入不对」这一档若回真状态码，页面会一声不响——旧页面是把
     「缺少参数：…」印在输出区的。这一支一律 200＋把服务端原话渲进容器；
     400/404 只留给读者的输入碰不到的那几档（认不出的步骤名、认不出的 slot），

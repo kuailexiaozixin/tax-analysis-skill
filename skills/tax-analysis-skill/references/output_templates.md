@@ -68,7 +68,7 @@
 **制度与流程**（条件块：题面问"这套要求怎么落成制度""谁做、多久一次、留什么痕"，
   或者已经跑过稽查模拟、手上有证据缺口时才发这一段。两样都没有就不发——
   `tax_control` 在这种输入下会拒生成，不会给你一段通用制度。取材是
-  `python scripts/tax_control.py --diagnosis gaps.json` 的输出，九要素逐格照抄，
+  `python subskills/tax-risk/scripts/tax_control.py --diagnosis gaps.json` 的输出，九要素逐格照抄，
   不自己凑）：
 - [活动代号] [环节]／[活动名]｜形态 [针对性制度（基于诊断）／通用模板（基于假设）]
   目的：[这条制度为了让哪一个数字或哪一份材料以后总是答得出]
@@ -366,9 +366,9 @@ CHECKPOINT · 风险等级为中或高时，先告知用户"以下分析基于�
 
 ### 账套巡检条件块
 
-这一格只在企业交来了账套行（科目＋金额那一类结构化行，形态见 `data/ledger_rules.json`
+这一格只在企业交来了账套行（科目＋金额那一类结构化行，形态见 `subskills/tax-risk/data/ledger_rules.json`
 的 `_说明`）时展开。没交账套时写"未提供账套行，本块未执行"并说明缺什么，不得整块抹掉。
-产出由 `python scripts/tax_ledger.py --ledger ledger.json --params params.json` 生成，
+产出由 `python subskills/tax-risk/scripts/tax_ledger.py --ledger ledger.json --params params.json` 生成，
 八要素与四类状态由脚本判，Agent 不另判一套；跑之前先 `--pending` 取参数工作清单交给 ③，
 回填的每个值都要带来源 URL，没回填的那条规则整条不执行、状态记『待核』。
 
@@ -392,7 +392,7 @@ CHECKPOINT · 风险等级为中或高时，先告知用户"以下分析基于�
 与「稽查模拟问询式」的分工：本块比的是账上的数对不对（限额超没超、两处口径差多少、
 这一行有没有落进禁止抵扣的范围），那一式判的是检查人员问到这一句时手上有没有能交出去
 的材料；判不动的成因直接写成 `tax_inspect` 那两类缺口（缺材料／政策口径不清），可以喂
-给 `python scripts/tax_inspect.py --answers`。
+给 `python subskills/tax-risk/scripts/tax_inspect.py --answers`。
 
 【⑦ 第 26 条正文】**禁止把巡检里"判不动"的行合并成"通过"**：账套巡检的三种判不动成因各有各的动作——
 参数未回填回 ③ 重取（不许拿旧值顶上），账套缺那一格向企业要那一格的数据（第 25 条），
@@ -405,7 +405,7 @@ CHECKPOINT · 风险等级为中或高时，先告知用户"以下分析基于�
 
 这一格只在企业一次交来几份合同（主合同加补充、变更、解除件），或要判"合同写的与实际做
 的是不是同一件事"时展开。一份合同都没给时写"一份合同都没给，本块未执行"并说明缺什么，
-不得整块抹掉。产出由 `python scripts/tax_intake.py --intake doc.json`（只看受理与九维度
+不得整块抹掉。产出由 `python subskills/tax-risk/scripts/tax_intake.py --intake doc.json`（只看受理与九维度
 覆盖）与 `--reconcile doc.json`（再按判断单元逐条比条款与履行）生成，五件套、四个结论值
 与三类缺口由脚本判，Agent 不另判一套；跑之前先 `--blank` 出那张表逐格填，抽取来的每一条
 都要带原文出处。
@@ -443,7 +443,7 @@ CHECKPOINT · 风险等级为中或高时，先告知用户"以下分析基于�
 与「账套巡检条件块」的分工：那一块比的是账上两个结构化数（限额、两套口径），本块比的是
 同一条要素在合同里写的那一格与实际做过的那一格；两边的判不动成因不同，把本块的『无法
 确认』写成巡检的『缺』，读者会以为账上少一栏而向企业要错东西。本块的证据缺口可以直接喂
-`python scripts/tax_inspect.py --answers`，差异条目交 `references/tax_risk_framework.md`
+`python subskills/tax-risk/scripts/tax_inspect.py --answers`，差异条目交 `subskills/tax-risk/references/tax_risk_framework.md`
 与 `scripts/tax_cases.py`，风险等级仍落在上面「风险自检专用输出」的『风险等级』格，
 本块不判等级。
 
@@ -460,13 +460,13 @@ CHECKPOINT · 风险等级为中或高时，先告知用户"以下分析基于�
 ## 稽查模拟问询式
 
 适用：用户要"站在检查人员的角度看自己"、问"这套账经得起问吗"、或者在整改之前要先
-把缺口盘出来。产出由 `python scripts/tax_inspect.py --domain D1 --answers ans.json`
+把缺口盘出来。产出由 `python subskills/tax-risk/scripts/tax_inspect.py --domain D1 --answers ans.json`
 生成，六格与三类缺口由脚本判，Agent 不另判一套。与「风险自检专用输出」的分工：那一种
 报"这类事项会触发哪个风险指标"，本种报"检查人员问到这一句时，你手上有没有能交出去的
 东西、差哪一份"。
 
 【⑦ 第 11 条正文】**禁止预测稽查结果**：不能说"一定会被查"或"绝对安全"。
-能说的只有一句：这一项按 `references/tax_risk_framework.md` 会触发哪个风险指标。
+能说的只有一句：这一项按 `subskills/tax-risk/references/tax_risk_framework.md` 会触发哪个风险指标。
 
 ```
 ## [检查域或事项] — 稽查模拟问询

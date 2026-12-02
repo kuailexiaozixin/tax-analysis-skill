@@ -6,7 +6,7 @@
 > 会按表里每一个 `authority="sta"` 专题各取一轮，`test_overseas_topics_reachable`
 > 按每一个 `authority="overseas"` 专题各取一轮，取不到就点名报出是哪一项）。
 > [历史税种称谓到现行税种的衔接](#历史税种称谓到现行税种的衔接)那一节例外：它的代码侧
-> 来源是 `tax_intake.historical()`（注册表 `data/contract_intake_template.json`），
+> 来源是 `tax_intake.historical()`（注册表 `subskills/tax-risk/data/contract_intake_template.json`），
 > 离线用例 `tests/test_intake.py` 逐条比对，不联网。
 
 ## 目录
@@ -145,7 +145,7 @@
 这七行不在上面任何一张税种表里，因为它们**都不是现行税种名**：`tax_intake.validate()`
 载入时逐个比对这七个称谓与 `tax_search.TAX_TYPE_KEYWORDS` 的名字集合，撞上了就报错——
 把「车船税」登记成历史称谓，会让一份写着车船税的现行合同被误提醒成老税种。表的内容与
-`data/contract_intake_template.json` 的『历史税种称谓对照』同源（代码侧读法是
+`subskills/tax-risk/data/contract_intake_template.json` 的『历史税种称谓对照』同源（代码侧读法是
 `tax_intake.historical()`），`tests/test_intake.py` 逐条比对称谓、现行衔接与检索线索，
 一边加了行另一边不改就报红。评测侧对同一件事有另一方向的判据：`references/evaluation.md`
 把"题面出现营业税"列为 `stale` 档的一条，而问"《营业税改征增值税试点实施办法》是什么

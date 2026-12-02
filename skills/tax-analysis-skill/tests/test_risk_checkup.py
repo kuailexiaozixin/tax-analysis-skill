@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""整体体检编排（`scripts/checkup.py`）的形状尺（3.63.2 起，离线，不联网）。
+"""整体体检编排（`subskills/tax-risk/scripts/checkup.py`）的形状尺（3.63.2 起，离线，不联网）。
 
 `checkup.py` 只串既有四引擎，不新增判据：它读一份材料清单，说这四块里哪些现在能跑、
 哪些要先把材料或参数补回来、每块的落点是哪一节。它一旦能自己下结论，就成了第五种
@@ -28,7 +28,7 @@ from pathlib import Path
 os.environ.setdefault("TAX_CACHE_DIR", tempfile.mkdtemp(prefix="tax-pytest-cache-"))
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "scripts"
+SCRIPTS = ROOT / "subskills" / "tax-risk" / "scripts"
 CHECKUP = SCRIPTS / "checkup.py"
 
 MODULES = ("tax_intake", "tax_ledger", "tax_inspect", "tax_control")

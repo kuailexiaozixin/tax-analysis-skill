@@ -45,14 +45,14 @@
     ],
     "触发入口为什么不许空": "活动靠『处置缺口 × 针对检查域／要点』被诊断选中。针对检查域或处置缺口为空的活动在任何诊断下都不会出现，留在表里只会让通用模板模式凭空多出一节制度，看起来齐全其实没人要求过它。",
     "谁在读": [
-      "scripts/tax_control.py",
+      "subskills/tax-risk/scripts/tax_control.py",
       "SKILL.md",
       "references/output_templates.md",
       "references/source_defects.md",
       "README.md",
       "tests/test_control.py"
     ],
-    "口径来源": "环节与活动的划分取自 subskills/R&D-Expenses/references/rd-mgmt-methodology.md（研发三套口径的唯一基准）与 subskills/R&D-Expenses/SKILL.md，按检查域代号对齐 data/inspection_domains.json；跨税种的环节（发票与合同、跨境扣缴、口径跟踪）按稽查层的场景铺，不局限研发与高企。"
+    "口径来源": "环节与活动的划分取自 subskills/R&D-Expenses/references/rd-mgmt-methodology.md（研发三套口径的唯一基准）与 subskills/R&D-Expenses/SKILL.md，按检查域代号对齐 subskills/tax-risk/data/inspection_domains.json；跨税种的环节（发票与合同、跨境扣缴、口径跟踪）按稽查层的场景铺，不局限研发与高企。"
   },
   "控制环节": [
     {

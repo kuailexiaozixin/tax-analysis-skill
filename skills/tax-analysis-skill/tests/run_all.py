@@ -25,6 +25,9 @@ TESTS_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = TESTS_DIR.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 SOURCE_DIR = PROJECT_ROOT / "search_source"
+# 3.65.0：体检域（四引擎＋编排器＋四张注册表＋那份框架文档）共置进这里，
+# 门禁的挂载面与编译面都要收 subskills/<名>/scripts/。
+SUBSKILL_DIR = PROJECT_ROOT / "subskills"
 
 PY = sys.executable
 
@@ -63,6 +66,13 @@ def _gate_env():
     # 只在没有时建。
     roots = [str(SCRIPTS_DIR)] + [str(p) for p in sorted(SOURCE_DIR.glob("*/"))
                                   if p.is_dir() and any(p.glob("*.py"))]
+    # 3.65.0：体检域共置进 subskills/tax-risk/scripts/，同一口径再挂一层——
+    # 只挂真放了 .py 的 subskills/<名>/scripts/，与 tax_srcpath.subskill_script_dirs()
+    # 和 tests/conftest.py 那一式一致（三处口径不同步的话，pytest 那条路能 import
+    # 而门禁这条路不能，红点会出现在与病因无关的地方）。
+    if SUBSKILL_DIR.is_dir():
+        roots += [str(p / "scripts") for p in sorted(SUBSKILL_DIR.glob("*/"))
+                  if (p / "scripts").is_dir() and any((p / "scripts").glob("*.py"))]
     cur = env.get("PYTHONPATH", "")
     parts = [x for x in cur.split(os.pathsep) if x]
     for r in roots:
@@ -73,15 +83,21 @@ def _gate_env():
 
 
 def _compile_all():
-    """编译 scripts/、search_source/*/ 与 tests/ 下所有 .py，挡住语法错误这道最基本的关。
+    """编译 scripts/、search_source/*/、subskills/*/scripts/ 与 tests/ 下所有 .py，挡住语法错误这道最基本的关。
 
     search_source/ 必须进编译面：3.62.62 起七枚取数脚本住在那儿，只编译 scripts/
     就等于"搬出去的文件不再被门禁编译"——语法错误要等到真跑那条命令才炸。
+    subskills/*/scripts/ 同一条理由：3.65.0 起四引擎与编排器住在那儿。
     """
     targets = sorted(SCRIPTS_DIR.glob("*.py")) + sorted(TESTS_DIR.glob("*.py"))
     if SOURCE_DIR.is_dir():
         for sub in sorted(SOURCE_DIR.glob("*/")):
             targets += sorted(sub.glob("*.py"))
+    if SUBSKILL_DIR.is_dir():
+        for sub in sorted(SUBSKILL_DIR.glob("*/")):
+            s = sub / "scripts"
+            if s.is_dir():
+                targets += sorted(s.glob("*.py"))
     if not targets:
         return False, "没找到任何 .py 文件"
     r = subprocess.run([PY, "-m", "py_compile", *[str(t) for t in targets]],
@@ -177,7 +193,7 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_mcp_embedded.py")]),
     ("整体体检编排用例（四块齐全/空材料报未执行/禁收口话术/零分数/不联网不写盘/认不出的材料项报错）",
      [PY, str(TESTS_DIR / "test_risk_checkup.py")]),
-    ("文档指针落地用例（README/SKILL/references/十一源/两枚业务专题里 471 枚反引号指针逐个验存在，含一枚变异自钉）",
+    ("文档指针落地用例（README/SKILL/references/十一源/三枚业务专题里 511 枚反引号指针逐个验存在，含一枚变异自钉）",
      [PY, str(TESTS_DIR / "test_doc_pointers.py")]),
     ("文档内部契约用例（目录锚点/⑥形态清单/前向指针/归属表符号/⑦红线归属登记表/子技能指针小节）",
      [PY, str(TESTS_DIR / "test_doc_contract.py")]),

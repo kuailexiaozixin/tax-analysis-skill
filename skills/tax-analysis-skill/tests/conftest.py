@@ -33,6 +33,13 @@ _HERE = [_ROOT / "scripts"]
 _SRC = _ROOT / "search_source"
 if _SRC.is_dir():
     _HERE += [p for p in sorted(_SRC.glob("*/")) if p.is_dir() and any(p.glob("*.py"))]
+# 3.65.0：体检域共置进 subskills/tax-risk/ 后，`python -m pytest tests` 这条路
+# 上 import 四引擎也要路径——口径与 scripts/tax_srcpath.py 的 subskill_script_dirs()
+# 同一式：只挂真放了 .py 的 subskills/<名>/scripts/。
+_SUB = _ROOT / "subskills"
+if _SUB.is_dir():
+    _HERE += [p / "scripts" for p in sorted(_SUB.glob("*/"))
+              if (p / "scripts").is_dir() and any((p / "scripts").glob("*.py"))]
 for _p in _HERE:
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))

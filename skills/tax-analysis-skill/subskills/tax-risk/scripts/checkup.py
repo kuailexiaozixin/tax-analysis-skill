@@ -17,9 +17,9 @@
 - 不输出分数、等级、条数统计：数字只许是年份、步序与「第 N 条」这种引用。
 
 跑法：
-    python scripts/checkup.py --schema
-    python scripts/checkup.py --manifest m.json
-    python scripts/checkup.py --manifest m.json --json
+    python subskills/tax-risk/scripts/checkup.py --schema
+    python subskills/tax-risk/scripts/checkup.py --manifest m.json
+    python subskills/tax-risk/scripts/checkup.py --manifest m.json --json
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ SCHEMA = {
 
 
 def _bad(msg: str) -> int:
-    print("用法：python scripts/checkup.py --schema | --manifest m.json [--json]",
+    print("用法：python subskills/tax-risk/scripts/checkup.py --schema | --manifest m.json [--json]",
           file=sys.stderr)
     print("[ERROR] " + msg, file=sys.stderr)
     return 2
@@ -112,47 +112,47 @@ def plan(doc: dict) -> dict:
 
     # 1 多合同受理
     add(1, "多合同受理", "tax_intake", got["contracts"],
-        "python scripts/tax_intake.py --blank",
+        "python subskills/tax-risk/scripts/tax_intake.py --blank",
         "「风险自检专用输出」多合同受理条件块",
         reason="未提供合同",
         note="本块未执行：缺一次交来的合同文本（含主体、标的、价款与履行节点）",
-        next_command="python scripts/tax_intake.py --intake contracts.json")
+        next_command="python subskills/tax-risk/scripts/tax_intake.py --intake contracts.json")
 
     # 2 账套巡检
     ledger_ready = got["ledger_rows"]
     add(2, "账套巡检", "tax_ledger", ledger_ready,
-        "python scripts/tax_ledger.py --ledger ledger.json" if ledger_ready else "",
+        "python subskills/tax-risk/scripts/tax_ledger.py --ledger ledger.json" if ledger_ready else "",
         "「风险自检专用输出」账套巡检条件块",
         reason="未提供账套行",
         note="本块未执行：缺账套科目＋金额的结构化行")
     if ledger_ready and not got["ledger_params"]:
         pending.append({"module": "tax_ledger",
-                        "command": "python scripts/tax_ledger.py --pending",
+                        "command": "python subskills/tax-risk/scripts/tax_ledger.py --pending",
                         "hand_to": "母技能 ③ 检回带来源的参数，再用 --params 传回"})
 
     # 3 稽查模拟
     inspect_ready = got["inspection_domains"] and got["inspection_answers"]
     add(3, "稽查模拟", "tax_inspect", inspect_ready,
-        "python scripts/tax_inspect.py --scenario 常规 --domain <检查域> --answers a.json"
+        "python subskills/tax-risk/scripts/tax_inspect.py --scenario 常规 --domain <检查域> --answers a.json"
         if inspect_ready else "",
         "「风险自检专用输出」稽查模拟问询式",
         reason="缺检查域与回答的配对" if not inspect_ready else "",
         note="本块未执行：缺检查域代号或对应的回答（只给一边就是一场单边检查）")
     if got["inspection_domains"] and not got["inspection_answers"]:
         pending.append({"module": "tax_inspect",
-                        "command": "python scripts/tax_inspect.py --list --domain <检查域>",
+                        "command": "python subskills/tax-risk/scripts/tax_inspect.py --list --domain <检查域>",
                         "hand_to": "母技能 ② 向委托人补材料，取回答的出处与口径年度"})
 
     # 4 内控生成（环节名与 SKILL ⑥ 那条粗体模块线逐字一致；无诊断就没有处方）
     add(4, "内控生成", "tax_control", got["prior_diagnosis"],
-        "python scripts/tax_control.py --diagnosis gaps.json" if got["prior_diagnosis"] else "",
+        "python subskills/tax-risk/scripts/tax_control.py --diagnosis gaps.json" if got["prior_diagnosis"] else "",
         "六段式的「制度与流程」条件块",
         reason="未提供上一轮盘出的缺口",
         note="本块未执行：缺上一轮盘出的缺口——无诊断不生成"
              "（tax_control.NeedsDiagnosis）；只要通用模板须另写明假设")
     if not got["prior_diagnosis"]:
         pending.append({"module": "tax_control",
-                        "command": "python scripts/tax_control.py --list",
+                        "command": "python subskills/tax-risk/scripts/tax_control.py --list",
                         "hand_to": "先跑上面的巡检与问询取缺口，缺口确认后才谈整改"})
 
     return {"target": target, "steps": steps, "pending": pending,

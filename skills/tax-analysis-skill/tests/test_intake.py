@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""多合同受理层 `scripts/tax_intake.py` 的离线用例。不联网、不调模型。
+"""多合同受理层 `subskills/tax-risk/scripts/tax_intake.py` 的离线用例。不联网、不调模型。
 
 守的是九类失效路径，`validate()` 的每一处判据都配一次"把注册表改坏"的自检：
 改坏了却不报红，就是用例空了。
@@ -45,6 +45,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "subskills" / "tax-risk" / "scripts"))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -61,7 +62,7 @@ import tax_search    # noqa: E402  历史称谓不得撞上现行税种名
 
 REG = tax_intake.load()
 IDX = tax_intake.index(REG)
-SOURCE = (ROOT / "scripts" / "tax_intake.py").read_text(encoding="utf-8")
+SOURCE = (ROOT / "subskills" / "tax-risk" / "scripts" / "tax_intake.py").read_text(encoding="utf-8")
 SKILL = (ROOT / "SKILL.md").read_text(encoding="utf-8")
 TEMPLATES = (ROOT / "references" / "output_templates.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -1057,7 +1058,7 @@ class TestRender(unittest.TestCase):
 
 class TestCli(unittest.TestCase):
     def cli(self, *argv):
-        return subprocess.run([sys.executable, str(ROOT / "scripts" / "tax_intake.py"),
+        return subprocess.run([sys.executable, str(ROOT / "subskills" / "tax-risk" / "scripts" / "tax_intake.py"),
                                *argv], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", cwd=str(ROOT))
 
@@ -1166,8 +1167,8 @@ class TestDocsShareTheImplementation(unittest.TestCase):
     """文档与本表说同一件事；漂了就报红，而不是各说各话。"""
 
     def test_skill_routes_to_the_module(self):
-        self.assertIn("scripts/tax_intake.py", SKILL)
-        self.assertIn("data/contract_intake_template.json", SKILL)
+        self.assertIn("subskills/tax-risk/scripts/tax_intake.py", SKILL)
+        self.assertIn("subskills/tax-risk/data/contract_intake_template.json", SKILL)
 
     def test_quick_index_has_the_two_rows(self):
         """两行各管一侧：受理那一行在 ② 前，对账那一行在 ⑥ 前。"""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""账套巡检模块 `scripts/tax_ledger.py` 的离线用例。不联网、不调模型。
+"""账套巡检模块 `subskills/tax-risk/scripts/tax_ledger.py` 的离线用例。不联网、不调模型。
 
 守的是七类失效路径，`validate()` 的每一处判据都配一次"把注册表改坏"的自检：
 改坏了却不报红，就是用例空了。
@@ -36,6 +36,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "subskills" / "tax-risk" / "scripts"))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -55,7 +56,7 @@ SKILL = (ROOT / "SKILL.md").read_text(encoding="utf-8")
 TEMPLATES = (ROOT / "references" / "output_templates.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 DEFECTS = (ROOT / "references" / "source_defects.md").read_text(encoding="utf-8")
-SOURCE = (ROOT / "scripts" / "tax_ledger.py").read_text(encoding="utf-8")
+SOURCE = (ROOT / "subskills" / "tax-risk" / "scripts" / "tax_ledger.py").read_text(encoding="utf-8")
 
 #: 一本过得去的账：五条命中、四条通过、一行落在子集之外。
 LEDGER = {"行": [
@@ -852,7 +853,7 @@ class TestRender(unittest.TestCase):
 
 class TestCli(unittest.TestCase):
     def cli(self, *argv):
-        return subprocess.run([sys.executable, str(ROOT / "scripts" / "tax_ledger.py"),
+        return subprocess.run([sys.executable, str(ROOT / "subskills" / "tax-risk" / "scripts" / "tax_ledger.py"),
                                *argv], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", cwd=str(ROOT))
 
@@ -955,8 +956,8 @@ class TestDocsShareTheImplementation(unittest.TestCase):
     """文档与本表说同一件事；漂了就报红，而不是各说各话。"""
 
     def test_skill_routes_to_the_module(self):
-        self.assertIn("scripts/tax_ledger.py", SKILL)
-        self.assertIn("data/ledger_rules.json", SKILL)
+        self.assertIn("subskills/tax-risk/scripts/tax_ledger.py", SKILL)
+        self.assertIn("subskills/tax-risk/data/ledger_rules.json", SKILL)
 
     def test_skill_step_two_says_the_ledger_is_an_input(self):
         body = SKILL.split("## ② 前提补齐")[1].split("## ③")[0]

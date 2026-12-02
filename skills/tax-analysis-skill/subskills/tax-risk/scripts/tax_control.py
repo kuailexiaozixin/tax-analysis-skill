@@ -31,16 +31,16 @@
 绝不写伪造、把日期往前写、重做历史资料；本模块也不预测检查结果。
 保存期限写的是管理下限，法定年限要按 ⑧ 定级挑出的那份文件核对后再定，这一句随输出走。
 
-环节与活动来自 `data/control_activities.json`：环节下限九项（项目立项管理、人员工时与
+环节与活动来自 `subskills/tax-risk/data/control_activities.json`：环节下限九项（项目立项管理、人员工时与
 薪酬归集、领料与耗用、设备与软件使用、委托研发与关联交易、辅助账与账证一致性、月度复核、
 年度申报与优惠资格、档案管理），另设发票凭证与合同管理、政策变更与口径跟踪两环，
-按检查域代号与 `data/inspection_domains.json` 对齐，所以覆盖面不局限研发与高企。
+按检查域代号与 `subskills/tax-risk/data/inspection_domains.json` 对齐，所以覆盖面不局限研发与高企。
 
 用法：
-    python scripts/tax_control.py --list
-    python scripts/tax_inspect.py --domain D1 --json > gaps.json
-    python scripts/tax_control.py --diagnosis gaps.json
-    python scripts/tax_control.py --assume "单一一般纳税人，查账征收，2025 年度" --link H6
+    python subskills/tax-risk/scripts/tax_control.py --list
+    python subskills/tax-risk/scripts/tax_inspect.py --domain D1 --json > gaps.json
+    python subskills/tax-risk/scripts/tax_control.py --diagnosis gaps.json
+    python subskills/tax-risk/scripts/tax_control.py --assume "单一一般纳税人，查账征收，2025 年度" --link H6
 """
 
 import argparse
@@ -80,8 +80,8 @@ MODE_GENERAL = "通用模板（基于假设）"
 #: 没有诊断也不给假设时的回话。它交付的是拿到诊断的那一步，不是一套通用制度。
 NO_DIAGNOSIS_NOTE = (
     "没有检查缺口也没有假设——本模块拒绝凭空生成一套通用制度。"
-    "先跑稽查模拟拿诊断：python scripts/tax_inspect.py --domain D1 --json > gaps.json，"
-    "再 python scripts/tax_control.py --diagnosis gaps.json；"
+    "先跑稽查模拟拿诊断：python subskills/tax-risk/scripts/tax_inspect.py --domain D1 --json > gaps.json，"
+    "再 python subskills/tax-risk/scripts/tax_control.py --diagnosis gaps.json；"
     "确实只要通用模板的，用 --assume 写明所依据的假设（输出会标成通用模板）。")
 
 
@@ -337,7 +337,7 @@ def intake(diagnosis) -> list:
         point = str(row.get("要点") or "").strip()
         if point and point not in point_domain:
             raise ValueError(f"{where}的检查要点『{point}』不在稽查层注册表里，"
-                             f"取值见 python scripts/tax_inspect.py --list")
+                             f"取值见 python subskills/tax-risk/scripts/tax_inspect.py --list")
         dom = str(row.get("域") or "").strip()
         if dom and dom not in domains:
             raise ValueError(f"{where}的检查域『{dom}』不在稽查层注册表里：取 {'、'.join(domains)}")

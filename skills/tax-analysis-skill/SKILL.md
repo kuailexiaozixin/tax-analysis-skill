@@ -1,7 +1,7 @@
 ---
 name: tax-analysis-skill
 description: "税务问题分析引擎：先判定问题类型与缺失前提，再从上位法逐层向下检索到行政法规、地方口径与实务案例，多源聚合后按规范层级、时效与角色给每条依据定级（三根轴各判各的，不折算成分数），最后输出带限制条件的分析结论。适用于一切涉及税与费的问题——某个税怎么算、能不能享受优惠、该按什么税目归类、怎么办理、多久之内办、有什么风险、两个方案选哪个，以及法规原文的条款填空与选项判断、政策与案例检索。回答前一律实时联网核查，不使用训练数据中的政策记忆。"
-version: "3.64.15"
+version: "3.65.0"
 ---
 
 # 税务问题分析引擎 (Tax Analysis Engine)
@@ -27,12 +27,12 @@ version: "3.64.15"
 | 判定某项优惠能否享受、多项能否同享 | ⑥ + ⑦ 第 22 条 | `references/output_templates.md`「资格判定条件矩阵式」 |
 | liability 题要出数 | ⑥ 前 | `scripts/tax_calc.py`（算式展开器；税率与扣除标准由 ③ 检回后当参数喂进） |
 | 争议／追缴／要案例支持 | ⑥ 前 | `scripts/tax_cases.py`（类案台账：来源等级与材料层级两根轴，不占 L1–L4 位次） |
-| 想知道检查人员会怎么问这一项、我还缺哪一份材料 | ⑥ 前 | `scripts/tax_inspect.py`（稽查模拟：六字段问询、三类证据缺口，不预测稽查结果）· `data/inspection_domains.json`（检查域与要点注册表） |
-| 账上有结构化行，想知道哪条限额超了、两个口径差多少 | ⑥ 前 | `scripts/tax_ledger.py`（账套巡检：四层判据、八要素风险条目，参数没检回整条停）· `data/ledger_rules.json`（规则注册表，不含政策数值） |
-| 手上是一次交来的几份合同，要按维度收齐并连出合同链 | ② 前 | `scripts/tax_intake.py --blank/--intake`（多合同受理：九维度 × 要素 × 五件套，抽取的值必须带出处）· `data/contract_intake_template.json`（要素与线索注册表，不含政策数值） |
-| 合同写的与实际做的对不对得上 | ⑥ 前 | `scripts/tax_intake.py --reconcile`（按判断单元逐条核对，四值结论取自 `tax_inspect`；无法确认落成证据缺口）· 同一份注册表 |
-| 把已确认的检查缺口转成能执行的制度条文 | ⑥ 前 | `scripts/tax_control.py`（内控生成：九要素，没有诊断就没有处方）· `data/control_activities.json`（控制环节与活动注册表） |
-| 一次交来账套＋合同＋问询回答，要一份整体税务风险体检 | 编排四模块，串跑不折总分 | ⑥「整体体检」（`python scripts/checkup.py --manifest m.json` 出计划→受理→巡检→问询→整改；回 ③④⑧⑥，不预测稽查结果，不报应纳额） |
+| 想知道检查人员会怎么问这一项、我还缺哪一份材料 | ⑥ 前 | `subskills/tax-risk/scripts/tax_inspect.py`（稽查模拟：六字段问询、三类证据缺口，不预测稽查结果）· `subskills/tax-risk/data/inspection_domains.json`（检查域与要点注册表） |
+| 账上有结构化行，想知道哪条限额超了、两个口径差多少 | ⑥ 前 | `subskills/tax-risk/scripts/tax_ledger.py`（账套巡检：四层判据、八要素风险条目，参数没检回整条停）· `subskills/tax-risk/data/ledger_rules.json`（规则注册表，不含政策数值） |
+| 手上是一次交来的几份合同，要按维度收齐并连出合同链 | ② 前 | `subskills/tax-risk/scripts/tax_intake.py --blank/--intake`（多合同受理：九维度 × 要素 × 五件套，抽取的值必须带出处）· `subskills/tax-risk/data/contract_intake_template.json`（要素与线索注册表，不含政策数值） |
+| 合同写的与实际做的对不对得上 | ⑥ 前 | `subskills/tax-risk/scripts/tax_intake.py --reconcile`（按判断单元逐条核对，四值结论取自 `tax_inspect`；无法确认落成证据缺口）· 同一份注册表 |
+| 把已确认的检查缺口转成能执行的制度条文 | ⑥ 前 | `subskills/tax-risk/scripts/tax_control.py`（内控生成：九要素，没有诊断就没有处方）· `subskills/tax-risk/data/control_activities.json`（控制环节与活动注册表） |
+| 一次交来账套＋合同＋问询回答，要一份整体税务风险体检 | 编排四模块，串跑不折总分 | ⑥「整体体检」（`python subskills/tax-risk/scripts/checkup.py --manifest m.json` 出计划→受理→巡检→问询→整改；回 ③④⑧⑥，不预测稽查结果，不报应纳额） |
 | 题面落在研发费用加计扣除／高企认定 | ③ 末 | `subskills/R&D-Expenses/`——这一层不是检索源，是**算分、归集与三套口径隔离的领域手册**（含模板、资料包草稿、`articles/` 第三方解读层与 policy 内国际准则原文层，后两者证据力均低于 policy／cases）；它给的数字不顶依据，引用的政策原文仍回 ③ 取、⑧ 定级 |
 | 想知道这类题必须有什么、现在还缺哪一项 | ② + ⑧ | `data/evidence_requirements.json`（必备项注册表）· `scripts/tax_coverage.py`（逐条判状态并出覆盖率） |
 | 确认哪些事绝对不能做 | ⑦ | 本节全文（核心约束，不外搬） |
@@ -147,8 +147,8 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
 资格条件」，同一主体的不同交易不得并成一个单元（一笔业务里免税项与应税项混在一处，
 合并判断会把不能叠加的东西算成可叠加），`liability` 与 `entitlement` 逐笔交易分别给
 结论，不能只按主体出一个笼统答案。企业交来结构化账套行（科目＋金额那一类）时，行上缺
-哪一格、哪些行没落进比对范围，由 `scripts/tax_ledger.py` 逐行列出来，② 这一层不拿题面
-推断账上的数。交来的是合同而不是账时，五件套里的『触发时点』由 `scripts/tax_intake.py`
+哪一格、哪些行没落进比对范围，由 `subskills/tax-risk/scripts/tax_ledger.py` 逐行列出来，② 这一层不拿题面
+推断账上的数。交来的是合同而不是账时，五件套里的『触发时点』由 `subskills/tax-risk/scripts/tax_intake.py`
 连出处收成一张时点清单交给 ②——付款节点、开票节点、验收节点、扣缴义务发生时间是四个
 不同的时点，② 该按哪一个问，看这张清单上有几个节点，本层不判那个时点上政策是什么。
 
@@ -205,8 +205,8 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
 - **立法过程文件**：判据只看题面用词（`tax_analyze.LEGISLATIVE_STAGES`），不占主依据，草案标明是转述。
 - **研发费用加计扣除／高企认定**：另读 `subskills/R&D-Expenses/`——算分、归集与三套口径隔离的领域
   手册，**不是检索源**；它引的政策原文仍回 ③ 取、进 ⑧ 定级。
-- **法院判决与复议决定**：这一层本仓库未接入，两站的墙记在 `search_source/rmfyalk/` 与
-  `search_source/wenshu/`。要司法裁判口径而库里只有查处通报时，答案必须写明这一层缺失
+- **自查缺口与整改闭环**（想知道还缺哪份材料、要制度条文）：走 `subskills/tax-risk/`——体检域四引擎与共置的领域手册，**不是检索源**；取数仍回 ③④，定级仍回 ⑧。
+- **法院判决与复议决定**：这一层本仓库未接入，两站的墙记在 `search_source/rmfyalk/` 与 `search_source/wenshu/`。要司法裁判口径而库里只有查处通报时，答案必须写明这一层缺失
   （`tax_cases.LIMITATIONS`），**不得**拿通报冒充判决，也不得把接口的 `code=401`／`code=9`
   说成"库里没有这份文书"（判据 `tax_http.require_court_ok`）。
 
@@ -277,22 +277,22 @@ tax_cases.py "<主题>" --element <争议要素>`）。类案是**支持层不�
 政策作出，用于本题前要按目标年度重验。
 四条模块线在本节只报触发条件、命令与落点，每格取什么值、缺格怎么写都在
 `references/output_templates.md` 对应式里（各线的状态值域与缺格留痕都在那边，代码也会校验）：
-- **稽查模拟**（对手视角：检查人员会怎么问、对方要哪份材料）：`python scripts/tax_inspect.py --list` 看检查域
+- **稽查模拟**（对手视角：检查人员会怎么问、对方要哪份材料）：`python subskills/tax-risk/scripts/tax_inspect.py --list` 看检查域
   再取问询单元；已有的回答必须用 `--answers` 传进去，一致性核对只取 `一致/矛盾/缺一边/未取数` 四值，做成单边
   写成「一致」脚本不会纠正。落点「稽查模拟问询式」；这一层不预测稽查结果（⑦ 第 11 条）。
-- **内控生成**（缺口已盘出、要的是以后不再缺）：`python scripts/tax_control.py --diagnosis gaps.json`
+- **内控生成**（缺口已盘出、要的是以后不再缺）：`python subskills/tax-risk/scripts/tax_control.py --diagnosis gaps.json`
   收上一轮整个输出；一条缺口与假设都不给时拒生成（`tax_control.NeedsDiagnosis`），只要通用模板须
   用 `--assume` 写明假设。落点是六段式的「制度与流程」条件块，不新增输出形态：九格含保存期限，
   缺任一格或破了覆盖底线，`tax_control.validate` 载入时就报错（那两张注册表要一起扩）。
-- **账套巡检**（账上有结构化行）：先 `python scripts/tax_ledger.py --pending` 取参数工作清单
+- **账套巡检**（账上有结构化行）：先 `python subskills/tax-risk/scripts/tax_ledger.py --pending` 取参数工作清单
   交 ③。参数没检回、或检回没给来源的整条不执行记『待核』；判不动的三种成因各有各的动作，
   都不写成「通过」，也不许借邻近档顶位（⑦ 第 26 条）。落点「风险自检专用输出」的账套巡检条件块，
   八格与状态值域以那一节为准，不新增第 10 种形态。
-- **多合同受理**（一次交来几份合同，或判「合同写的与实际做的是否同一件事」）：先 `python scripts/
-  tax_intake.py --blank` 出九维度 × 要素 × 五件套那张表，抽取的每条都要带『文件／位置／摘录』三格出处；
+- **多合同受理**（一次交来几份合同，或判「合同写的与实际做的是否同一件事」）：先 `python
+  subskills/tax-risk/scripts/tax_intake.py --blank` 出九维度 × 要素 × 五件套那张表，抽取的每条都要带『文件／位置／摘录』三格出处；
   合同链只到候选，`--confirm <边代号>` 才转已确认、替代边按要素落位，没有『整份失效』判定；对账按
   判断单元逐条比，『无法确认』落成证据缺口三类。落点同一式的多合同受理条件块，不新增第 10 种形态。
-- **整体体检**（一次交来多类材料，要体检报告与整改闭环）：先跑 `python scripts/checkup.py --manifest m.json`
+- **整体体检**（一次交来多类材料，要体检报告与整改闭环）：先跑 `python subskills/tax-risk/scripts/checkup.py --manifest m.json`
   出「哪几块现在能跑、缺的交给谁」（钉 ⑦ 第 25 条），再按上面四条模块线串跑受理→巡检→问询→整改；落点是四个既有条件块＋「风险自检专用输出」主格，
   **不新增第 10 种形态**，条目各判各的不折合总分（⑦ 第 28 条）。单类材料仍走对应那条线。
 

@@ -745,6 +745,13 @@ def pointer_docs() -> dict:
     if src.is_dir():
         for sub in sorted(src.glob("*/")):
             files += sorted(sub.glob("*.py"))
+    # 3.65.0：体检域共置进 subskills/tax-risk/scripts/ 之后，那五枚 .py 同样写子技能
+    # 指针（引擎自己的用法串、注册表路径）。理由与上面那段同源——不收进来，搬一次
+    # 就让这批指针脱离检查。
+    sub2 = ROOT / "subskills"
+    if sub2.is_dir():
+        for sub in sorted(sub2.glob("*/scripts/")):
+            files += sorted(sub.glob("*.py"))
     for base in DOC_ROOTS:
         files += sorted(base.glob("*/SKILL.md")) + sorted(base.glob("*/NOTE.md"))
     return {f.relative_to(ROOT).as_posix(): f.read_text(encoding="utf-8") for f in files}
@@ -972,7 +979,7 @@ class TestSubskillPointers(unittest.TestCase):
 
 
 class TestCheckupWiring(unittest.TestCase):
-    """⑥ 的「整体体检」是一条编排线，它说的四块必须与 `scripts/checkup.py` 真输出的一致。
+    """⑥ 的「整体体检」是一条编排线，它说的四块必须与 `subskills/tax-risk/scripts/checkup.py` 真输出的一致。
 
     这条线是 3.63.2 新加的，两边都是文字：SKILL ⑥ 那五行说「串跑受理→巡检→问询→整改、
     落点是四个既有条件块」，脚本 `plan()` 输出四步的 `环节`/`module`/`command`/`landing`。
@@ -1044,10 +1051,14 @@ class TestCheckupWiring(unittest.TestCase):
                 for cmd in (row.get("command"), row.get("next_command")):
                     if not cmd:
                         continue
-                    m = re.search(r"scripts/([a-z_]+\.py)(.*)", cmd)
+                    # 3.65.0：四引擎与 checkup 共置进 subskills/tax-risk/scripts/，
+                    # 命令行里的路径跟着搬；这里两处基址都认，漏改哪一侧都会红。
+                    m = re.search(r"(?:subskills/tax-risk/|)scripts/([a-z_]+\.py)(.*)", cmd)
                     self.assertTrue(m, "命令行认不出来：%s" % cmd)
                     name, rest = m.group(1), m.group(2)
-                    path = ROOT / "scripts" / name
+                    path = ROOT / "subskills" / "tax-risk" / "scripts" / name
+                    if not path.exists():
+                        path = ROOT / "scripts" / name
                     self.assertTrue(path.exists(), "命令行指向不存在的脚本：%s" % name)
                     flags = re.findall(r"--[a-z-]+", rest)
                     text = path.read_text(encoding="utf-8")

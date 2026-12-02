@@ -29,10 +29,10 @@
 回 ⑧ 按观察时点重查，已废止的规定只能用于说明沿革（SKILL ⑦ 第 7 条）。
 
 用法：
-    python scripts/tax_intake.py --list
-    python scripts/tax_intake.py --blank > intake.json
-    python scripts/tax_intake.py --intake intake.json
-    python scripts/tax_intake.py --reconcile intake.json --confirm E1 --dimension C4
+    python subskills/tax-risk/scripts/tax_intake.py --list
+    python subskills/tax-risk/scripts/tax_intake.py --blank > intake.json
+    python subskills/tax-risk/scripts/tax_intake.py --intake intake.json
+    python subskills/tax-risk/scripts/tax_intake.py --reconcile intake.json --confirm E1 --dimension C4
 """
 
 import argparse
@@ -42,6 +42,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# 3.65.0 共置进 subskills/tax-risk/scripts/ 之后，母技能 `scripts/` 里的共享层
+# （tax_srcpath/tax_analyze/tax_calc/…）不再是同目录件。这一行必须在
+# `import tax_srcpath` 之前——引导层自己还得先被找得到（鸡生蛋）。
+# HERE.parents: [0]=tax-risk、[1]=subskills、[2]=仓库根。
+sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 
 # 3.62.62：七枚源专属脚本搬进 search_source/<源>/ 后，本文件里 `import tax_shui5`
 # 这类扁平写法要靠引导层才找得到。引导层只挂一次（幂等），路径按本文件位置算，
@@ -281,7 +286,7 @@ def validate(reg: dict) -> None:
             _scan_no_digits(d[field], f"注册表『{where}』", field)
         if not any(d["风险指标落点"] in s and "风险指标" in s for s in sections):
             raise ValueError(f"{where} 的『风险指标落点』「{d['风险指标落点']}」在 "
-                             f"references/tax_risk_framework.md 里没有对应小节：落点指不到人，"
+                             f"subskills/tax-risk/references/tax_risk_framework.md 里没有对应小节：落点指不到人，"
                              f"差异条目就喂不进那一层")
         _flag(d["税务含义"], where, "税务含义",
               tax_inspect.PREDICTION_PHRASES, "稽查结果预测")
@@ -960,8 +965,8 @@ def reconcile(doc: dict, confirmed=(), dims=(), reg: dict = None) -> dict:
                  "不适用维度": na, "被替代而未采信的条款": superseded_rows},
         "触发时点清单": time_points(contracts, dropped),
         "边界": ("本层判的是合同写的那一格与做过的那一格对不对得上，不判这笔业务该缴多少、"
-                 "也不预测检查结果；差异条目交给 references/tax_risk_framework.md 与 "
-                 "scripts/tax_cases.py，无法确认落成 scripts/tax_inspect.py 的证据缺口那一类"
+                 "也不预测检查结果；差异条目交给 subskills/tax-risk/references/tax_risk_framework.md 与 "
+                 "scripts/tax_cases.py，无法确认落成 subskills/tax-risk/scripts/tax_inspect.py 的证据缺口那一类"
                  "（可直接喂 `--answers`）。替代按要素落位：一条已确认的替代边只作废它在后一份"
                  "合同里也有记录的那几条要素，其余条款仍从原合同采信，没有『整份失效』这种判定。"
                  "等级不在本层：风险等级落在「风险自检专用输出」那一式里判。"
@@ -1097,7 +1102,7 @@ def render(out: dict) -> str:
             if r["依据链"]:
                 L.append(f"      依据链：{'；'.join(r['依据链'])}")
     if out["证据缺口"]:
-        L.append("\n落成稽查层那一类的证据缺口（可直接喂 `scripts/tax_inspect.py --answers`）：")
+        L.append("\n落成稽查层那一类的证据缺口（可直接喂 `subskills/tax-risk/scripts/tax_inspect.py --answers`）：")
         for g in out["证据缺口"]:
             L.append(f"  [{g['类']}] {g['对象']}")
         L.append("  按类：" + "｜".join(f"{k} {v}" for k, v in out["证据缺口按类"].items()))

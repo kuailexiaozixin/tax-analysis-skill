@@ -31,6 +31,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = ROOT / "scripts"
 SOURCE_DIR = ROOT / "search_source"
+SUBSKILLS_DIR = ROOT / "subskills"
 
 
 def source_dirs():
@@ -49,13 +50,31 @@ def source_dirs():
     return out
 
 
+def subskill_script_dirs():
+    """业务子技能里装了 .py 的 scripts/ 目录（3.65.0 起：subskills/tax-risk/scripts）。
+
+    口径与 source_dirs() 同形：只收真放了 .py 的 `subskills/<名>/scripts/`，
+    纯文档子技能（R&D-Expenses、tax-preference 这类没有 scripts/ 子目录的）
+    天然不匹配，不误伤。目录不在就跳过（扁平快照里 no-op）。
+    """
+    if not SUBSKILLS_DIR.is_dir():
+        return []
+    out = []
+    for sub in sorted(SUBSKILLS_DIR.iterdir()):
+        scripts = sub / "scripts"
+        if scripts.is_dir() and any(scripts.glob("*.py")):
+            out.append(scripts)
+    return out
+
+
 def desired_path():
     """本次该挂上的目录清单（已按导入优先级排好）。
 
     scripts/ 放最前：`tax_http` / `tax_cache` / `tax_browser` 这些共享层
-    只有这一处来源，且入口脚本自己也在这一层。
+    只有这一处来源，且入口脚本自己也在这一层。搜索源目录与子技能脚本目录
+    随后；子技能里的引擎还 import 母侧共享层，所以 scripts/ 必须在最前。
     """
-    return [SCRIPTS_DIR] + source_dirs()
+    return [SCRIPTS_DIR] + source_dirs() + subskill_script_dirs()
 
 
 def install(extra=()):

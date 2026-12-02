@@ -17,10 +17,10 @@
 到那一格也不写成「没有发生」（SKILL ⑦ 第 25 条）。
 
 用法：
-    python scripts/tax_ledger.py --list
-    python scripts/tax_ledger.py --pending
-    python scripts/tax_ledger.py --ledger ledger.json --params params.json
-    python scripts/tax_ledger.py --ledger ledger.json --params params.json \\
+    python subskills/tax-risk/scripts/tax_ledger.py --list
+    python subskills/tax-risk/scripts/tax_ledger.py --pending
+    python subskills/tax-risk/scripts/tax_ledger.py --ledger ledger.json --params params.json
+    python subskills/tax-risk/scripts/tax_ledger.py --ledger ledger.json --params params.json \\
         --rule VAT03 --tolerance 0.005 --json
 
 账套文件形如 {"行": [{"行号": 12, "科目": "管理费用—业务招待费", "金额": 380000,
@@ -42,6 +42,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+# 3.65.0 共置：留在母技能 `scripts/` 的 tax_calc / tax_coverage 不再是同目录件，
+# 这里直接挂母侧目录（tax_inspect 是同目录兄弟，上一行已够到）。
+sys.path.insert(0, str(HERE.parents[2] / "scripts"))
 
 import tax_calc        # noqa: E402
 import tax_coverage    # noqa: E402
@@ -932,9 +935,9 @@ def main(argv=None):
     if not args.ledger:
         print(json.dumps({
             "error": "没给账套就不巡检：这一层不拿题面推断账上的数",
-            "先跑": "python scripts/tax_ledger.py --pending"
+            "先跑": "python subskills/tax-risk/scripts/tax_ledger.py --pending"
                     "     # 拿取数工作清单，交给 ③ 逐条检回现行值与来源",
-            "再跑": "python scripts/tax_ledger.py --ledger ledger.json --params params.json",
+            "再跑": "python subskills/tax-risk/scripts/tax_ledger.py --ledger ledger.json --params params.json",
             "账套形态": '{"行": [{"行号": 1, "科目": "…", "金额": 0, …}]}',
         }, ensure_ascii=False, indent=1))
         return 2

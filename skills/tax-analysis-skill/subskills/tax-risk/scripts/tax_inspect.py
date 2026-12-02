@@ -13,7 +13,7 @@
   · 不由缺项反推结论：本次没问到的要点全部列进「未询问」，覆盖判 `partial`。
     "没问"与"问了没查出问题"是两件事，写成后者就是把没做说成做过。
 
-判据来自 `data/inspection_domains.json`（七个检查域、22 个检查要点，按事项切而不
+判据来自 `subskills/tax-risk/data/inspection_domains.json`（七个检查域、22 个检查要点，按事项切而不
 按税种切，所以同一处工时划分会同时出现在加计扣除、高企认定与个税薪金三路）。缺口只有
 三类（`GAP_TYPES`）：缺材料／材料矛盾／政策口径不清。第三类的处置不是由企业自选口径，
 而是回 ⑧ 定级与 ⑨ 类案查现行口径，这一句随缺口一起输出。
@@ -23,10 +23,10 @@
 逐条扫表里的整改动作；命中就报错，而不是等输出里冒出来再靠人眼抓。
 
 用法：
-    python scripts/tax_inspect.py --list
-    python scripts/tax_inspect.py --domain D1 --domain D2 --answers ans.json
-    python scripts/tax_inspect.py --scenario 增值税进项税额抵扣 --json
-    python scripts/tax_inspect.py --signal 混岗 --tolerance 0.005
+    python subskills/tax-risk/scripts/tax_inspect.py --list
+    python subskills/tax-risk/scripts/tax_inspect.py --domain D1 --domain D2 --answers ans.json
+    python subskills/tax-risk/scripts/tax_inspect.py --scenario 增值税进项税额抵扣 --json
+    python subskills/tax-risk/scripts/tax_inspect.py --signal 混岗 --tolerance 0.005
 
 ans.json 形如 {"D1-1": {"回答": "…", "材料": ["工时记录"], "数值":
 {"工时表研发工时合计": 1200, "费用分摊计算表的研发工时合计": 1150},

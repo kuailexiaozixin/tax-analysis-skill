@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""稽查模拟模块 `scripts/tax_inspect.py` 的离线用例。不联网、不调模型。
+"""稽查模拟模块 `subskills/tax-risk/scripts/tax_inspect.py` 的离线用例。不联网、不调模型。
 
 守的是六类失效路径，每类都带一条"打不红就是用例空了"的变异自检：
 
@@ -28,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "subskills" / "tax-risk" / "scripts"))
 sys.path.insert(0, str(ROOT))
 
 for _s in (sys.stdout, sys.stderr):
@@ -40,7 +41,7 @@ REG = tax_inspect.load()
 SKILL = (ROOT / "SKILL.md").read_text(encoding="utf-8")
 TEMPLATES = (ROOT / "references" / "output_templates.md").read_text(encoding="utf-8")
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-FRAMEWORK = (ROOT / "references" / "tax_risk_framework.md").read_text(encoding="utf-8")
+FRAMEWORK = (ROOT / "subskills" / "tax-risk" / "references" / "tax_risk_framework.md").read_text(encoding="utf-8")
 
 ALL_POINTS = tax_inspect.points(REG)
 BY_CODE = {pt["代号"]: (d, pt) for d, pt in ALL_POINTS}
@@ -464,7 +465,7 @@ class TestRender(unittest.TestCase):
 
 class TestCli(unittest.TestCase):
     def run_cli(self, *argv):
-        return subprocess.run([sys.executable, str(ROOT / "scripts" / "tax_inspect.py"),
+        return subprocess.run([sys.executable, str(ROOT / "subskills" / "tax-risk" / "scripts" / "tax_inspect.py"),
                                *argv], capture_output=True, text=True, encoding="utf-8")
 
     def test_list_shows_domains_points_and_the_value_domains(self):
@@ -506,7 +507,7 @@ class TestDocsShareTheImplementation(unittest.TestCase):
     """文档与本表说同一件事；漂了就报红，而不是各说各话。"""
 
     def test_skill_routes_to_the_module(self):
-        self.assertIn("scripts/tax_inspect.py", SKILL)
+        self.assertIn("subskills/tax-risk/scripts/tax_inspect.py", SKILL)
         self.assertIn("稽查模拟问询式", SKILL)
 
     def test_output_templates_define_the_question_shape(self):

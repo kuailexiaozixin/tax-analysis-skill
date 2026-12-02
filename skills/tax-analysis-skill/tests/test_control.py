@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""内控生成模块 `scripts/tax_control.py` 的离线用例。不联网、不调模型。
+"""内控生成模块 `subskills/tax-risk/scripts/tax_control.py` 的离线用例。不联网、不调模型。
 
 守的是七类失效路径，每类都带一条"打不红就是用例空了"的变异自检：
 
@@ -39,6 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "subskills" / "tax-risk" / "scripts"))
 
 import tax_control  # noqa: E402
 import tax_inspect  # noqa: E402
@@ -48,7 +49,7 @@ SKILL = ROOT / "SKILL.md"
 TPL = ROOT / "references" / "output_templates.md"
 DEFECTS = ROOT / "references" / "source_defects.md"
 README = ROOT / "README.md"
-REGISTRY = ROOT / "data" / "control_activities.json"
+REGISTRY = ROOT / "subskills" / "tax-risk" / "data" / "control_activities.json"
 
 GAPS = list(tax_inspect.GAP_TYPES)
 
@@ -605,7 +606,7 @@ class TestRender(unittest.TestCase):
 
 class TestCli(unittest.TestCase):
     def run_cli(self, *args):
-        return subprocess.run([sys.executable, str(ROOT / "scripts" / "tax_control.py"),
+        return subprocess.run([sys.executable, str(ROOT / "subskills" / "tax-risk" / "scripts" / "tax_control.py"),
                                *args], capture_output=True, text=True,
                               encoding="utf-8", errors="replace", cwd=str(ROOT))
 
@@ -659,8 +660,8 @@ class TestDocHooks(unittest.TestCase):
             if "tax_control.py" in line and line.startswith("|"):
                 break
         else:
-            self.fail("SKILL 快速索引里没有 `scripts/tax_control.py` 那一行")
-        self.assertIn("data/control_activities.json", line)
+            self.fail("SKILL 快速索引里没有 `subskills/tax-risk/scripts/tax_control.py` 那一行")
+        self.assertIn("subskills/tax-risk/data/control_activities.json", line)
         self.assertIn("⑥ 前", line)
 
     def test_section_6_names_the_module_and_no_new_form(self):
@@ -721,7 +722,7 @@ class TestDocHooks(unittest.TestCase):
         for sym in ("intake", "matches", "pick", "validate", "NeedsDiagnosis",
                     "FORBIDDEN_REMEDIATION", "PREDICTION_PHRASES"):
             self.assertIn(sym, row, "归属行少了 %s" % sym)
-        self.assertIn("data/control_activities.json", row)
+        self.assertIn("subskills/tax-risk/data/control_activities.json", row)
         self.assertIn("tests/test_control.py", row)
         self.assertIn("tax_control.RETENTION_RE", md, "边界那一节没写保存期限的判据")
         self.assertIn("内控生成的覆盖面", md, "边界那一节没写这一层的覆盖面")

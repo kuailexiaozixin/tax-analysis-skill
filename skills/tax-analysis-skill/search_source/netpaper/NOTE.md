@@ -117,14 +117,17 @@
 - 取一天整版：`python scripts/tax_paper.py --date 2026-11-24 --edition 6`；对照缓存复用看输出里的 `network` 与 `_from_cache`，`pdf_url` 那一枚一并看。
 - 关键词扫版：`python scripts/tax_paper.py "虚开" --days 10 --editions 6,7`。
 - 出报日历：`python scripts/tax_paper.py --list-days --from 2026-11-16 --to 2026-11-24`；它现在走 `period.xml`，要验兜底就把清单打成非 200 再看请求数是否回到逐日。
-- 期次清单本身：`curl https://www.ctaxnews.net.cn/paper/pc/layout/202611/period.xml`（判据＝`<period_date>` 子元素枚数与逐日扫出的 200 天数相等；本轮 16＝15+11-27）。
+- 期次清单本身：`curl https://www.ctaxnews.net.cn/paper/pc/layout/202611/period.xml`（判据＝`<period_date>` 子元素枚数与逐日扫出的 200 天数相等；2026-11-26 那轮 16＝15+11-27，2026-12-02 复看已是 17 枚——站点后补了 11-30，见第三节）。
 - 整版 PDF 那一层：现读版面页 `data-url` 枚数（要 24/24 才叫没改版）、只发 HEAD 或首段字节验魔数，**不要默认全量下**（一版到 5MB）；页面文案「您没有下载权限」不计入失败。判据走 `tax_paper._http_get`（第三节末与第二节那条 charset 坑）。
 - 检索接口是否复活：照第一节第三行那五种打法重打一次；接口通了，`search_paper` 就该改成先问站内、扫版面退为兜底。
-- 第四节那套重叠裁定的复跑打法（2026-12-02 用的是四枚一次性探针，都在仓外
-  `.tmp-inspect\`，netpaper 至今没有常驻探针件）：①版面页取样＝取
-  `/paper/pc/layout/YYYYMM/DD/node_NN.html`，读 `<a class="td*">` 锚文本当标题、
-  排掉「…图一」占位（一天三版三发）；②三式检索＝`q=` 原样带标点配 `match=title`／
-  `q=` 整串／`q=` 前 12 字（`.com.cn` 那侧走 `tax_ctax` 生产路径，别手写 GET）；
-  ③专名反证＝六枚长词配出报窗全文检索，看 `total=0` 与那句出口话术；④判据＝
-  去空白与中文标点后标题字面互相包含。一轮约 67＋9 发。
+- 第四节那套重叠裁定现在有常驻探针件：`python search_source/netpaper/probe_netpaper.py`
+  （全项 **84** 发，`--items 2` 单跑重叠、`--days`／`--editions` 换样本，
+  `--out <仓外路径>` 才落逐枚读数——默认只打屏，与其余六源的探针一致）。四项＝
+  ①版面页取样（读 `<a href="…content_<数字>.html">` 的锚文本当标题、排掉「…图一」
+  占位；一天三版三发）；②三式检索（A 整题配 `match=title`／C 前 12 字配 `match=content`／
+  两式都空才补 B 整串；`.com.cn` 那侧一律走 `tax_ctax.search_ctax` 生产路径，
+  别手写 GET——直接 GET 那个口已死，见第一节）；③专名反证（六枚长词配出报窗，
+  看 `total=0` 与那句出口话术）；④期次清单。判据在探针里重算 NOTE 那三条：
+  **总命中率、按版次拆开、A/C 分歧枚数**——只看总命中率会把「头版重叠高、专刊版
+  全独占」这个结构折掉（同 `tabList` 那枚被段级取样折掉的老毛病）。
 - 外部线索的教训留档：GitHub `blueadark/tax2.0` 那条硬编 `/paper/pc/layout/202604/node_03.html` 缺日段实测 404，它写的 chinatax 正则 `content/\d+\.html` 与真实形状 `/c5253027/content.html` 不匹配。**外部项目的地址与正则一律实测再抄。**

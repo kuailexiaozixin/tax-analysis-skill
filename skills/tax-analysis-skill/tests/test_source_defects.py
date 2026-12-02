@@ -7283,6 +7283,116 @@ class TestShui5ProbeItemCount(unittest.TestCase):
         self.assertNotEqual(sites, stated, "NOTE 手改一个数，尺看不出来")
 
 
+# ── netpaper 探针的请求账：能推的那几档从常量推，总数不许手抄（3.64.15）──────
+NET_PROBE = ROOT / "search_source" / "netpaper" / "probe_netpaper.py"
+NET_NOTE = ROOT / "search_source" / "netpaper" / "NOTE.md"
+NET_SKILL = ROOT / "search_source" / "netpaper" / "SKILL.md"
+
+
+def _net_consts(src):
+    """取探针源码里的字面常量（`COST`/`DAYS`/`EDITIONS`/`PROPER_NOUNS`/
+    `NOUNS_NOWINDOW`/`MONTHS`）。取不到任何一枚都交回 None——改名要红。"""
+    want = ("COST", "DAYS", "EDITIONS", "PROPER_NOUNS", "NOUNS_NOWINDOW", "MONTHS")
+    tree = ast.parse(src)
+    got = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                and isinstance(node.targets[0], ast.Name) \
+                and node.targets[0].id in want:
+            try:
+                got[node.targets[0].id] = ast.literal_eval(node.value)
+            except (ValueError, SyntaxError):
+                pass
+    return got if all(k in got for k in want) else None
+
+
+def _net_derived(consts):
+    """能由样本常量推出的那三档应发数。第 2 项推不出——它随当天可比标题枚数浮动，
+    所以源码里那句「差额不是失败」与末尾对账才是它的闸，这里不假装能算。"""
+    return {1: len(consts["DAYS"]) * len(consts["EDITIONS"]),
+            3: len(consts["PROPER_NOUNS"]) + consts["NOUNS_NOWINDOW"],
+            4: len(consts["MONTHS"])}
+
+
+class TestNetpaperProbeCost(unittest.TestCase):
+    """探针声明的每一项请求数，要么从代码里的样本常量推出来，要么写明推不出。
+
+    3.64.15 立这枚的因由：netpaper 的重叠裁定原来是四枚仓外一次性探针，读数抄进
+    NOTE 之后再没人核过；本轮落成常驻件时手写过一版凭记忆的形状（版面页那档
+    编了 `TP.TIMEOUT` 这类不存在的名字）。把能推的档逼成从常量算，改名、换样本
+    而忘记改数，就当场红。
+    """
+
+    def test_the_derivable_items_follow_the_sample_constants(self):
+        self.assertTrue(NET_PROBE.exists(), "探针文件不在：%s" % NET_PROBE)
+        consts = _net_consts(NET_PROBE.read_text(encoding="utf-8"))
+        self.assertIsNotNone(consts,
+                             "探针里那六枚字面常量缺了，改名等于把账拆了")
+        for item, need in _net_derived(consts).items():
+            with self.subTest(item=item):
+                self.assertEqual(
+                    need, consts["COST"][item],
+                    "第 %d 项声明 %d 发，按样本常量应是 %d 发——"
+                    "换样本没跟着改数" % (item, consts["COST"][item], need))
+
+    def test_the_total_is_stated_the_same_everywhere(self):
+        """四处「全项 N」必须是同一个数，且等于源码里 `COST` 的求和。
+
+        逐枚按句子锚取（不做全局正则）：NOTE 与 README 里另有带日期口径的历史
+        发数，那些是有意留档，不该被这条扫进来。
+        """
+        consts = _net_consts(NET_PROBE.read_text(encoding="utf-8"))
+        self.assertIsNotNone(consts, "取不到 `COST`，总数无从核对")
+        total = sum(consts["COST"].values())
+
+        def one(path, pat, where):
+            text = path.read_text(encoding="utf-8")
+            got = re.findall(pat, text, re.M)
+            self.assertEqual(1, len(got),
+                             "%s 里的全项发数读到 %s，预期恰一处——句子改了形或漏改"
+                             % (where, got))
+            return int(got[0])
+
+        seen = [one(NET_PROBE, r"全项约 (\d+) 个请求", "probe docstring"),
+                one(NET_NOTE, r"全项 \*\*(\d+)\*\* 发", "netpaper NOTE 第五节"),
+                one(NET_SKILL, r"全项约 (\d+) 发", "netpaper SKILL"),
+                one(ROOT / "README.md", r"复测探针四项 (\d+) 发", "README 目录树")]
+        self.assertEqual([total] * 4, seen,
+                         "四处全项发数与 `COST` 求和（%d）对不上：%s" % (total, seen))
+
+    def test_adding_a_sample_day_without_editing_the_cost_is_caught(self):
+        # 反证：样本多一天而 `COST` 不动 ⇒ 第一档必须对不上（否则上面那枚是恒等式）
+        src = NET_PROBE.read_text(encoding="utf-8")
+        anchor = 'DAYS = ("2026-11-24", "2026-12-01")'
+        self.assertEqual(1, src.count(anchor), "注入锚没命中，反证不成立")
+        grown = src.replace(anchor,
+                            'DAYS = ("2026-11-24", "2026-12-01", "2026-12-02")', 1)
+        consts = _net_consts(grown)
+        self.assertIsNotNone(consts, "注入后取不到常量")
+        self.assertNotEqual(consts["COST"][1], _net_derived(consts)[1],
+                            "样本加一天而声明数照抄得出同一个数——这枚判据是假的")
+
+    def test_a_hand_edited_note_number_is_caught(self):
+        # 反证：代码没动而 NOTE 把总数改错 ⇒ 四处同一个数这条要红。
+        # 判据本体要跑在**注入后的语料**上（四处各按句子锚取、再与 `COST` 求和比），
+        # 不是拿被改文本和自己比——那叫恒真。
+        consts = _net_consts(NET_PROBE.read_text(encoding="utf-8"))
+        total = sum(consts["COST"].values())
+
+        def seen(note_text):
+            return [int(re.findall(r"全项约 (\d+) 个请求", NET_PROBE.read_text(encoding="utf-8"))[0]),
+                    int(re.findall(r"全项 \*\*(\d+)\*\* 发", note_text)[0]),
+                    int(re.findall(r"全项约 (\d+) 发", NET_SKILL.read_text(encoding="utf-8"))[0]),
+                    int(re.findall(r"复测探针四项 (\d+) 发", (ROOT / "README.md").read_text(encoding="utf-8"))[0])]
+
+        note = NET_NOTE.read_text(encoding="utf-8")
+        self.assertEqual([total] * 4, seen(note), "原样语料就该四处等于 COST 求和")
+        wrong = note.replace("全项 **%d** 发" % total, "全项 **%d** 发" % (total - 1), 1)
+        self.assertNotEqual(note, wrong, "改数锚没命中，反证不成立")
+        self.assertNotEqual([total] * 4, seen(wrong),
+                            "NOTE 手改一个数，四处同一个数这条判据看不出来")
+
+
 # ── flk 的 total 随参数换值：回显不许把它当命中数或可达页数 ──────────────────
 class _NoCache:
     def _key(self, *parts):

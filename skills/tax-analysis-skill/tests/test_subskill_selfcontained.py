@@ -1104,7 +1104,9 @@ class TestMaoDocsShapes(unittest.TestCase):
 # `subskills/*/*.py`，含探针）量到的是**两条边、三处语句**：
 #   fgk/tax_fgk.py:82   from tax_web_search import (…10 枚名字…) → chinatax
 #   shui5/tax_shui5.py:112 与 shui5/probe_shui5.py:210  from tax_sogou import sogou_search → sogou
-# 这两条边本批没拆：`search_source/chinatax/SKILL.md` 的「命令依赖」那节写着不搬的
+# 3.64.15 落成常驻 `netpaper/probe_netpaper.py` 时添了第三条：那枚探针要同时打数字报
+# 与中国税网两侧（重叠裁定比的就是这两侧），所以 `import tax_ctax` → ctaxnews。
+# 这三条边本批都没拆：`search_source/chinatax/SKILL.md` 的「命令依赖」那节写着不搬的
 # 理由（那几枚模块不只服务这一域，搬进子技能就要在两边各维护一份实现）。所以这一层
 # 不承诺「零交叉 import」，钉的是**交叉必须可清点、有登记、且带上声明**：单独把 fgk
 # 分发出去的人手上没有 chinatax 那本子技能，文档不写清他就不知道这份脚本为什么起不来。
@@ -1113,6 +1115,7 @@ class TestMaoDocsShapes(unittest.TestCase):
 CROSS_IMPORT_EDGES = {
     ("fgk", "chinatax", "tax_web_search"),
     ("shui5", "sogou", "tax_sogou"),
+    ("netpaper", "ctaxnews", "tax_ctax"),
 }
 
 DYNAMIC_IMPORT_RE = re.compile(r"\b(?:importlib\.import_module|__import__)\s*\(")
@@ -1183,12 +1186,13 @@ class TestCrossSkillImports(unittest.TestCase):
 
     def test_the_corpus_is_the_whole_subskill_tree(self):
         """语料不能悄悄变空——空集会让「边集合与登记相等」恒真。"""
-        self.assertEqual(16, len(self.sources),
-                         "子技能 .py 枚数不再是 16，先重跑 AST 探针数一遍再动这条口径："
+        self.assertEqual(17, len(self.sources),
+                         "子技能 .py 枚数不再是 17，先重跑 AST 探针数一遍再动这条口径："
                          + ", ".join(rel for _d, _m, rel, _t in self.sources))
         rels = {rel for _d, _m, rel, _t in self.sources}
         for must in ("search_source/fgk/tax_fgk.py", "search_source/shui5/tax_shui5.py",
-                     "search_source/chinatax/tax_web_search.py", "search_source/sogou/tax_sogou.py"):
+                     "search_source/chinatax/tax_web_search.py", "search_source/sogou/tax_sogou.py",
+                     "search_source/netpaper/probe_netpaper.py"):
             self.assertIn(must, rels, "判据没扫到这份文件，边集合就是不可信的：%s" % must)
 
     def test_the_edges_are_exactly_the_registered_ones(self):

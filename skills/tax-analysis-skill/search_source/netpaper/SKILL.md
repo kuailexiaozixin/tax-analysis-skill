@@ -24,4 +24,5 @@ description: 中国税务报网络报（数字报，www.ctaxnews.net.cn）按日
 ## 命令依赖
 
 - `python scripts/tax_paper.py --help`
+- 复测这一节的读数：`python search_source/netpaper/probe_netpaper.py`（全项约 84 发，只读、零模型；四项判据与打法在 `search_source/netpaper/NOTE.md` 第五节）。它比的是本报与中国税网两侧的重叠，所以那枚探针**同时依赖兄弟源**：`search_source/ctaxnews/tax_ctax.py`（检索一侧一律走 `tax_ctax.search_ctax` 生产路径，别手写 GET）——单独分发本源时，缺了 ctaxnews 那份子技能，探针起不来，`tax_paper.py` 本体不受影响。
 - 服务入口：`POST /api/paper`（`date` 与 `keyword` 二选一）；三仓侧 `tax-doc papers` / MCP 工具 `read_tax_paper`。

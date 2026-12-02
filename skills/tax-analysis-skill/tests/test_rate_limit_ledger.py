@@ -346,6 +346,38 @@ class TestProbeShapeLabels(unittest.TestCase):
         self.assertIn("wechat-read", self.probe.TARGETS)
         self.assertNotIn("sogou", self.probe.TARGETS)
 
+    def test_target_list_is_a_single_json_exit(self):
+        """探针目标清单必须只有一份，且是机器可读出口。
+
+        台账与 README 里“探针覆盖哪几枚入口”过去靠读 `TARGETS` 字典，脚本侧却
+        没有把这份清单打出来的命令；照着字典另抄一份就会出现两处漂移。这里钉
+        `--target-list` 一个出口：键集合恰是 `TARGETS.keys()`，且每条带
+        记录原话与 endpoint。
+        """
+        src = (ROOT / "tests" / "probe_rate_limit.py").read_text(encoding="utf-8")
+        self.assertIn('"--target-list"', src,
+                      "probe_rate_limit.py 没有 --target-list：目标清单没有单一出口")
+        payload = self.probe.target_list_payload()
+        self.assertEqual(sorted(self.probe.TARGETS), [r["target"] for r in payload],
+                         "目标清单的键与 TARGETS 不一致，照它抄会漂移")
+        for row in payload:
+            self.assertIn("record", row)
+            self.assertIn("endpoint", row)
+            self.assertNotIn("dry_shape", row)
+        encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        self.assertEqual(sorted(self.probe.TARGETS),
+                         [r["target"] for r in json.loads(encoded)],
+                         "JSON 往返后目标集合变了")
+
+    def test_target_and_target_list_are_not_both_required(self):
+        """`--target` 不能再写成必填：否则单给 `--target-list` 也会被 argparse 拒。"""
+        src = (ROOT / "tests" / "probe_rate_limit.py").read_text(encoding="utf-8")
+        head = src[src.index("def main():"):]
+        self.assertNotIn('ap.add_argument("--target", required=True', head,
+                         "--target 仍是必填，单独 --target-list 会被 argparse 提前拒")
+        self.assertIn('if not args.target:', head,
+                      "没有 --target 也没给 --target-list 时必须自己报错")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

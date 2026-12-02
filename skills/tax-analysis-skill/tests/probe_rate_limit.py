@@ -14,6 +14,7 @@
 用法：
     python tests/probe_rate_limit.py --target npc --burst 15 --threads 8 --per-thread 2
     python tests/probe_rate_limit.py --target fgk-list --dry-run   # 只看要发的请求，一个不发
+    python tests/probe_rate_limit.py --target-list                  # 只打目标清单（JSON），一个请求都不发
     python tests/probe_rate_limit.py --target sogou-mobile --burst 6 --threads 2 --per-thread 2
     python tests/probe_rate_limit.py --target yuanbao --dry-run
     python tests/probe_rate_limit.py --target yuanbao --burst 4 --threads 2 --per-thread 1
@@ -462,18 +463,42 @@ def report(target, key, burst, threads, per_thread, serial, concurrent, details,
             "result": " / ".join(f"{k}×{v}" for k, v in sorted(all_counts.items()))}
 
 
+def target_list_payload():
+    """把 `TARGETS` 变成一份可读的清单，供 `--target-list` 一 license 出口使用。
+
+    为什么不让调用方自己 import TARGETS：台账与文档要写“这枚探针覆盖哪几路”，
+    照字典另抄一份就会出现两处漂移。这里只给脚本要用的三列——目标名、记录原话、
+    入口，以及 dry-run 是否安全；`dry_shape` 是结构体（含 dict 值），打给脚本读
+    还要再解析，且它已在 `--target wechat-read --dry-run` 里现形。
+    """
+    return [{"target": key,
+             "record": target["record"],
+             "endpoint": target["endpoint"],
+             "dry_run_safe": bool(target.get("dry_run_safe", True))}
+            for key, target in sorted(TARGETS.items())]
+
+
 def main():
     ap = argparse.ArgumentParser(description="限流记录实测探针")
-    ap.add_argument("--target", required=True, choices=sorted(TARGETS))
+    ap.add_argument("--target", choices=sorted(TARGETS),
+                    help="要复测的入口；与 --target-list 二选一")
+    ap.add_argument("--target-list", action="store_true",
+                    help="只打出 TARGETS 清单（JSON），一个请求都不发")
     ap.add_argument("--burst", type=int, default=15, help="串行连发次数（0 间隔）")
     ap.add_argument("--threads", type=int, default=8, help="并发线程数")
     ap.add_argument("--per-thread", type=int, default=2, help="每线程请求数")
     ap.add_argument("--dry-run", action="store_true",
                     help="只打印抓到的请求形状，一个请求都不发")
-    a = ap.parse_args()
+    args = ap.parse_args()
 
-    target = TARGETS[a.target]
-    if a.dry_run:
+    if args.target_list:
+        print(json.dumps(target_list_payload(), ensure_ascii=False, sort_keys=True))
+        return 0
+    if not args.target:
+        ap.error("除非 --target-list 打目标清单，否则必须给 --target")
+
+    target = TARGETS[args.target]
+    if args.dry_run:
         # 有的入口（正文那一路）必须先真检索一次才拿得到签名地址。dry-run 的承诺是
         # 「一个请求都不发」，所以这类入口改打印声明的形状，不去构造。
         if not target.get("dry_run_safe", True):
@@ -488,12 +513,12 @@ def main():
                 print(f"[dry-run] 将发 {method} {url}")
                 print(f"[dry-run] kwargs={ {k: str(v)[:200] for k, v in kwargs.items()} }")
             print(f"[dry-run] 可用入口 {len(plan)} 枚轮转")
-        print(f"[dry-run] 计划请求数：连发 {a.burst} + {a.threads} 线程 × {a.per_thread} "
-              f"= {a.burst + a.threads * a.per_thread}（上限 {MAX_REQUESTS}）")
+        print(f"[dry-run] 计划请求数：连发 {args.burst} + {args.threads} 线程 × {args.per_thread} "
+              f"= {args.burst + args.threads * args.per_thread}（上限 {MAX_REQUESTS}）")
         return 0
     call = target["build_call"]()
-    total, serial, concurrent, details, secs = run(target, call, a.burst, a.threads, a.per_thread)
-    return 1 if report(target, a.target, a.burst, a.threads, a.per_thread,
+    total, serial, concurrent, details, secs = run(target, call, args.burst, args.threads, args.per_thread)
+    return 1 if report(target, args.target, args.burst, args.threads, args.per_thread,
                        serial, concurrent, details, secs)["hit"] else 0
 
 

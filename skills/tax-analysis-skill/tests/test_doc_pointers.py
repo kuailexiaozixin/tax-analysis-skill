@@ -13,7 +13,7 @@ SKILL.md 那两种句式，README 与 `references/` 内部的指针全是空白�
 - 无扩展名的 `scripts/x` 与 `scripts/x.func` 形按路径名回查 `.py`。
 - 不算断链的三类：通配（含 `*`）、目录写法（以 `/` 结尾）、生成物前缀
   （`tests/results/`、`data/sync/`、`data/eval/` 是跑出来的缓存）。
-- 受检基线 511 枚（3.63.1 那轮立尺时 443，此后每批新增指针跟着涨；预检脚本报的 518
+- 受检基线 523 枚（3.63.1 那轮立尺时 443；3.65.1 把两棵子技能树改成递归扫，深处那 7 枚纳进来 511→520，再加 risk/references/commands.md 那份下层手册 520→523；预检脚本报的 518
   含被这三类跳过的写法）。
   新增指针要跟着涨，掉了要问为什么——这把尺只在「指针指向的文件不存在」时红，不校验内容。
 """
@@ -31,16 +31,38 @@ GENERATED_PREFIXES = ("tests/results/", "data/sync/", "data/eval/")
 
 
 def scanned_docs():
+    """扫描面：母技能三份 + 两棵子技能树**递归到任意深度**。
+
+    3.65.1 把 `subskills/*/*.md` 与 `search_source/*/*.md` 改成 `**`，起因是
+    3.65.0 把 `tax_risk_framework.md` 从 references/ 搬进
+    `subskills/tax-risk/references/` 之后，它里面的指针一条都不在面上——
+    与 3.63.3 那枚 `tabList` 同一族毛病：取样面按目录深度折样，「0 断链」
+    说的只是被扫到的那些文档。实测对账见 .tmp-inspect/nest659b.py：
+    整仓 235 份 md 共 561 枚路径指针，旧的浅口径只查得到 513 枚。
+    仓根那份未跟踪的交接稿（tax-risk-subskill-plan.md，23 枚旧路径）不在
+    这两棵树里，也不该在——它记的是搬之前的样子。
+    """
     docs = [ROOT / "README.md", ROOT / "SKILL.md"]
     docs += sorted((ROOT / "references").glob("*.md"))
-    docs += sorted(ROOT.glob("search_source/*/*.md"))
-    docs += sorted(ROOT.glob("subskills/*/*.md"))
-    return [d for d in docs if d.exists()]
+    docs += sorted(ROOT.glob("search_source/**/*.md"))
+    docs += sorted(ROOT.glob("subskills/**/*.md"))
+    return [d for d in docs if d.is_file()]
 
 
 def candidates(ref: str, doc: pathlib.Path):
-    """该指针允许的落点：仓根、本文档目录、以及 module.attr 回查出的 .py。"""
+    """该指针允许的落点：仓根、本文档目录、各级祖先目录、module.attr 回查的 .py。
+
+    祖先那一层是 3.65.1 补的：`subskills/R&D-Expenses/templates/01-regulations/`
+    里的模板写「制度方法论见 `references/rd-mgmt-methodology.md`」，那枚文件住在
+    **子技能根**的 references/ 下，不在模板自己那一层，也不在仓根。旧的 candidates
+    只试仓根与本文档目录，于是这类指针一纳入就全成假断链——先修解析口径再扩面。
+    与 `test_subskill_selfcontained.path_resolves` 同一套「先本地、再仓根」的判据。
+    """
     out = [ROOT / ref, doc.parent / ref]
+    for parent in doc.parents:
+        if parent == ROOT or parent == parent.parent:
+            break
+        out.append(parent / ref)
     tail = ref.rsplit("/", 1)[-1]
     if "." not in tail and "/" in ref:
         out.append(ROOT / (ref + ".py"))
@@ -92,6 +114,30 @@ class TestEveryPointerResolves(unittest.TestCase):
         finally:
             readme.write_bytes(original)
             self.assertEqual(readme.read_bytes(), original, "变异探针没还原干净")
+
+
+class TestSamplingFaceCoversNesting(unittest.TestCase):
+    def test_nested_doc_pointers_are_on_the_face(self):
+        """取样面必须递归到子技能深处——这条钉住 3.65.1 那次扩面不是空喊。
+
+        写法与另两枚变异自钉不同：不往仓里落临时文件，而是拿**真实存在**的
+        嵌套文档验三点——它在面上、它那条真指针按祖先口径解得到、同一位置
+        拼错一个字母就解不到。只验「面变大了」不验「深处真能报红」，
+        等于把盲区换个方向再留一次。
+        """
+        deep = ROOT / "subskills" / "R&D-Expenses" / "templates" / \
+            "01-regulations" / "internal-control-system.md"
+        self.assertTrue(deep.is_file(), "对照用的嵌套文档不在了，这条要跟着改")
+        self.assertIn(deep, scanned_docs(), "子技能深处的文档没进扫描面")
+        self.assertNotIn(deep, list(ROOT.glob("subskills/*/*.md")),
+                         "浅口径就能覆盖，这条取样盲区已经不存在——改这里没意义")
+        ref = "references/rd-mgmt-methodology.md"
+        self.assertTrue(any(c.exists() for c in candidates(ref, deep)),
+                        f"{deep.name} 写着「见 `{ref}`」，祖先口径解不到——"
+                        f"文件在子技能根，别把它读成断链")
+        self.assertFalse(any(c.exists() for c in candidates(
+            "references/rd-mgmt-methodologx.md", deep)),
+            "深处文档里拼错的指针没被查出来")
 
 
 class TestGateRunsThisFile(unittest.TestCase):

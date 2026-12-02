@@ -49,14 +49,41 @@ DOCS = (("SKILL.md", "README.md")
         + tuple("references/%s" % p.name for p in sorted(REFERENCES_DIR.glob("*.md")))
         + tuple("%s/%s/%s" % (base.name, p.parent.name, p.name)
                 for base in DOC_ROOTS
-                for p in sorted(base.glob("*/SKILL.md"))))
+                for p in sorted(base.glob("*/SKILL.md")))
+        # 3.65.1：子技能根的 references/<名>.md 也要收。3.65.0 给风险层写了下层
+        # 命令手册（五枚脚本 31 枚参数全表），上一版 DOCS 只收 `*/SKILL.md` 一层，
+        # 那份手册连同 `R&D-Expenses/references/hitech-scoring.md` 一起在尺外——
+        # 与「三段深脚本路径脱尺」同族：**表列了但没收，漏的那片永远绿**。
+        # NOTE.md 不收（读数台账、不写命令），与上一层同一个理由。
+        + tuple("%s/%s/%s" % (base.name, "/".join(p.relative_to(base).parts[:-1]), p.name)
+                for base in DOC_ROOTS
+                for p in sorted(base.glob("*/references/*.md"))))
 
 # 文档里形如  scripts/xxx.py "关键词" --flag 的命令；取到脚本路径与其后的同行文本。
 # 3.62.62 起源专属脚本住在 search_source/<源>/xxx.py，两种写法都得认。
+# 3.65.1：风险层五枚脚本住在 subskills/<域>/scripts/xxx.py（三段深），前缀表里
+# 少了这一种，那五枚命令的参数就**一条都不会被核对**，而脚本照旧打印 PASS——
+# 这是本文件被 `tests/test_check_doc_cli.py::TestCommandLevel` 钉住的那次致盲。
 # 关键：**按文档写出的那条路径去解析，不做"按文件名兜底找"的别名**。旧路径
 # 写在新位置就该报红——这道尺的价值正在于"文档里那条命令能被原样执行"，
 # 一旦允许按名字乱猜，它就退化成只查参数名、不查路径的死尺。
-_CMD_RE = re.compile(r"(?<![\w/.])(scripts/[A-Za-z0-9_]+\.py|search_source/[A-Za-z0-9_-]+/[A-Za-z0-9_]+\.py)([^\n`]*)")
+def script_prefixes():
+    """命令级规则认得的脚本路径前缀（正则片段列表）。
+
+    写成函数而不是硬写三条字面量：这张前缀表就是这道尺的**可见范围**。子技能布局
+    再变（多一层目录、或换根名），要跟着 `all_scripts()` 实际收到的路径走，而不是
+    靠人记得回来改正则——上一刀致盲的根因正是「搬了文件，没搬尺」。
+    """
+    return ["scripts/[A-Za-z0-9_]+\\.py",
+            r"search_source/[A-Za-z0-9_-]+/[A-Za-z0-9_]+\.py",
+            r"subskills/[A-Za-z0-9_.-]+/scripts/[A-Za-z0-9_]+\.py"]
+
+
+def _cmd_pattern():
+    return r"(?<![\w/.])(" + "|".join(script_prefixes()) + r")"
+
+
+_CMD_RE = re.compile(_cmd_pattern() + r"([^\n`]*)")
 # 长选项与短选项；用负向后顾避免把 --a--b 这种粘连切碎
 _FLAG_RE = re.compile(r"(?<![\w-])(--[A-Za-z][\w-]*|-[A-Za-z])(?![\w-])")
 
@@ -65,6 +92,56 @@ _IMPLICIT = {"-h", "--help"}
 
 # 反引号括起来的行内片段，例如 `--source fgk --body`
 _INLINE_RE = re.compile(r"`([^`\n]+)`")
+
+
+def _option_flags(node):
+    """收集 node 这棵子树里所有 add_argument 声明的选项旗标。
+
+    Args:
+        node: 模块树或某个函数节点（ast.parse 的结果或 FunctionDef）
+
+    Returns:
+        set[str]，形如 {"--size", "--json", "-v"}。认两种写法：
+        `add_argument("--foo", ...)` 与 `add_argument(*["--a", "--b"], ...)`。
+    """
+    flags = set()
+    for sub in ast.walk(node):
+        if not (isinstance(sub, ast.Call)
+                and isinstance(sub.func, ast.Attribute)
+                and sub.func.attr == "add_argument"):
+            continue
+        for a in sub.args:
+            if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                if a.value.startswith("-"):
+                    flags.add(a.value)
+            elif isinstance(a, (ast.List, ast.Tuple)):
+                for e in a.elts:
+                    if (isinstance(e, ast.Constant) and isinstance(e.value, str)
+                            and e.value.startswith("-")):
+                        flags.add(e.value)
+    return flags
+
+
+def _module_source(module):
+    """按模块名找它的源码文件，交回 Path；找不到交回 None。
+
+    只在本仓的三根里找（scripts/、search_source/*、subskills/*/scripts），
+    与 all_scripts() 同一套口径；标准库与第三方一律不解析——那类 helper
+    取不到源码时本文件选择"不扩参数表"，宁可漏也不编。
+    """
+    leaf = module.rsplit(".", 1)[-1]
+    if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", leaf):
+        return None
+    roots = [SCRIPTS_DIR]
+    if SOURCE_DIR.is_dir():
+        roots += sorted(p for p in SOURCE_DIR.glob("*/") if p.is_dir())
+    if SUBSKILLS_DIR.is_dir():
+        roots += sorted(p for p in SUBSKILLS_DIR.glob("*/scripts") if p.is_dir())
+    for base in roots:
+        candidate = base / (leaf + ".py")
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def _flags_of(script: Path):
@@ -87,23 +164,34 @@ def _flags_of(script: Path):
     except SyntaxError as e:
         return None, f"语法错误：{e}"
 
-    flags = set()
+    flags = _option_flags(tree)
+
+    # 3.65.1 起再认一步"跨模块 helper 注入"的参数。本模块自己定义的 add_*args
+    # helper 不需要这一步——ast.walk 已经把它体内的 add_argument 一起走过了。
+    # 漏的是**从别的模块 import 进来的**那种：`tax_fgk.py` 第 984 行调
+    # `add_filter_args(p)`，而那十一枚共用参数住在 `tax_web_search.py` 里。
+    # 于是文档照着写 `--tax-type`（真能跑），尺却说"代码里没有这个参数"——
+    # 这是误报，误报会把人推向"改文档迁就尺"的错方向。
+    called = {node.func.id for node in ast.walk(tree)
+              if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
     for node in ast.walk(tree):
-        if not (isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "add_argument"):
+        if not (isinstance(node, ast.ImportFrom) and node.module):
             continue
-        for a in node.args:
-            # add_argument("--foo", ...)
-            if isinstance(a, ast.Constant) and isinstance(a.value, str):
-                if a.value.startswith("-"):
-                    flags.add(a.value)
-            # add_argument(*["--a", "--b"], ...)
-            elif isinstance(a, (ast.List, ast.Tuple)):
-                for e in a.elts:
-                    if (isinstance(e, ast.Constant) and isinstance(e.value, str)
-                            and e.value.startswith("-")):
-                        flags.add(e.value)
+        wanted = {a.name for a in node.names
+                  if re.match(r"add_\w*args\b", a.name)} & called
+        if not wanted:
+            continue
+        mod_path = _module_source(node.module)
+        if mod_path is None:
+            continue
+        try:
+            mod_tree = ast.parse(mod_path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for fn in ast.walk(mod_tree):
+            if (isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and fn.name in wanted):
+                flags |= _option_flags(fn)
     return flags, None
 
 
@@ -113,6 +201,10 @@ def all_scripts():
     键用相对路径而不是文件名：七枚源脚本搬走之后，同名文件在两根里不会撞，
     但"scripts/tax_shui5.py"与"search_source/shui5/tax_shui5.py"必须能区分——
     文档写哪条就得查哪条。
+
+    3.65.1 起还要收 `subskills/<域>/scripts/*.py`：风险层五枚引擎搬进去之后，
+    这里不收，它们的参数表就无从比对（上一刀只改了文档里的路径，没改这里，
+    于是那五枚命令的参数**一条都没核对**而脚本照旧 PASS）。
     """
     out = {}
     for script in sorted(SCRIPTS_DIR.glob("*.py")):
@@ -121,16 +213,31 @@ def all_scripts():
         for sub in sorted(SOURCE_DIR.glob("*/")):
             for script in sorted(sub.glob("*.py")):
                 out[script.relative_to(PROJECT_ROOT).as_posix()] = script
+    if SUBSKILLS_DIR.is_dir():
+        for sub in sorted(SUBSKILLS_DIR.glob("*/")):
+            for script in sorted((sub / "scripts").glob("*.py")):
+                out[script.relative_to(PROJECT_ROOT).as_posix()] = script
     return out
 
 
+_UNANALYZED = {}
+"""取不到静态参数表的脚本 → 取不到的理由。
+
+命令级检查遇到这些脚本时打 [SKIP] 并附理由，而不是当成"文件不存在"或干脆什么都不
+说：上一版的沉默就是致盲的一部分——抽查/全部那两枚计数看不出有脚本被跳过。
+"""
+
+
 def _flag_sets_by_script():
-    """全部脚本 → 各自声明的选项集合；静态取不到参数表的脚本直接略过。"""
+    """全部脚本 → 各自声明的选项集合；取不到参数表的记进 _UNANALYZED。"""
     out = {}
+    _UNANALYZED.clear()
     for rel, script in sorted(all_scripts().items()):
-        flags, _why = _flags_of(script)
-        if flags is not None:
-            out[rel] = flags
+        flags, why = _flags_of(script)
+        if flags is None:
+            _UNANALYZED[rel] = why
+            continue
+        out[rel] = flags
     return out
 
 
@@ -159,9 +266,52 @@ def _check_orphan_flag_groups(doc, text, by_script):
     return problems
 
 
-def main():
+def _check_commands(doc, text, existing, by_script):
+    """命令级检查：文档里那条命令写出的参数，那个脚本必须真的声明了。
+
+    Args:
+        doc: 文档相对路径（只用于报错前缀）
+        text: 文档正文
+        existing: 仓库里真实存在的脚本相对路径集合（`all_scripts()` 的键）
+        by_script: 能静态取到参数表的脚本 → 选项集合
+
+    Returns:
+        (problems, skips) 两个列表；skips 装脚本名，理由由调用方补。
+
+    去重口径（3.65.1 改）：**按「文档＋脚本」去重，不按脚本名全局去重**。
+    上一版是 `if name in checked: continue` 的全局去重——`scripts/tax_detail.py`
+    的命令在文档里出现 15 次，实际只核对第一次那一处，后面 14 处写错参数全绿。
+    同名脚本在同一条文档里第二次写错也要报，这是那条缺陷的样例。
+    """
     problems, skips = [], []
-    checked, mentioned = set(), set()
+    missing_path, skipped = set(), set()
+    for m in _CMD_RE.finditer(text):
+        name, tail = m.group(1), m.group(2)
+        if name not in existing:
+            if name not in missing_path:
+                missing_path.add(name)
+                problems.append(f"{doc}：引用了不存在的 {name}")
+            continue
+        wanted = {f for f in _FLAG_RE.findall(tail) if f not in _IMPLICIT}
+        if not wanted:
+            continue
+        flags = by_script.get(name)
+        if flags is None:
+            if name not in skipped:
+                skipped.add(name)
+                skips.append(name)
+            continue
+        absent = sorted(f for f in wanted if f not in flags)
+        if absent:
+            problems.append(f"{doc}：{name} 用了 {'、'.join(absent)}，"
+                            f"但代码里没有这个参数")
+    return problems, skips
+
+
+def main():
+    problems, skip_names = [], []
+    checked_names, mentioned = set(), set()
+    existing = set(all_scripts())
     by_script = _flag_sets_by_script()
 
     for doc in DOCS:
@@ -170,36 +320,21 @@ def main():
             problems.append(f"{doc}：文档不存在")
             continue
         text = path.read_text(encoding="utf-8")
+        found, skipped = _check_commands(doc, text, existing, by_script)
+        problems.extend(found)
+        for name in skipped:
+            if name not in skip_names:
+                skip_names.append(name)
         for m in _CMD_RE.finditer(text):
-            name, tail = m.group(1), m.group(2)
-            script = PROJECT_ROOT / name
-            if not script.exists():
-                if name not in mentioned:
-                    mentioned.add(name)
-                    problems.append(f"{doc}：引用了不存在的 {name}")
-                continue
-            wanted = {f for f in _FLAG_RE.findall(tail) if f not in _IMPLICIT}
-            if not wanted:
-                continue
-            if name in checked:
-                continue
-            checked.add(name)
-            flags, why = _flags_of(script)
-            if flags is None:
-                skips.append(f"{name}：{why}")
-                continue
-            missing = sorted(f for f in wanted if f not in flags)
-            if missing:
-                problems.append(
-                    f"{doc}：{name} 用了 {'、'.join(missing)}，"
-                    f"但代码里没有这个参数")
-
+            if m.group(1) in by_script and _FLAG_RE.search(m.group(2)):
+                checked_names.add(m.group(1))
         problems.extend(_check_orphan_flag_groups(doc, text, by_script))
 
-    print(f"文档-代码契约检查（{'、'.join(DOCS)} → scripts/ 与 search_source/*）")
-    print(f"  抽查脚本 {len(checked)} 个，全部脚本 {len(all_scripts())} 个")
-    for s in skips:
-        print(f"  [SKIP] {s}")
+    unanalyzed = _UNANALYZED
+    print(f"文档-代码契约检查（{'、'.join(DOCS)} → scripts/、search_source/*、subskills/*/scripts）")
+    print(f"  抽查脚本 {len(checked_names)} 个，全部脚本 {len(existing)} 个")
+    for name in skip_names:
+        print(f"  [SKIP] {name}：{unanalyzed.get(name, '静态取不到参数表')}")
     if problems:
         for p in problems:
             print(f"  [FAIL] {p}")

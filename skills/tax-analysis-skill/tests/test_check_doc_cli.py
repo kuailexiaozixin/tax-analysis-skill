@@ -92,8 +92,13 @@ class TestDocCoverage(unittest.TestCase):
     注入证伪（把 DOCS 收成只扫一根）在上一轮就是没被抓住的假绿，这条补上。"""
 
     def test_both_roots_are_represented(self):
-        got_sub = sum(1 for d in cdc.DOCS if d.startswith("search_source/"))
-        got_biz = sum(1 for d in cdc.DOCS if d.startswith("subskills/"))
+        # 只比 SKILL.md 那一层：3.65.1 起 references/<名>.md 也收，那一层的
+        # 份数由 test_nested_command_docs_are_covered 单独钉，混在一起比就
+        # 分不清是哪一层漏了。
+        got_sub = sum(1 for d in cdc.DOCS
+                      if d.startswith("search_source/") and d.endswith("/SKILL.md"))
+        got_biz = sum(1 for d in cdc.DOCS
+                      if d.startswith("subskills/") and d.endswith("/SKILL.md"))
         want_sub = sum(1 for _ in cdc.SOURCE_DIR.glob("*/SKILL.md"))
         want_biz = sum(1 for _ in cdc.SUBSKILLS_DIR.glob("*/SKILL.md"))
         self.assertGreater(want_sub, 0, "search_source/ 下一份 SKILL.md 都没有？")
@@ -108,6 +113,99 @@ class TestDocCoverage(unittest.TestCase):
         而不是让脚本静默少扫一片文档。"""
         missing = [d for d in cdc.DOCS if not (cdc.PROJECT_ROOT / d).is_file()]
         self.assertEqual(missing, [], "DOCS 里这些路径不存在：%s" % missing)
+
+    def test_nested_command_docs_are_covered(self):
+        """子技能根的 references/<名>.md 也要进 DOCS。
+
+        3.65.1 给风险层写了下层命令手册 `subskills/tax-risk/references/commands.md`
+        （五枚脚本 31 枚参数全表）。DOCS 原本只收 `subskills/*/SKILL.md` 一层，
+        这份手册整份在尺外——它写的参数若有一个笔误，照样打印 PASS。
+        这与上一刀「三段深脚本路径脱尺」是同一族盲区：**表列了但没收**。
+        """
+        for base in sorted(cdc.SUBSKILLS_DIR.glob("*/")):
+            if not base.is_dir():
+                continue
+            for doc in sorted((base / "references").glob("*.md")):
+                rel = doc.relative_to(cdc.PROJECT_ROOT).as_posix()
+                self.assertIn(rel, cdc.DOCS,
+                              "%s 写着命令与参数，却不在 DOCS 里——它的参数没人核对" % rel)
+
+
+class TestCommandLevel(unittest.TestCase):
+    """命令级检查的自检。
+
+    上一版这里只自片段级，命令级一条构造样例都没有——3.65.0 把风险层的命令行
+    改成仓库根限定的三段深路径（`subskills/<域>/scripts/x.py`）之后，`_CMD_RE`
+    认不到那个前缀，五枚命令的参数从此**一条都没核对**，而脚本照旧打印 PASS。
+    片段级有注入证伪、命令级没有，盲区就长在没有样例的那一半上。
+    这三条把「报得出／不误报／同名第二次也报」都钉住。
+    """
+
+    KNOWN = {"scripts/tax_detail.py": {"--id", "--text", "--json"},
+             "subskills/tax-risk/scripts/tax_ledger.py": {"--pending", "--ledger", "--json"}}
+
+    def check(self, text):
+        return cdc._check_commands("DOC.md", text, set(self.KNOWN), self.KNOWN)
+
+    def test_the_deep_subskill_prefix_is_recognised(self):
+        """仓库根限定的子技能脚本路径要进得了命令级规则（写错参数必须报）。"""
+        problems, skipped = self.check(
+            "先 `python subskills/tax-risk/scripts/tax_ledger.py --pending --frobnicate` 取清单")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("--frobnicate", problems[0])
+        self.assertEqual(skipped, [])
+
+    def test_a_second_occurrence_of_the_same_script_is_still_checked(self):
+        """同一脚本在后面那条命令里写错参数，也要报。
+
+        上一版有一句 `if name in checked: continue`：某脚本第一次核对过就把
+        后面所有出现都跳过。真仓库里 `scripts/tax_detail.py` 的命令出现 15 次，
+        实际只查了第一次那一处——第二处写错参数永远绿。去重该按「文档＋命令」去，
+        不该按脚本名把整批出现吞掉。
+        """
+        text = ("A 处 `python scripts/tax_detail.py --id X` 正常\n"
+                "B 处 `python scripts/tax_detail.py --wrong-flag` 写错\n")
+        problems, _skipped = self.check(text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("--wrong-flag", problems[0])
+
+    def test_valid_flags_report_nothing(self):
+        """不误报：参数都在表里时一条都不报。"""
+        text = ("`python scripts/tax_detail.py --id X --json` 取全文\n"
+                "`python subskills/tax-risk/scripts/tax_ledger.py --ledger a.json --json` 跑巡检\n")
+        self.assertEqual(self.check(text), ([], []))
+
+    def test_unknown_path_is_reported_once_per_document(self):
+        """路径不存在时报「引用了不存在的」；同一份文档里同一条重复写不刷屏。"""
+        text = ("`python scripts/tax_gone.py --x`\n"
+                "`python scripts/tax_gone.py --y`\n")
+        problems, _skipped = self.check(text)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("引用了不存在的 scripts/tax_gone.py", problems[0])
+
+    def test_script_without_a_static_flag_table_is_skipped_not_falsed(self):
+        """取不到参数表的脚本（自己解析 argv）报 SKIP，不能判成「参数不存在」。"""
+        problems, skipped = cdc._check_commands(
+            "DOC.md", "`python scripts/tax_browser.py --wait 3` 等页面",
+            {"scripts/tax_browser.py"}, {})
+        self.assertEqual(problems, [])
+        self.assertEqual(skipped, ["scripts/tax_browser.py"])
+
+    def test_the_real_repo_lets_the_risk_layer_back_in(self):
+        """真仓库现状断言：风险层那五枚脚本此刻必须在命令级的可见范围里。
+
+        这条不用假映射——它查的就是「尺看得见这个仓的布局」。上一刀把文件搬进
+        `subskills/tax-risk/scripts/` 之后，`all_scripts()` 与 `_CMD_RE` 都不认那
+        三段深路径，风险层命令行整片脱尺；这条在改动前就该红。
+        """
+        listed = set(cdc.all_scripts())
+        deep = sorted(p for p in listed if p.startswith("subskills/"))
+        self.assertTrue(deep, "all_scripts() 不收 subskills 下的脚本，风险层的参数无人核对")
+        text = "\n".join((cdc.PROJECT_ROOT / d).read_text(encoding="utf-8")
+                         for d in cdc.DOCS if (cdc.PROJECT_ROOT / d).is_file())
+        seen = {m.group(1) for m in cdc._CMD_RE.finditer(text)}
+        self.assertTrue([s for s in deep if s in seen],
+                        "文档里写了 subskills 的命令，但 _CMD_RE 一条都没认出来")
 
 
 if __name__ == "__main__":

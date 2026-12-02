@@ -263,6 +263,13 @@ def _row_from_json(a: dict) -> dict:
       date      → 发布日期（与成文日期是两件事，都交出去）
     """
     title = (a.get("title") or "").strip()
+    if "<" in title:
+        # 站点把排版用的 HTML 原样塞进 title（2026-12-02 实测：同一枚长题 12 行里
+        # 6 行是 `<p>…会议\xa0</p><p>专题…</p>` 形；跨期次同形）。`_to_text` 留段落
+        # 正合适：`</p>` 换行、剥标签、`&nbsp;` 变空格。不带标签的题面（政策行那种）
+        # 原样过，一字不动。
+        title = _to_text(title)
+        title = title.replace("\n", " ")
     url = (a.get("url") or "").strip()
     author = (a.get("author") or "").strip()
     draft = author if re.fullmatch(r"\d{4}年\d{1,2}月\d{1,2}日", author) else ""

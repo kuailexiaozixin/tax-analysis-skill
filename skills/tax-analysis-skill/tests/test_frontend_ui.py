@@ -939,6 +939,143 @@ class TestJunkTitles(unittest.TestCase):
         self.assertIn("已剔除 1 条", html)
 
 
+class TestCarriedLabels(unittest.TestCase):
+    """字段级对账逼出的六件（旧页有、新页没有或措辞走样）。
+
+    判据沿 3.64.13 的对账：认「读者能不能把这一项填进去、发出去」，
+    不认字面逐字相同（换实现后措辞本来就是重写的）。
+    """
+
+    def test_the_paper_pane_takes_a_date_range(self):
+        from taxweb import ui_panels as panels
+
+        html = panels.render(panels.wb_fragment(pane="paper"))
+        self.assertIn('name="date_from"', html, "旧页起日栏丢了")
+        self.assertIn('name="date_to"', html, "旧页止日栏丢了")
+        self.assertIn("起日", html)
+        self.assertIn("止日", html)
+        self.assertIn("给了起日止日就不看它", html,
+                      "回溯天数与日期区间的互斥关系要写在面板上")
+
+    def test_the_paper_step_forwards_the_range(self):
+        from taxweb import ui_panels as panels
+
+        out = panels.wb_payload(
+            "paper", {"date": "", "keyword": "虚开", "days": "10",
+                      "size": "6", "edition": "6", "editions": "",
+                      "date_from": "2026-11-20", "date_to": "2026-11-24"})
+        self.assertEqual(out["date_from"], "2026-11-20")
+        self.assertEqual(out["date_to"], "2026-11-24")
+        self.assertNotIn("date", out, "date 留空时不能再把空串发出去")
+        out2 = panels.wb_payload(
+            "paper", {"date": "2026-11-24", "keyword": "", "days": "10",
+                      "size": "6", "edition": "6", "editions": "",
+                      "date_from": "2026-11-20", "date_to": "2026-11-24"})
+        self.assertNotIn("date_from", out2, "给了具体日期就不能再发区间，二者互斥")
+
+    def test_the_analysis_pane_takes_an_observation_date(self):
+        from taxweb import ui_panels as panels
+
+        html = panels.render(panels.wb_fragment(pane="analysis"))
+        self.assertIn('name="at"', html, "旧页「观测时点（可选）」丢了")
+        self.assertIn("观测时点", html)
+        out = panels.wb_payload(
+            "gather", {"question": "某公司虚开", "qtype": "",
+                       "at": "2026-01-31", "read_body": "on",
+                       "check_citations": "on"})
+        self.assertEqual(out["at"], "2026-01-31")
+
+    def test_the_max_per_round_label_carries_the_bound(self):
+        from taxweb import ui_panels as panels
+
+        html = panels.render(panels.wb_fragment(pane="analysis"))
+        self.assertIn("每轮每源条数（1–200）", html,
+                      "旧页 Label 把 1–200 写在字面，丢了读者就不知道上限")
+
+    def test_the_cases_button_says_search(self):
+        from taxweb import ui_panels as panels
+
+        html = panels.render(panels.wb_fragment(pane="cases"))
+        self.assertIn("检索类案", html, "旧页按钮字面是「检索类案」")
+
+    def test_the_tool_example_button_says_fill_example(self):
+        from taxweb import ui_panels as panels
+
+        html = panels.render(panels.wb_fragment(pane="tools"))
+        self.assertIn("填入示例", html, "旧页按钮字面是「填入示例」")
+
+    def test_the_cases_result_shows_its_rounds(self):
+        from taxweb import ui, ui_panels as panels
+
+        r = {"candidates": [], "rounds": 3,
+             "round_queries": [{"round": 1, "word": "出口退税 OR 骗税",
+                                "why": "主题+同义"}],
+             "fetch_failures": [], "candidate_count": 0}
+        html = ui.render(panels.wb_result_fragment("cases", r))
+        self.assertIn("检索轮次", html, "旧页有这节，新页只把它埋在 JSON 里")
+        self.assertIn("检索轮次（1 条）", html,
+                      "节标题要带条数——读者要能看出拼了几条检索式（这里给一条）")
+        self.assertIn("出口退税 OR 骗税", html, "每轮的检索式要显出来")
+        self.assertIn("第 1 轮", html, "行形照 tax_cases.render()：第 N 轮 词 —— 为什么")
+        self.assertIn("3", html)
+
+    #: 报纸面板里「单独填它就不该发出去」的字段与原因。
+    PAPER_MUTEX = {"date": "与 keyword 互斥：只填日期时另一支不成立，服务端会 400",
+                   "keyword": "与 date 互斥：同上"}
+    PAPER_NOISE = {"form", "wbPane"}
+
+    def _paper_fields_reach_payload(self, payload_fn, form=None):
+        """面板渲出的每一枚 `name=` 都必须真被发出去——否则它是装饰品。
+
+        这一枚把「有输入框」与「框里的值进得了服务端」缝在一起：只看 HTML 会放过
+        「渲了但 wb_payload 没转」，只看 payload 会放过「转了但页面上没地方填」。
+        判据只对「填了值」的框成立——空框不发是设计（发了会破坏 date/keyword 互斥）。
+        """
+        from taxweb import ui_panels as panels
+
+        html = panels.render(panels.wb_fragment(pane="paper"))
+        names = re.findall(r'name="([^"]+)"', html)
+        self.assertGreaterEqual(len(names), 7)
+        filled = form or {"keyword": "虚开", "days": "10",
+                          "size": "6", "edition": "6", "editions": "1,6",
+                          "date_from": "2026-11-20", "date_to": "2026-11-24"}
+        out = payload_fn("paper", filled)
+        # 填了具体日期时区间「该被丢掉」（两支互斥），所以按实际生效的那一支判。
+        skip = set(self.PAPER_MUTEX)
+        if filled.get("date"):
+            skip |= {"date_from", "date_to"}
+        else:
+            skip |= {"date"}
+        return [n for n in names
+                if n not in self.PAPER_NOISE and filled.get(n)
+                and n not in out and n not in skip]
+
+    def test_every_field_the_paper_pane_emits_reaches_the_payload(self):
+        from taxweb import ui_panels as panels
+
+        silent = self._paper_fields_reach_payload(panels.wb_payload)
+        self.assertEqual([], silent,
+                         "报纸面板渲了这些框，wb_payload 却没把它们发出去：%s" % silent)
+
+    def test_mutation_a_rendered_but_unsent_field_is_caught(self):
+        """注入「只渲不发」：把区间的转发摘掉，上面那道闸必须红。"""
+        import unittest.mock as mock
+        from taxweb import ui_panels as panels
+
+        real = panels.wb_payload
+
+        def drop_range(step, form, extra=None):
+            out = dict(real(step, form, extra))
+            out.pop("date_from", None)
+            out.pop("date_to", None)
+            return out
+
+        with mock.patch.object(panels, "wb_payload", drop_range):
+            silent = self._paper_fields_reach_payload(panels.wb_payload)
+        self.assertIn("date_from", silent,
+                      "字段级对账闸是摆设：渲了不发的框没被抓到")
+
+
 class TestMutation(unittest.TestCase):
     """两条判据不是摆设。"""
 

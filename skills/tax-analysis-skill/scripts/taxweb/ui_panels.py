@@ -513,9 +513,16 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
             Div(Label("题型（② 覆盖率要）", cls="wb-label"),
                 Input(name="qtype", value=esc(state.get("qtype") or ""),
                       placeholder="留空按判型结果"),
-                Label("每轮条数", cls="wb-label"),
+                # 上限写在字面上：服务端 `max_per_round` 收 1~200，越界直接 400，
+                # 读者不知道范围就得撞一次才知道。
+                Label("每轮每源条数（1–200）", cls="wb-label"),
                 Input(name="max_per_round", value=esc(state.get("max_per_round") or ""),
-                      placeholder="默认", inputmode="numeric"), cls="wb-row"),
+                      placeholder="默认", inputmode="numeric"),
+                # 观测时点：同一道题在 2024 与 2026 的答案不同，引擎按这一日判
+                # 「当时生不生效」。留空＝按今天。旧页这枚叫「观测时点（可选）」。
+                Label("观测时点（可选）", cls="wb-label"),
+                Input(type="date", name="at", value=esc(state.get("at") or "")),
+                cls="wb-row"),
             Div(Label("已检回的依据（JSON 数组，留空＝还没检）", cls="wb-label"),
                 Textarea(esc(state.get("evidence") or ""), name="evidence", rows="3"),
                 # 旧页这一枚按钮吃的是浏览器内存里那批结果。服务端版按检索词现跑一轮，
@@ -551,7 +558,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
             Div(Label("模式", cls="wb-label"), _sel("mode", CASE_MODES, state.get("mode")),
                 Label("排序", cls="wb-label"), _sel("order", CASE_ORDERS, state.get("order")),
                 _tick("shui5", "含税屋", state.get("shui5")), cls="wb-row"),
-            _btn("跑类案", "/ui/wb/cases", "#wbOut", method="post",
+            _btn("检索类案", "/ui/wb/cases", "#wbOut", method="post",
                  extra={"hx-include": "closest .wb-panel"}),
         ]
     elif pane == "law":
@@ -592,6 +599,17 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                 Label("每版条数", cls="wb-label"),
                 Input(name="size", value=esc(state.get("size") or ""),
                       inputmode="numeric", placeholder="默认 20"), cls="wb-row"),
+            # 起日止日：`api_paper` 收 date_from/date_to（服务端优先用区间，
+            # 给了区间就不看 days）。旧页 `wbPaperFrom`/`wbPaperTo` 有这两栏，
+            # 丢了就只能「近 N 天」滚着扫，要固定一段时间窗做不到。
+            Div(Label("起日（可空）", cls="wb-label"),
+                Input(name="date_from", value=esc(state.get("date_from") or ""),
+                      placeholder="2026-11-20"),
+                Label("止日（可空）", cls="wb-label"),
+                Input(name="date_to", value=esc(state.get("date_to") or ""),
+                      placeholder="2026-11-24"),
+                P("给了起日止日就不看它（「近 N 天」）；填了具体日期两支都不生效。",
+                  cls="calc-note"), cls="wb-row"),
             _btn("取报纸", "/ui/wb/paper", "#wbOut", method="post",
                  extra={"hx-include": "closest .wb-panel"}),
         ]
@@ -614,7 +632,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                 # 只换容器内容，`hx-swap:value` 这一档在钉死的 2.0.7 里没有实现。
                 # 所以两枚按钮都是重渲整块面板——示例是本地常量、空白表由服务端现取，
                 # 值跟着 Textarea 一起回片段，一次请求解决。
-                _btn("填示例", "/ui/wb?pane=tools&preset=example&tool=%s" % _q(tool),
+                _btn("填入示例", "/ui/wb?pane=tools&preset=example&tool=%s" % _q(tool),
                      "#wbPanel"),
                 _btn("填空白受理表",
                      "/ui/wb?pane=tools&preset=blank&tool=%s" % _q(tool),
@@ -882,6 +900,17 @@ def wb_result_fragment(kind, r):
                               for f in fails]))
         if r.get("note"):
             parts.append(Div(esc(r["note"]), cls="calc-note"))
+        # 检索轮次：旧页有这一节。候选为空时它尤其要紧——读者要能看出「发了几条
+        # 检索式、每条查什么」，才分得清「检索式写窄了」和「这批库没有」。
+        # 行键照 `tax_cases.render()`：round / word / why。
+        rq = r.get("round_queries") or []
+        if rq:
+            parts.append(H4("检索轮次（%d 条）" % len(rq)))
+            parts.append(Ul(*[
+                Li("第 %s 轮 %s —— %s" % (esc(str(q.get("round") or "")),
+                                          esc(str(q.get("word") or "")),
+                                          esc(str(q.get("why") or ""))))
+                for q in rq]))
         return Div(*parts)
     if kind == "paper":
         # `api_paper` 两支互斥：日期支交 `articles`、关键词支交 `results`，行键是
@@ -1020,6 +1049,13 @@ def wb_payload(step, form, extra=None):
         eds = _split_words(form.get("editions"))
         if eds:
             out["editions"] = eds
+        # 填了具体日期走「一天一版」那一支，服务端不看区间（`api_paper` 里 date 分支
+        # 直接 fetch_edition）；这时把起日止日一起发出去只会让人以为区间生效了。
+        # 所以两支互斥，按 date 判。
+        if not out.get("date"):
+            for k in ("date_from", "date_to"):
+                if str(form.get(k) or "").strip():
+                    out[k] = str(form[k]).strip()
         return out
     if step == "tool":
         raw = str(form.get("body") or "").strip()
@@ -1038,6 +1074,11 @@ def wb_payload(step, form, extra=None):
         out["check_citations"] = form.get("check_citations") in ("1", "on", "true")
         if str(form.get("max_per_round") or "").strip():
             out["max_per_round"] = str(form["max_per_round"]).strip()
+        # 观测时点：同一道题在 2024 与 2026 的答案不同，引擎按这一日判
+        # 「当时生不生效」。留空＝按今天。空串不能发——`check_iso_date("")`
+        # 会把「空串」当坏值 400，旧页 `if(at)payload.at=at` 只在有值时带。
+        if str(form.get("at") or "").strip():
+            out["at"] = str(form["at"]).strip()
     if extra:
         out.update(extra)
     return out

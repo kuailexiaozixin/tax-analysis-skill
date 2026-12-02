@@ -6,7 +6,7 @@
 还开不开、栏目目录有没有改版。这些事实写在文档里就成了会过期的声明。有了这个探针，
 下一次怀疑文档过期时重跑一遍即可对照，不必靠"上次是谁说的"。
 
-它只读、不调模型、不下载文件；全项约 38 个请求，逐篇之间留间隔（站内检索那几档
+它只读、不调模型、不下载文件；全项约 39 个请求，逐篇之间留间隔（站内检索那几档
 每次隔 `tax_shui5.SEARCH_MIN_GAP` = 3 秒，站点自己声明的是 2 秒）。
 放行 cookie 只在本机内存里传递，不落盘。`--no-browser` 只跑不需要放行的第 1 项。
 
@@ -384,17 +384,25 @@ def scoped_filters(keyword: str, column: str, column2: str,
 
     run("to_only", date_to=time.strftime("%Y-%m-%d"))
     run("from_only", date_from="2025-01-01")
+    # 旧记那行的原参数值（NOTE.md「endtime=2025-12-31 单给」档）。此前每轮复量都写
+    # 「本轮没重造那枚参数值，不能直接比」——2026-12-02 起做成常驻档，绝对值从此可比。
+    run("end_hist", date_to="2025-12-31")
     run("pair", date_from="2025-01-01", date_to="2025-12-31")
     out["档位"]["日期"] = {
         "不限": total("broad"), "只给止": total("to_only"),
-        "只给起": total("from_only"), "成对": total("pair"),
+        "只给起": total("from_only"), "只给历史止(2025-12-31)": total("end_hist"),
+        "成对": total("pair"),
         "判据": ("只给起不过滤（读数与不限相同）→ date_from 单独无效这条还成立"
                  if total("from_only") == total("broad")
                  else "只给起这一档开始起作用了：starttime 单独无效的结论已过期")
                 + ("；只给止确实收窄、成对不宽于只给止"
                    if (total("to_only") or 0) < (total("broad") or 0)
                    and (total("pair") or 0) <= (total("to_only") or 0)
-                   else "；日期这一组的关系不对，starttime/endtime 要重测")}
+                   else "；日期这一组的关系不对，starttime/endtime 要重测")
+                + ("；历史止比今天止更窄、成对不宽于历史止（旧绝对值那档可比）"
+                   if (total("end_hist") or 0) < (total("to_only") or 0)
+                   and (total("pair") or 0) <= (total("end_hist") or 0)
+                   else "；历史止那一档与今天止/成对的关系不对，endtime 口径要重测")}
     out["档位"]["只给起的缺口有没有写出来"] = bool(got["from_only"].get("_filter_note"))
     out["原始读数"] = {k: {"total": v.get("total"), "status": v.get("_status"),
                             "note": v.get("_filter_note", "")}

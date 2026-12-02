@@ -158,14 +158,14 @@ python search_source/shui5/tax_shui5.py --tag 增值税法 --pages 2            
 python search_source/shui5/tax_shui5.py --columns                               # 打印栏目表，不发请求
 python search_source/shui5/tax_shui5.py --update-columns                        # 重建栏目表（48 个请求，约 150 秒）
 python scripts/tax_browser.py --check                                 # 探测本机已装浏览器，不下载内核
-python search_source/shui5/probe_shui5.py                                 # 全量复测（十一项，约 38 个请求）
+python search_source/shui5/probe_shui5.py                                 # 全量复测（十一项，约 39 个请求）
 python search_source/shui5/probe_shui5.py --no-browser                     # 只跑不需要放行的挑战面
 python search_source/shui5/probe_shui5.py --keyword 留抵退税 --column ShuiWuChouHua
 python search_source/shui5/probe_shui5.py --tag 增值税法                    # 指名复测标签翻页
 ```
 
 `probe_shui5.py` 十一项覆盖挑战面、凭据与寿命、两条检索通道与两路首屏的交集、栏目地图与
-翻页、正文形态、站内过滤档位、栏目表与页面的同源核对加标签翻页、七枚 `/s/` 专栏落地页逐枚量行判据；全项约 38 个请求。
+翻页、正文形态、站内过滤档位、栏目表与页面的同源核对加标签翻页、七枚 `/s/` 专栏落地页逐枚量行判据；全项约 39 个请求。
 判据不在探针里重写第二份——它每一处引用的都是发货代码里的那个符号（清单见 `NOTE.md`
 「依赖与复测入口」），所以探针报出来的就是 `tax_shui5` 看到的。第 9 项的档位判据写成
 "这一档 vs 那一档"的自比（逗号两栏 == 两单栏之和、只给起始 == 不限、只标题 < 三域），

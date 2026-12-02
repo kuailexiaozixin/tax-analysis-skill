@@ -7181,6 +7181,108 @@ class TestShui5SpecialColumnGate(unittest.TestCase):
                         "取不到的那类专栏不进账，尺没抓到")
 
 
+# ── 探针的拆分类计数由代码算，不许手抄（3.64.11）────────────────────────────
+def _scoped_filter_sites(src):
+    """数 `scoped_filters` 里发出请求的点位（`run(...)` 与 `_raw_search(...)`）。
+
+    只数点位、不乘循环——这一枚函数没有逐枚循环，档位是一档一发。`run` 自己定义体里
+    那枚 `SH.search_native` 不算点位（它是所有档位的公共出口，数它就会重复计）。
+    """
+    tree = ast.parse(src)
+    fn = [n for n in tree.body
+          if isinstance(n, ast.FunctionDef) and n.name == "scoped_filters"]
+    if not fn:
+        return None
+    body = fn[0]
+    nested = set()
+    for n in ast.walk(body):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n is not body:
+            for c in ast.walk(n):
+                nested.add(id(c))
+    hits = 0
+    for n in ast.walk(body):
+        if id(n) in nested:
+            continue
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) \
+                and n.func.id in ("run", "_raw_search"):
+            hits += 1
+    return hits
+
+
+class TestShui5ProbeItemCount(unittest.TestCase):
+    """NOTE 那句「第 9 项站内过滤 N 个」必须等于代码里的调用点位。
+
+    3.64.11 补这枚的因由：给第 9 项加常驻档 `end_hist` 时顺手核账，发现改动**之前**
+    NOTE 写的 9 就与实点不符（`_raw_search` 两枚只算了一枚，实际早已是 10）。总数那句
+    是 2026-11-26 的实测数、拆解那句是手抄，两处不同源，所以拆分类错了也没露馅。
+    拆分类计数只要是人抄回来的就一定会漂——这一枚把它逼成从代码算。
+    """
+
+    def test_item_nine_equals_the_call_sites(self):
+        src = SHUI5_PROBE.read_text(encoding="utf-8")
+        sites = _scoped_filter_sites(src)
+        self.assertIsNotNone(sites, "探针里没有 scoped_filters 这一枚函数")
+        note = SHUI5_NOTE.read_text(encoding="utf-8")
+        stated = re.findall(r"第 9 项站内过滤 (\d+) 个", note)
+        self.assertEqual(1, len(stated),
+                         "NOTE 里那句第 9 项的请求数应当只有一处，现读到 %d 处" % len(stated))
+        self.assertEqual(int(stated[0]), sites,
+                         "NOTE 写第 9 项发 %s 个请求，代码里的调用点位是 %d 个——"
+                         "拆分手抄没跟着代码走" % (stated[0], sites))
+
+    def test_the_total_is_stated_the_same_everywhere(self):
+        """当前口径的「全项约 N 个请求」六处必须同一个数。
+
+        NOTE 里另有两枚**故意留着**的历史数（2026-11-26 默认轮实测 30、补第 11 项后那轮
+        的 38），它们带日期口径、不该被这条判据扫进来——所以逐枚按句子锚取，不做全局正则。
+        取不到锚同样红：改口时把句子改了形，尺得知道。
+        """
+        probe = SHUI5_PROBE.read_text(encoding="utf-8")
+        note = SHUI5_NOTE.read_text(encoding="utf-8")
+        skill = (ROOT / "search_source" / "shui5" / "SKILL.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+        def one(text, pat, where, expect):
+            got = re.findall(pat, text, re.M)
+            self.assertEqual(expect, len(got),
+                             "%s 里当前口径的全项请求数读到 %s，预期 %d 处——"
+                             "句子改了形或漏改了一处" % (where, got, expect))
+            return got
+
+        seen = []
+        seen += one(probe, r"全项约 (\d+) 个请求", "probe_shui5 docstring", 1)
+        seen += one(note, r"^- 探针全项约 (\d+) 个请求", "NOTE 限速与合规", 1)
+        seen += one(note, r"全项约 \*\*(\d+)\*\* 次请求", "NOTE 复跑记录", 1)
+        seen += one(skill, r"约 (\d+) 个请求", "shui5 SKILL", 2)
+        seen += one(readme, r"全项约 (\d+) 个请求", "README 目录树", 1)
+        self.assertEqual(1, len(set(seen)),
+                         "六处当前口径的全项请求数不是同一个数：%s" % sorted(set(seen)))
+
+    def test_an_unregistered_request_point_is_caught(self):
+        # 反证：探针多一档而 NOTE 不跟着改 ⇒ 点位与那句必须对不上
+        src = SHUI5_PROBE.read_text(encoding="utf-8")
+        anchor = '    run("pair", date_from="2025-01-01", date_to="2025-12-31")\n'
+        self.assertEqual(1, src.count(anchor), "注入锚没命中，反证不成立")
+        grown = src.replace(anchor, anchor + '    run("extra", date_to="2019-01-01")\n', 1)
+        self.assertEqual(_scoped_filter_sites(src) + 1, _scoped_filter_sites(grown),
+                         "多写一档而点位计数没动，这枚判据是假的")
+        note = SHUI5_NOTE.read_text(encoding="utf-8")
+        stated = int(re.findall(r"第 9 项站内过滤 (\d+) 个", note)[0])
+        self.assertNotEqual(stated, _scoped_filter_sites(grown),
+                            "探针多了一档，NOTE 那句还改得过去——拆分类没被逼成从代码算")
+
+    def test_a_hand_edited_note_number_is_caught(self):
+        # 反证：代码没动而 NOTE 把数改错 ⇒ 也要红
+        src = SHUI5_PROBE.read_text(encoding="utf-8")
+        sites = _scoped_filter_sites(src)
+        note = SHUI5_NOTE.read_text(encoding="utf-8")
+        wrong = note.replace("第 9 项站内过滤 %d 个" % sites,
+                             "第 9 项站内过滤 %d 个" % (sites - 1), 1)
+        self.assertNotEqual(wrong, note, "改数锚没命中，反证不成立")
+        stated = int(re.findall(r"第 9 项站内过滤 (\d+) 个", wrong)[0])
+        self.assertNotEqual(sites, stated, "NOTE 手改一个数，尺看不出来")
+
+
 # ── flk 的 total 随参数换值：回显不许把它当命中数或可达页数 ──────────────────
 class _NoCache:
     def _key(self, *parts):

@@ -453,16 +453,18 @@ class TestFrontendDateNote(unittest.TestCase):
     """后端给的日期说明要真到用户眼前；控件只声明有两种生效方式并指过去。"""
 
     def setUp(self):
-        self.src = (Path(__file__).resolve().parent.parent /
-                    "frontend" / "index.html").read_text(encoding="utf-8")
+        root = Path(__file__).resolve().parent.parent
+        self.src = (root / "scripts" / "taxweb" / "ui.py").read_text(encoding="utf-8")
+        from taxweb import ui as UI
+        self.html = UI.page_html()
 
     def test_reads_note_from_the_result_layer(self):
         """读的是 result 那一层——单源与聚合两条路都把这句挂在那里。"""
-        self.assertRegex(self.src, r"result\?\._date_note")
+        self.assertIn('result.get("_date_note")', self.src)
 
     def test_note_is_escaped(self):
         """说明里带用户输入的检索词，不转义就是 XSS 入口（与 _routed 同一条要求）。"""
-        self.assertRegex(self.src, r"esc\(result\._date_note\)")
+        self.assertIn("esc(note)", self.src)
 
     def test_date_control_documents_the_two_effect_modes(self):
         """日期控件的悬浮说明要写明两种生效方式，否则用户会把补筛读成源端收窄。
@@ -473,7 +475,7 @@ class TestFrontendDateNote(unittest.TestCase):
         对整屏结果的断言。字段名改由后端逐轮渲进日期说明那一行，见
         test_note_names_each_server_field；控件只负责指过去。
         """
-        label = re.search(r'<label title="([^"]*)">日期</label>', self.src)
+        label = re.search(r'<label title="([^"]*)">日期</label>', self.html)
         self.assertIsNotNone(label, "日期控件的 label 缺少 title 说明")
         text = label.group(1)
         for phrase in ("接口自己收窄", "窗口内补筛", "日期说明"):
@@ -496,9 +498,10 @@ class TestFrontendDateNote(unittest.TestCase):
             self.assertIn(field, note, source)
 
     def test_local_counts_are_rendered(self):
-        """说明里承诺"另列一行"，那一行必须由 _date_filter.local_window 真渲染出来。"""
-        self.assertIn("result?._date_filter?.local_window", self.src)
-        self.assertRegex(self.src, r"取回 \$\{lw\[k\]\.got\} 条")
+        """说明里承诺"另列一行"，那一行必须由 `_date_filter.local_window` 真渲染出来。"""
+        self.assertIn('result.get("_date_filter")', self.src)
+        self.assertIn("local_window", self.src)
+        self.assertIn('cell.get("got")', self.src)
         for phrase in ("区间内", "区间外剔除", "无日期保留"):
             self.assertIn(phrase, self.src)
 

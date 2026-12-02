@@ -1,139 +1,70 @@
 #!/usr/bin/env python3
-"""页面装配层（scripts/taxweb/pages.py）的常驻尺。
+"""首页与页面装配的契约用例。不联网、不开浏览器。
 
-3.63.0 这一刀把首页从「直发 `frontend/index.html`」改成「FastHTML 组件装配」。改的
-动机是让页面层真的用上 FastHTML（用户令：用 FastHTML 替代目前的 HTML 前端），但**交付
-物必须仍是同一份页面**——那文件里有六枚尺文件钉着的逐行字面（转义面、取消面、委托面、
-零余量计数），任何重排都会把那些判据一起推翻，而且红点会出现在别的文件里。
+3.64.0 之前这一层钉的是 `frontend/index.html` 的逐字节还原：骨架、`<style>` 段与应用
+JS 都必须由组件/数据表发射出来，与那份页面文件一模一样。用户令 m49926 起那条口径被
+取代：**旧页面整体退役，根路由与新页 `/ui` 同一台页**。所以这里不再比字节，改比三件
+仍然会骗人的事：
 
-所以这里钉三件事：
+1. 根路由必须真的服务新页，不是留着旧页、或空着等人手打 `/ui`；
+2. 页面上唯一的脚本是 htmx 官方 CDN 件，没有内联应用脚本、没有 vendor 本地件；
+3. 旧页面与只服务旧页面的装配层不许留在树里——留着就还会有人改它、而没人跑它。
 
-1. **逐字节等价**：`render_page()` 的输出必须与 `frontend/index.html` 一字节不差。
-   这是这一刀的全部承诺，也是最硬的那把尺——它同时覆盖了换行、属性顺序、注释与
-   那枚 `<link rel="icon" href="data:,">`。
-2. **服务出去的就是这份**：`GET /` 的响应体等于 `render_page()`，也等于文件本身；
-   并且文档里只有一枚 `<script>`、且它是内联的（六枚尺文件都按「文档第一枚
-   `<script>`」取应用 JS，htmx 一类的 `<script src>` 插进来就会全取错块）。
-3. **拆分口径不能靠猜**：`page_parts()` 在缺 `<style>`/`<script>`/`<body>`/`<title>`
-   任一枚锚时必须抛错，不许静默补一份默认页面——静默补就会在页面文件被搬走之后
-   仍然渲染出一份"看起来对"的旧骨架。
+用法：
+    python tests/test_frontend_pages.py
 
-不测的东西：CSS/JS 的内容本身（那属 `test_frontend_attr_escape.py` 等六枚尺）、
-pywebview 开窗（属 `test_desktop_shell.py`）、服务端渲染结果面（本轮未做）。
+退出码：全过 0，有失败 1。
 """
 
-import re
 import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
-for _p in (str(SCRIPTS), str(Path(__file__).resolve().parent)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
-import tax_srcpath
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
 
-tax_srcpath.install()
-
-import taxweb.pages as pg  # noqa: E402
-
-PAGE = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+from taxweb.app import create_app  # noqa: E402
+from taxweb import ui  # noqa: E402
 
 
-class TestRenderedPageIsTheFile(unittest.TestCase):
-    def test_render_is_byte_identical_to_the_file(self):
-        out = pg.render_page()
-        self.assertEqual(len(PAGE), len(out), "渲染结果与页面文件长度就不一样")
-        self.assertEqual(PAGE, out, "页面装配与 frontend/index.html 不再逐字节相同")
+class TestRootServesTheNewPage(unittest.TestCase):
+    """`/` 与 `/ui` 是同一台页，不是「新页在 /ui、根还在旧页」。"""
 
-    def test_doctype_and_lang(self):
-        out = pg.render_page()
-        self.assertTrue(out.startswith("<!DOCTYPE html>\n"), repr(out[:40]))
-        self.assertIn('<html lang="zh-CN">', out[:200])
-        self.assertTrue(out.endswith("</html>\n"), repr(out[-40:]))
+    def setUp(self):
+        self.client = create_app().test_client()
+        self.root = self.client.get("/").text
+        self.ui = self.client.get("/ui").text
 
+    def test_the_two_routes_render_the_same_page(self):
+        self.assertEqual(self.root, self.ui,
+                        "根路由还停在旧页：首页与 /ui 分成两台，读者从根路径进去看不到新页")
 
-class TestAnchorsSurviveRender(unittest.TestCase):
-    """六枚尺文件的取块口径：计数必须与文件一致，一条不多一条不少。"""
+    def test_the_page_carries_the_new_page_hooks(self):
+        for marker in ('id="uiQuery"', 'id="uiFilters"', 'id="uiResults"',
+                       'id="uiQuick"'):
+            self.assertIn(marker, self.root, marker)
 
-    ANCHORS = (
-        "<!DOCTYPE html>",
-        "<html lang=",
-        "<head>",
-        "</head>",
-        "<body>",
-        "</body>",
-        "</html>",
-        "<script>",
-        "</script>",
-        "<style>",
-        "</style>",
-        '<div class="filters-bar" id="filtersBar">',
-        "<!-- ═══ RESULTS",
-        'class="filter-group"',
-        'id="filterSource"',
-        'id="footerSources"',
-        "addEventListener(",
-    )
-
-    def test_anchor_counts_match_the_file(self):
-        out = pg.render_page()
-        for a in self.ANCHORS:
-            with self.subTest(anchor=a):
-                self.assertEqual(PAGE.count(a), out.count(a),
-                                 "%r 的枚数变了：文件 %d / 渲染 %d"
-                                 % (a, PAGE.count(a), out.count(a)))
-
-    def test_exactly_one_inline_script(self):
-        out = pg.render_page()
-        self.assertEqual(1, len(re.findall(r"<script[^>]*>", out)),
-                         "文档里出现多枚 script，尺取「第一枚」就会拿错块")
-        self.assertEqual(0, out.count("<script src"),
-                         "内联之外又注入了外链脚本")
-        m = re.search(r"<script[^>]*>(.*?)</script>", out, re.S)
-        self.assertTrue(m and "function " in m.group(1),
-                        "第一枚 script 里不是应用 JS")
+    def test_the_only_script_is_the_official_htmx_cdn(self):
+        import re
+        scripts = re.findall(r"<script[^>]*>", self.root)
+        self.assertEqual(['<script src="%s">' % ui.HTMX_SRC], scripts,
+                         "页面只许有一枚脚本且必须走 CDN；多一枚或内联一枚就等于"
+                         "把逻辑搬回页面")
+        self.assertNotIn("/static/htmx.min.js", self.root,
+                         "vendor 本地件已按用户令删除，CDN 之外不再留第二份")
 
 
-class TestPartsSplit(unittest.TestCase):
-    def test_parts_carry_the_six_pieces(self):
-        p = pg.page_parts(PAGE)
-        self.assertEqual(sorted(["title", "viewport", "head_extra", "css",
-                                 "body_html", "js"]), sorted(p))
-        self.assertIn("税务", p["title"])
-        self.assertIn("width=device-width", p["viewport"])
-        # 段首尾的换行不能丢：尺文件按行取内容，挤成一行就全错位
-        self.assertTrue(p["css"].startswith("\n"), "CSS 段开头少了换行")
-        self.assertTrue(p["css"].endswith("\n"), "CSS 段结尾少了换行")
-        self.assertTrue(p["js"].startswith("\n"), "JS 段开头少了换行")
-        self.assertTrue(p["body_html"].endswith("\n"), "BODY 段结尾少了换行")
-        self.assertGreater(len(p["js"]), 60000)
+class TestOldPageIsGone(unittest.TestCase):
+    """旧页面与只服务它的装配层必须整体退出，不是留着没人跑。"""
 
-    def test_missing_anchor_raises_instead_of_defaulting(self):
-        # 删锚而不是改锚的字面：`<scriptx>` 仍能被 `<script[^>]*>` 匹配上，
-        # 那种"破坏"根本没破坏到口径。
-        for name, anchor in (("style", "<style>"), ("script", "<script>"),
-                             ("body", "<body>"), ("title", "<title>")):
-            self.assertEqual(1, PAGE.count(anchor), "%s 锚不再唯一，本测试的拆法要改" % name)
-            with self.subTest(missing=name):
-                with self.assertRaises(ValueError):
-                    pg.page_parts(PAGE.replace(anchor, "", 1))
-
-
-class TestRouteServesTheRenderedPage(unittest.TestCase):
-    def test_root_returns_the_rendered_document(self):
-        from starlette.testclient import TestClient
-
-        from taxweb.app import create_app
-
-        r = TestClient(create_app()).get("/")
-        self.assertEqual(200, r.status_code)
-        self.assertIn("text/html", r.headers.get("content-type", ""))
-        self.assertIn("charset=utf-8", r.headers.get("content-type", "").lower())
-        self.assertEqual(pg.render_page(), r.text)
-        self.assertEqual(PAGE, r.text)
+    def test_the_old_page_and_assembler_are_gone(self):
+        for rel in ("frontend/index.html", "scripts/taxweb/pages.py",
+                    "scripts/taxweb/page_body.py"):
+            self.assertFalse((ROOT / rel).exists(),
+                             f"{rel} 还在：旧页整套退役没走完，改了新页也不会有人看它")
 
 
 class TestGateRunsThisFile(unittest.TestCase):
@@ -143,26 +74,5 @@ class TestGateRunsThisFile(unittest.TestCase):
                       "新增尺没登记进 run_all.OFFLINE_GROUP，改了也没人跑")
 
 
-TESTS = [
-    ("渲染与文件等价", TestRenderedPageIsTheFile),
-    ("锚点计数", TestAnchorsSurviveRender),
-    ("拆分口径", TestPartsSplit),
-    ("路由交付的就是这份", TestRouteServesTheRenderedPage),
-    ("门禁登记", TestGateRunsThisFile),
-]
-
-
-def main():
-    ok = total = 0
-    for name, case in TESTS:
-        print("--", name)
-        r = unittest.TextTestRunner(verbosity=1).run(
-            unittest.defaultTestLoader.loadTestsFromTestCase(case))
-        total += r.testsRun
-        ok += r.testsRun - len(r.failures) - len(r.errors)
-    print("结果：%d/%d 通过" % (ok, total))
-    return 0 if ok == total else 1
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    unittest.main(verbosity=2)

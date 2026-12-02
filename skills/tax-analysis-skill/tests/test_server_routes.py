@@ -140,11 +140,9 @@ class TestStaticRoutes(_RouteCase):
         不再全是税种）。税种那一份清单按现行单行法律／暂行条例数出来写死在本文件
         顶部，不从词表反推，所以词表自己漏收一个税种也会被这条查到。
         """
-        html = (Path(__file__).resolve().parent.parent
-                / "frontend" / "index.html").read_text(encoding="utf-8")
-        m = re.search(r"const QUICK_TAX_SHOWN\s*=\s*(\d+)\s*;", html)
-        self.assertIsNotNone(m, "index.html 里找不到 const QUICK_TAX_SHOWN = <整数>;")
-        shown = int(m.group(1))
+        from taxweb import ui as UI
+        shown = UI.QUICK_TAX_SHOWN
+        self.assertIsInstance(shown, int, "taxweb.ui.QUICK_TAX_SHOWN 不是整数")
         keys = list(tax_server.TAX_TYPE_KEYWORDS)
         self.assertEqual(set(STATUTORY_TAX_TYPES), set(keys[:shown]),
                          f"QUICK_TAX_SHOWN={shown} 铺出的那一段与十八个税种对不上："
@@ -588,11 +586,9 @@ class TestSearchRoute(_RouteCase):
         两份各改各的就会一边按钮亮着、一边页码被丢掉，或反过来明明能翻却按不动。
         判据不写在人眼里：把四条分支各发一次 page=2，看哪一层的调用真收到了 2。
         """
-        html_path = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
-        html = html_path.read_text(encoding="utf-8")
-        m = re.search(r"const PAGE_SOURCES=\[([^\]]*)\]", html)
-        self.assertTrue(m, "前端没有 PAGE_SOURCES 这张名单")
-        claimed = sorted(re.findall(r"'([^']+)'", m.group(1)))
+        from taxweb import ui as UI
+        self.assertTrue(UI.PAGEABLE, "taxweb.ui.PAGEABLE 是空名单")
+        claimed = sorted(UI.PAGEABLE)
         forwarded = []
         for src in tax_server.SEARCH_SOURCES:
             with mock.patch.object(tax_server, "search_tax", return_value={}) as a, \
@@ -1629,115 +1625,107 @@ class TestInspectionToolRoutes(_RouteCase):
         self.assertEqual(400, r.status_code)
 
 
-SOURCE_UI_BLOCK_RE = re.compile(r"(?ms)^const SOURCE_UI=\{(.*?)^\};")
-# 卡面日期那一栏的取名表，整张在一行上。它按源分键，但不是第二份源名词表：
-# 值给的是这一路的日期取的是哪一枚字段（公布／成文／发布／站点发布），另一根轴。
-DATE_FIELD_RE = re.compile(r"(?m)^const DATE_FIELD=\{([^}]*)\};")
-# 词表里每一行的字段形态。少一个字段、多一个字段都当成形态漂移直接断言失败，
-# 免得解析静默返回空表让整组用例假绿。
-SOURCE_UI_ENTRY_RE = re.compile(
-    r"^(\w+):\{icon:'([^']*)',label:'([^']*)',short:'([^']*)',"
-    r"cls:'([^']*)',url:'([^']*)'\},?$")
-# 界面上每一处渲源名的地方：锚 → (全文只出现一次的子串, 这一行必须出现的取词写法,
-# 这一行不许出现写死的源名)。锚落到多行或取不到就报红，免得判据指不准是哪一行。
-# 提示那一行的取词写法是 AGG_SOURCE_HINT，它自己怎么从词表算出来由
-# test_aggregated_hint_is_derived_from_the_table 单独钉，这里不重复断言（写了就是同义反复）。
-RENDER_ANCHORS = {
-    "每源几条那一行": ("const chips=", "SOURCE_UI", True),
-    "区间内补筛计数那一行": ("lw[k].got", "SOURCE_UI", True),
-    "卡面来源角标那一行": ("${sourceBadge(item)}", "sourceBadge", True),
-    "角标取词那一行": ("const ui=SOURCE_UI[s];", "SOURCE_UI", True),
-    "空结果那句提示": ("一次查${AGG_SOURCE_HINT}", None, True),
-    "弹窗页脚那一行": ("footerLabels={", "SOURCE_UI.npc.label", False),
-}
+# 按源分键的词表在新页搬到 Python，判据也从「解 JS 常量」换成「读 Python 常量」。
+# DATE_FIELD 与 SOURCES 仍是两张表：一张给显示名，一张给卡面日期那一栏的名字。
+VOCAB_TABLES = ("SOURCES", "DATE_FIELD")
 
 
-def parse_source_ui(html):
-    """解出那张词表：键 → {icon,label,short,cls,url}，保持文件里的键序。"""
-    block = SOURCE_UI_BLOCK_RE.search(html)
-    assert block, "index.html 里找不到 const SOURCE_UI={...} 那张表，六源词表用例没法跑"
-    ui = {}
-    for line in block.group(1).split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        groups = SOURCE_UI_ENTRY_RE.match(line)
-        assert groups, "SOURCE_UI 有一行的字段形态不是 icon/label/short/cls/url：%s" % line
-        ui[groups.group(1)] = dict(zip(("icon", "label", "short", "cls", "url"),
-                                       groups.groups()[1:]))
-    assert ui, "SOURCE_UI 解出来是空表，用例已经失去意义"
-    return ui
+def _dict_block_end(src, start):
+    """从一个 `NAME = {` 的开头找到这块 dict 的结尾（下一个顶格非空行之前）。"""
+    body = src.index("\n", start) + 1
+    close = re.search(r"\n(?=\S)", src[body:])
+    if close is None:
+        raise AssertionError("%s 那张表没有闭合，Python 语法已经不对" % src[start:start+40])
+    return body + close.start()
 
 
-def label_drift(ui, source_labels):
+def outside_vocab_tables(src):
+    """去掉那两张按源分键的表，返回其余源码。判据与读表的用例共用同一份切法。"""
+    for name in VOCAB_TABLES:
+        hit = re.search(r"(?m)^%s\s*=\s*\{" % re.escape(name), src)
+        assert hit, "ui.py 里找不到 %s 那张表，扫描范围已经对不上" % name
+        start = hit.start()
+        end = _dict_block_end(src, start)
+        src = src[:start] + src[end:]
+    return src
+
+
+def py_function_body(src, header):
+    """按函数头取函数体一段：从 `def NAME(` 到下一个顶格定义前。只用于源码判据。
+
+    docstring 里会拿源名举例（「一份国家税务总局公告」），那是说明不是渲染路径，
+    所以判据只看去掉首段 docstring 之后的语句体。
+    """
+    start = src.index(header)
+    body_start = src.index("\n", start) + 1
+    nxt = re.search(r"\n(?=\S)", src[body_start:])
+    body = src[start:] if nxt is None else src[start:body_start + nxt.start()]
+    body = re.sub(r'(?ms)\n\s*"""(?:.|\n)*?"""\n', "\n", body, count=1)
+    return body
+
+
+def label_drift(ui, source_labels, keys=None):
     """逐键比对：label 去掉图标前缀后必须与后端 SOURCE_LABELS 逐字一致。"""
-    return [k for k in ui
+    return [k for k in (keys if keys is not None else ui)
             if "%s %s" % (ui[k]["icon"], ui[k]["label"]) != source_labels.get(k)]
 
 
-def strip_vocab_tables(html):
-    """去掉界面上那两张按源分键的表，返回其余文本。为什么是两张而不是拼成一张，
-    见 hand_written_copies。两张表各用一份取词正则删，与读它们的用例共用同一份模式，
-    删掉的块与被断言的块不会分叉。
-    """
-    for name, rx in (("SOURCE_UI", SOURCE_UI_BLOCK_RE), ("DATE_FIELD", DATE_FIELD_RE)):
-        assert rx.search(html), "index.html 里找不到 %s 那张表，扫描范围已经对不上" % name
-    html = SOURCE_UI_BLOCK_RE.sub("", html, count=1)
-    return DATE_FIELD_RE.sub("", html, count=1)
-
-
-def hand_written_copies(html, keys):
+def hand_written_copies(src, keys):
     """词表之外还有没有人写 `源名:'文本'`——第二份源名词表的形状。
 
-    按源分键的表在界面上只有两张，扫描时整块跳过：SOURCE_UI 给六源的显示名，
+    按源分键的表在界面上只有两张，扫描时整块跳过：SOURCES 给各路的显示名，
     DATE_FIELD 给每一路卡面日期那一栏的名字。后者量的是另一根轴（这一路的日期
-    取的是公布、成文、发布还是站点发布时间），值不是源名，与显示名不冲突；把它
-    算成第二份词表就会逼着两根轴挤进一张表，而 sogou 的日期取自结果引用行、fgk 又不
-    是六源之一，那张表两头都装不下。
+    取的是公布、成文、发布还是站点发布时间），值不是源名，与显示名不冲突。
     """
-    outside = strip_vocab_tables(html)
+    outside = outside_vocab_tables(src)
     return [k for k in keys
-            if re.search(r"\b%s\s*:\s*['\"]" % re.escape(k), outside)]
-
-
-def renderer_lines(html, anchor):
-    """锚落在哪几行。返回行文本列表，调用方要求恰好一行。"""
-    return [line for line in html.split("\n") if anchor in line]
-
-
-def footer_function_body(html):
-    start = html.find("function renderFooterSources")
-    if start < 0:
-        return None
-    return html[start:html.index("\n}", start)]
+            if re.search(r"\b%s['\"]?\s*:\s*'" % re.escape(k), outside)]
 
 
 class TestFrontendSourceVocabulary(unittest.TestCase):
-    """前端那份六源词表与后端逐键对齐，且界面上只此一份。
+    """前端那份源名词表与后端逐键对齐，且界面上只此一份。
 
     改前 index.html 里存着 srcLabels 与 srcIcons 两张表，「每源几条」「区间内补筛」
     两行又各抄了一份短名，四份里 npc 与 ctax 两处文本已与
     tax_aggregator.SOURCE_LABELS 不一致（前端写"NPC国家法规库""中国税网(报社登载)"）；
-    页脚手写的站点清单只列 3 个，而多源聚合实际发的是六路。这一组钉两件事：
-    词表内容与后端一致、词表只有一份且渲染点都从它取。加一路源只改后端那一处
-    就会在这里报红。语料是 frontend/index.html，全离线，不启服务、不联网。
+    页脚手写的站点清单只列 3 个，而多源聚合实际发的是六路。新页把词表搬进
+    `scripts/taxweb/ui.py`（`SOURCES` / `DATE_FIELD` / `AGG_HINT`），判据随之从
+    「解 JS 常量」换成「读 Python 常量＋源码扫描」：词表内容与后端一致、渲染函数
+    都从词表取、词表之外不许长第二份。fgk 是 chinatax 那条链路换源后落到的一层，
+    它在 `SEARCH_SOURCES` 里但不在 `DEFAULT_SOURCES` 里，所以单独断言。
+    全离线，不启服务、不联网。
     """
 
     @classmethod
     def setUpClass(cls):
-        html_path = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
-        cls.html = html_path.read_text(encoding="utf-8")
-        cls.ui = parse_source_ui(cls.html)
+        from taxweb import ui as UI
         from tax_aggregator import DEFAULT_SOURCES, SOURCE_LABELS
+        cls.ui = UI.SOURCES
+        cls.ui_src = (Path(__file__).resolve().parent.parent / "scripts" /
+                      "taxweb" / "ui.py").read_text(encoding="utf-8")
+        cls.html = UI.page_html()
         cls.default_sources = list(DEFAULT_SOURCES)
         cls.source_labels = dict(SOURCE_LABELS)
+        cls.default_keys = [k for k in cls.ui if k != "fgk"]
 
-    def test_keys_are_the_backends_default_sources(self):
-        """键集合与顺序都跟 tax_aggregator.DEFAULT_SOURCES：界面计数那行按表序渲。"""
-        self.assertEqual(self.default_sources, list(self.ui))
+    def test_keys_are_the_backends_default_sources_plus_the_rerouted_layer(self):
+        """六路默认源按表序出现，fgk 作为换源层单独登记。"""
+        self.assertEqual(self.default_sources, self.default_keys,
+                         "聚合的六路必须按后端 DEFAULT_SOURCES 同序进词表")
+        self.assertEqual(self.default_sources[:2] + ["fgk"] + self.default_sources[2:],
+                         list(self.ui),
+                         "fgk 是 chinatax 链路换源后落到的那一层，要紧跟其后登记")
 
     def test_labels_and_icons_are_the_backends(self):
-        self.assertEqual([], label_drift(self.ui, self.source_labels))
+        self.assertEqual([], label_drift(self.ui, self.source_labels,
+                                        keys=self.default_keys))
+
+    def test_fgk_label_and_url_are_the_reoutable_layer(self):
+        self.assertTrue(self.ui["fgk"]["label"])
+        self.assertTrue(self.ui["fgk"]["short"])
+        self.assertTrue(self.ui["fgk"]["url"].startswith("https://"))
+        self.assertEqual(self.ui["fgk"]["cls"], self.ui["chinatax"]["cls"],
+                         "换到法规库那一层不应换样式类")
 
     def test_shorts_and_urls_are_usable(self):
         shorts = [v["short"] for v in self.ui.values()]
@@ -1751,59 +1739,66 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
 
     def test_no_second_copy_of_the_vocabulary(self):
         """词表之外不许再出现 `源名:'文本'`，旧那两张表也不许重新声明。"""
-        self.assertEqual([], hand_written_copies(self.html, list(self.ui)))
+        self.assertEqual([], hand_written_copies(self.ui_src, list(self.ui)))
         self.assertIsNone(
-            re.search(r"(?:const|let|var)\s+(?:srcLabels|srcIcons)\b", self.html))
+            re.search(r"(?:const|let|var)\s+(?:srcLabels|srcIcons)\b", self.ui_src))
 
-    def test_each_renderer_line_takes_the_name_from_the_table(self):
-        for site, (anchor, token, no_literals) in RENDER_ANCHORS.items():
-            with self.subTest(site=site):
-                lines = renderer_lines(self.html, anchor)
-                self.assertEqual(1, len(lines),
-                                 "%s 的锚 %r 落在 %d 行，判据指不准是哪一行"
-                                 % (site, anchor, len(lines)))
-                if token:
-                    self.assertIn(token, lines[0], site)
-                if no_literals:
-                    for name in [v["label"] for v in self.ui.values()] + \
-                                [v["short"] for v in self.ui.values()]:
-                        self.assertNotIn(name, lines[0],
-                                         "%s 又自己写了一份源名：%r" % (site, name))
+    def test_renderers_take_the_name_from_the_table(self):
+        """四处真正渲源名的地方都从 `SOURCES` 取，函数体里不写死源名。
 
-    def test_footer_sites_are_rendered_not_hand_listed(self):
-        """页脚那行由词表渲出：静态标记里没有链接，函数体里没有站点名。"""
-        line = [l for l in self.html.split("\n") if 'id="footerSources"' in l]
-        self.assertEqual(1, len(line))
-        self.assertNotIn("<a href", line[0])
-        body = footer_function_body(self.html)
-        self.assertIsNotNone(body, "页脚渲染函数 renderFooterSources 不见了")
-        self.assertIn("SOURCE_UI", body)
-        for k, v in self.ui.items():
-            self.assertNotIn(v["label"], body, k)
-            self.assertNotIn(v["url"], body, k)
+        旧页面靠 JS 行锚钉；新页改成读四个函数的源码段：结果上方补筛计数、卡面
+        来源角标、弹窗标题、工具说明。写死的显示名一律算第二份词表。数据源那一栏
+        的 option 由 `SEARCH_SOURCES` 单独钉值域，不进这一条——它的键是代码值、
+        不是展示名。
+        """
+        for name, header in (("补筛计数", "def meta_rows"),
+                             ("来源角标", "def source_label"),
+                             ("结果卡来源", "def result_card"),
+                             ("弹窗标题", "def modal_fragment")):
+            with self.subTest(renderer=name):
+                body = py_function_body(self.ui_src, header)
+                if name == "结果卡来源":
+                    self.assertIn("source_label(item)", body, name)
+                    self.assertIn("DATE_FIELD", body, name)
+                else:
+                    self.assertIn("SOURCES", body, name)
+                for label in [v["label"] for v in self.ui.values()]:
+                    self.assertNotIn(label, body, "%s 又自己写了一份源名" % name)
+
+    def test_result_badge_falls_back_to_the_row_label(self):
+        """角标：词表里的源取短名，词表层（fgk）退回条目自带的 source_label。"""
+        from taxweb import ui as UI
+        npc = UI.render(UI.source_label({"_source": "npc"}))
+        self.assertIn(UI.SOURCES["npc"]["short"], npc)
+        self.assertIn(UI.SOURCES["npc"]["cls"], npc)
+        fgk = UI.render(UI.source_label({"_source": "fgk",
+                                        "source_label": "总局法规库"}))
+        self.assertIn("总局法规库", fgk)
+        self.assertIn("来源未标注", UI.render(UI.source_label({})))
 
     def test_aggregated_hint_is_derived_from_the_table(self):
-        line = renderer_lines(self.html, "const AGG_SOURCE_HINT=")
-        self.assertEqual(1, len(line))
-        self.assertIn("SOURCE_UI", line[0])
-        self.assertIn("short", line[0])
+        """聚合提示那一行从 `SOURCES` 短名拼，不在页面上另写一份名单。"""
+        line = [l for l in self.ui_src.split("\n")
+                if l.startswith("AGG_HINT =")][0]
+        self.assertIn("SOURCES", line)
+        self.assertIn("short", line)
+        self.assertIn("实时检索 %d 路数据源" % len(self.ui), self.html)
 
-    def test_source_badge_falls_back_to_the_row_label(self):
-        """角标那枚函数：六源查词表，词表外的层（fgk）退回条目自带的 source_label。
+    def test_hero_subtitle_counts_the_sources_instead_of_naming_one(self):
+        """副标题只给路数与从词表拼出的名单，不写"源自某一路 · 现行有效"。"""
+        hero = [l for l in self.html.split("\n") if "实时检索" in l]
+        self.assertEqual(1, len(hero), "副标题那行应当唯一")
+        for v in self.ui.values():
+            self.assertIn(v["short"], hero[0], v["short"])
+        self.assertNotIn("现行有效", hero[0])
 
-        SEARCH_SOURCES 里有 "fgk"，而 SOURCE_UI 只登记聚合的六路——法规库是
-        chinatax 那条链路换源后落到的一层，不是第七路源。改前角标只认 SOURCE_UI，
-        _source==='fgk' 的卡片整枚不渲染：屏上出现一批不报出处的条目，同一条卡片
-        的日期栏却按 fgk 写着「成文」。
-        """
-        start = self.html.find("function sourceBadge")
-        self.assertGreater(start, -1, "sourceBadge 函数不见了")
-        body = self.html[start:self.html.index("\n}", start)]
-        self.assertIn("SOURCE_UI[s]", body)
-        self.assertIn("item.source_label", body)
-        for k, v in self.ui.items():
-            self.assertNotIn(v["label"], body, k)
-            self.assertNotIn(v["short"], body, k)
+    def test_footer_is_one_line_not_a_hand_listed_set(self):
+        """页底只留一句，不再由手写站点清单充当"覆盖范围"。"""
+        foot = [l for l in self.html.split("\n") if "page-footer" in l]
+        self.assertEqual(1, len(foot), "页脚那一行应当唯一")
+        self.assertIn("%d 路数据源" % len(self.ui), foot[0])
+        self.assertNotIn("<a href", foot[0])
+        self.assertIsNone(re.search(r"renderFooterSources", self.ui_src))
 
     def test_date_label_table_matches_what_each_layer_collects(self):
         """卡面日期那一栏的取名，逐源对上后端登记的字段名。
@@ -1815,22 +1810,22 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
         是站点自己标注的发布日，所以它进这张表、卡面写"站点发布"；取不到日期
         的条目仍按空串处理，页面不替它编一个日期。
         """
-        block = DATE_FIELD_RE.search(self.html)
-        self.assertIsNotNone(block, "DATE_FIELD 那张表不见了")
-        date_field = dict(re.findall(r"(\w+):'([^']*)'", block.group(1)))
+        from taxweb import ui as UI
         from tax_aggregator import (DATE_SERVER_SOURCES, DATE_SERVER_FIELDS,
                                     DATE_LOCAL_SOURCES)
+        date_field = UI.DATE_FIELD
         for s in DATE_SERVER_SOURCES:
             self.assertIn(s, date_field, s)
             self.assertIn(date_field[s], DATE_SERVER_FIELDS[s],
                           "%s 卡面写的「%s」对不上后端登记的 %r"
                           % (s, date_field[s], DATE_SERVER_FIELDS[s]))
-        sogou_src = (Path(__file__).resolve().parent.parent / "search_source" / "sogou" /
+        root = Path(__file__).resolve().parent.parent
+        sogou_src = (root / "search_source" / "sogou" /
                      "tax_sogou.py").read_text(encoding="utf-8")
         # 双向钉：这一路哪天不再给日期，就必须同时从 DATE_FIELD 里删掉
         self.assertEqual(('"date"' in sogou_src), ("sogou" in date_field))
         self.assertIn("sogou", date_field)
-        self.assertEqual("站点发布", date_field["sogou"])
+        self.assertEqual("日期", date_field["sogou"])
         for s in DATE_LOCAL_SOURCES:
             self.assertIn(s, date_field,
                           "%s 没有日期参数、日期只来自条目本身，卡面也得给它一个词" % s)
@@ -1841,12 +1836,12 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
         tax_fgk 从 search5 的行里原样复制 status/effect_level/publish_date 四栏，
         所以这一层的日期与税务总局同一枚（cwrq）。抄的那枚一旦改名，这里要跟着改。
         """
-        block = DATE_FIELD_RE.search(self.html)
-        date_field = dict(re.findall(r"(\w+):'([^']*)'", block.group(1)))
-        fgk_src = (Path(__file__).resolve().parent.parent / "search_source" / "fgk" /
+        from taxweb import ui as UI
+        root = Path(__file__).resolve().parent.parent
+        fgk_src = (root / "search_source" / "fgk" /
                    "tax_fgk.py").read_text(encoding="utf-8")
         self.assertIn('"publish_date"', fgk_src)
-        self.assertEqual(date_field["chinatax"], date_field["fgk"])
+        self.assertEqual(UI.DATE_FIELD["chinatax"], UI.DATE_FIELD["fgk"])
 
     def test_date_and_status_tooltips_name_no_source(self):
         """筛选栏两枚控件的提示里不许出现源名，也不许出现某一源的字段名。
@@ -1858,7 +1853,7 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
         """
         names = [v["label"] for v in self.ui.values()] + \
                 [v["short"] for v in self.ui.values()]
-        date_line = [l for l in self.html.split("\n") if 'id="filterDateFrom"' in l]
+        date_line = [l for l in self.html.split("\n") if 'name="date_from"' in l]
         self.assertEqual(1, len(date_line))
         for n in names:
             self.assertNotIn(n, date_line[0], "日期控件的提示又写了源名")
@@ -1867,23 +1862,10 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
                              "日期控件的提示把某一路的字段名当成了全局口径")
         self.assertIn("日期说明", date_line[0])
 
-    def test_hero_subtitle_counts_the_sources_instead_of_naming_one(self):
-        """副标题从前写"数据源自国家法规库 · 实时同步 · 现行有效"：六路里只提到一路，
-        而"现行有效"是筛选栏在 NPC 侧的默认值、不是数据的属性。现在路数与源名都从
-        词表渲，句子里不许出现任何一路的名字。"""
-        start = self.html.find("function renderHeroSubtitle")
-        self.assertGreater(start, -1, "renderHeroSubtitle 不见了")
-        body = self.html[start:self.html.index("\n}", start)]
-        self.assertIn("SOURCE_UI", body)
-        self.assertIn("AGG_SOURCE_HINT", body)
-        for k, v in self.ui.items():
-            self.assertNotIn(v["label"], body, k)
-        self.assertNotIn("现行有效", body)
-
     def test_source_select_offers_exactly_the_backends_branches(self):
         """界面「数据源」的 option 值集合＝后端 SEARCH_SOURCES，两边不许各自长。"""
         opts = re.findall(r'<option value="([^"]+)"',
-                          [l for l in self.html.split("\n") if 'id="filterSource"' in l][0])
+                          [l for l in self.html.split("\n") if 'name="source"' in l][0])
         self.assertEqual(set(tax_server.SEARCH_SOURCES), set(opts))
 
     def test_source_select_defaults_to_aggregated(self):
@@ -1893,33 +1875,31 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
         更适合默认。这条钉两件事：selected 恰一枚、落在 aggregated 上——
         把 selected 挪回 npc 或删掉（删掉＝回落到第一项 npc）都报红。
         """
-        line = [l for l in self.html.split("\n") if 'id="filterSource"' in l][0]
+        line = [l for l in self.html.split("\n") if 'name="source"' in l][0]
         picked = re.findall(r'<option value="([^"]+)" selected', line)
         self.assertEqual(["aggregated"], picked,
                          "界面默认数据源必须是多源聚合，且只能有一枚 selected")
 
     def test_mutation_rewritten_label_is_caught(self):
         """把 npc 的 label 改回旧写法"NPC国家法规库"，比对必须报红。"""
-        mutated = self.html.replace("label:'NPC法规库'", "label:'NPC国家法规库'")
-        self.assertNotEqual(self.html, mutated)
-        drift = label_drift(parse_source_ui(mutated), self.source_labels)
-        self.assertEqual(["npc"], drift)
+        ui = {k: dict(v) for k, v in self.ui.items()}
+        ui["npc"]["label"] = "NPC国家法规库"
+        self.assertEqual(["npc"], label_drift(ui, self.source_labels,
+                                              keys=self.default_keys))
 
     def test_mutation_second_vocabulary_is_caught(self):
-        """把补筛那一行改回手写的短名表，两条判据都必须报红。
+        """在词表之外再写一份 `npc:'…'`，第二份判据必须报红。
 
-        注入的就是修复前那一句（`const nm={sogou:'搜狗搜索',shui5:'税屋',…}`），
-        所以这两条不是空转：修复前它们确实是红的。
+        注入的就是改前那一处的形状（`const nm={sogou:'搜狗搜索',shui5:'税屋',…}`）。
+        这一条不是空转：修复前它确实是红的。
         """
-        real = renderer_lines(self.html, "lw[k].got")[0]
-        injected = real.replace("(SOURCE_UI[k]||{label:k}).label",
-                                "{sogou:'搜狗搜索',shui5:'税屋'}[k]||k")
-        self.assertNotIn("SOURCE_UI", injected)
-        mutated = self.html.replace(real, injected)
-        self.assertEqual(["sogou", "shui5"], hand_written_copies(mutated, list(self.ui)))
-        offenders = [name for name in [v["label"] for v in self.ui.values()] +
-                     [v["short"] for v in self.ui.values()] if name in injected]
-        self.assertTrue(offenders, "改写后的那一行里没有源名，注入没打到点上")
+        injected = self.ui_src.replace(
+            "SOURCES = {", "BAD_VOCAB = {'npc':'NPC国家法规库'}\nSOURCES = {", 1)
+        self.assertNotIn("BAD_VOCAB", self.ui_src)
+        self.assertEqual(["npc"], hand_written_copies(injected, list(self.ui)))
+        self.assertTrue(re.search(r"['\"]npc['\"]\s*:\s*['\"]", injected),
+                        "注入没改到第二份词表，用例已经失去意义")
+
 
 
 def main():

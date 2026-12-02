@@ -193,7 +193,7 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_mcp_embedded.py")]),
     ("整体体检编排用例（四块齐全/空材料报未执行/禁收口话术/零分数/不联网不写盘/认不出的材料项报错）",
      [PY, str(TESTS_DIR / "test_risk_checkup.py")]),
-    ("文档指针落地用例（README/SKILL/references/十一源/两棵子技能树递归在内 523 枚反引号指针逐个验存在，含一枚变异自钉）",
+    ("文档指针落地用例（README/SKILL/references/十一源/两棵子技能树递归在内 513 枚反引号指针逐个验存在，含一枚变异自钉）",
      [PY, str(TESTS_DIR / "test_doc_pointers.py")]),
     ("文档内部契约用例（目录锚点/⑥形态清单/前向指针/归属表符号/⑦红线归属登记表/子技能指针小节）",
      [PY, str(TESTS_DIR / "test_doc_contract.py")]),

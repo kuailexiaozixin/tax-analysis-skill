@@ -66,8 +66,12 @@ import tax_aggregator as AGG  # noqa: E402
 import tax_related as REL     # noqa: E402
 import tax_web_search as WS   # noqa: E402
 from tax_web_search import FGK_MARKER  # noqa: E402
+from taxweb import ui as UI  # noqa: E402
 
-HTML = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+# 3.65.3 起旧页 `frontend/index.html` 整体退役，判据从「页面 JS 的字面」换成
+# `UI.results_fragment()`／`UI.result_card()` 渲染出来的片段——服务端现在就是
+# 界面，源码里那枚拼装函数即是过去的 renderResults。
+HTML = UI.page_html()
 
 # 3.62.52 起站内清单有缓存（`tax_shui5._list_cache`，生产默认开）。本套件必须整模块关掉它：
 # 这一层测的是 HTTP 形状与归因——同一检索词加同一限定在多个用例里反复出现（「留抵退税」
@@ -596,10 +600,16 @@ class TestPartialRoundLoss(unittest.TestCase):
 # ── ②' 网页端要把缺口显示出来，不能显示成普通的 0 条 ──────────────────────
 class TestFrontendShowsDegradedNote(unittest.TestCase):
     def test_render_results_shows_degraded_note(self):
-        body = HTML[HTML.index("function renderResults(data){"):
-                    HTML.index("KEYWORD HIGHLIGHT")]
-        self.assertIn("degraded_note", body)
-        self.assertIn("esc(result.degraded_note)", body)
+        # 旧页是 `esc(result.degraded_note)` 进 JS 模板；新页同口径在
+        # `meta_rows()`：整句由后端给，界面只照抄、不改写。
+        html = UI.render(UI.results_fragment({
+            "keyword": "增值税",
+            "result": {"total": 1,
+                       "results": [{"title": "某文件",
+                                    "url": "https://a/x.html"}],
+                       "degraded_note": "总局那一路这轮只取回一半"},
+        }))
+        self.assertIn("总局那一路这轮只取回一半", html)
 
     def test_empty_state_keeps_the_causes_apart(self):
         """空清单有四种成因，页面要分流、原样显示，不得全塌成"未找到"。
@@ -610,18 +620,38 @@ class TestFrontendShowsDegradedNote(unittest.TestCase):
         要么稍后再试、要么把维度放宽。分流顺序按"越靠近真相越先看"，取数失败
         排最前，不能和其余三种共用未找到那一句。
         """
-        body = HTML[HTML.index("function renderResults(data){"):
-                    HTML.index("KEYWORD HIGHLIGHT")]
-        # 取数失败走独立分支：有专门的标题，且这一句排在"未找到"之前
-        self.assertIn("result._fetch_failed", body)
-        self.assertIn("取数失败", body)
-        self.assertLess(body.index("result._fetch_failed"), body.index("未找到相关政策"),
-                        "取数失败被并进了未找到分支")
-        # 其余三种成因仍逐字透出：filter_note / empty_reason / error 都进 why 链
-        self.assertIn("result._filter_note", body)
-        self.assertIn("result._empty_reason", body)
-        # 透出的句子来自外部检索结果，必须走 esc() 才拼进 HTML
-        self.assertIn("esc(why)", body)
+        html = UI.render(UI.results_fragment({
+            "keyword": "增值税",
+            "result": {"_fetch_failed": "这一趟没取回来",
+                       "_filter_note": "维度拼窄了",
+                       "_empty_reason": "接口没给清单"},
+        }))
+        # 取数失败排在"未找到"之前
+        fail_at = html.index("这一趟没取回来")
+        miss_at = html.index("没有检索到")
+        self.assertLess(fail_at, miss_at, "取数失败被并进了未找到分支")
+        # 其余三种成因仍逐字透出
+        for word in ("维度拼窄了", "接口没给清单"):
+            self.assertIn(word, html, word)
+
+    def test_empty_state_shows_sourcing_and_coverage_notes(self):
+        """零命中也要把收录范围、换源提示、境外口径讲清楚。
+
+        这几句都是后端给的口径句，空清单并不消灭它们——「库里没有」与
+        「这一源不在六源覆盖范围内」是两回事。原先它们只长在有卡片的分支里，
+        一次零命中就会把所有说明一起吞掉。
+        """
+        html = UI.render(UI.results_fragment({
+            "keyword": "某词",
+            "accounting_note": "这一条走会计口径",
+            "legislative_note": "这一条不是税收依据",
+            "overseas_note": "取回的是境外立法",
+            "result": {"_routed": "后端改用了字面标题检索",
+                       "degraded_note": "这一路只取回一半"},
+        }))
+        for word in ("会计口径", "不是税收依据", "境外立法", "字面标题检索",
+                     "只取回一半", "没有检索到"):
+            self.assertIn(word, html, word)
 
     def test_render_results_shows_routing_note(self):
         """换源提示和"没归类"提示都由后端给整句，页面只照抄。
@@ -629,10 +659,14 @@ class TestFrontendShowsDegradedNote(unittest.TestCase):
         对应的缺陷：归不出税种时后端拿原话做字面标题检索，实测回 687 条无关
         法条。页面不显示这句，一摞无关法条就看起来像按本题找出来的依据。
         """
-        body = HTML[HTML.index("function renderResults(data){"):
-                    HTML.index("KEYWORD HIGHLIGHT")]
-        self.assertIn("_routed", body)
-        self.assertIn("esc(result._routed)", body)
+        html = UI.render(UI.results_fragment({
+            "keyword": "增值税",
+            "result": {"total": 1,
+                       "results": [{"title": "某文件",
+                                    "url": "https://a/x.html"}],
+                       "_routed": "后端改用了字面标题检索"},
+        }))
+        self.assertIn("后端改用了字面标题检索", html)
 
 
 # ── 录入项带来的文号/时效/效力级别，页面不能继续显示"时效未标注" ──────────
@@ -650,32 +684,37 @@ class TestFrontendShowsSourceMetadata(unittest.TestCase):
                  "${statusNames[item.status_code] || '时效未标注'}</span>`;\n}\n")
 
     @staticmethod
-    def _badge():
-        return HTML[HTML.index("function statusBadge(item){"):
-                    HTML.index("items.forEach((item,i)=>{")]
+    def _badge(item=None):
+        return UI.render(UI.status_badge(item or {}))
 
     @staticmethod
-    def _card():
-        return HTML[HTML.index("function renderResults(data){"):
-                    HTML.index("KEYWORD HIGHLIGHT")]
+    def _card(item=None):
+        return UI.render(UI.result_card(item or {}))
 
     def test_badge_reads_both_the_code_and_the_text(self):
-        b = self._badge()
-        self.assertIn("item.status_code", b)
-        self.assertIn("item.status", b)
+        b = self._badge({"status_code": 3})
+        self.assertIn("现行有效", b)
+        b = self._badge({"status": "全文有效"})
+        self.assertIn("全文有效", b)
         # 文本要分四类，"全文有效"不能掉进未标注
         for word in ("废止", "尚未生效", "修改", "有效"):
-            self.assertIn(word, b, word)
+            self.assertIn(word, self._badge({"status": word}), word)
 
     def test_card_shows_document_number_and_effect_level(self):
-        body = self._card()
-        self.assertIn("item.document_number", body)
-        self.assertIn("item.effect_level", body)
-        self.assertIn("statusBadge(item)", body)
+        body = self._card({"title": "某公告",
+                           "document_number": "国家税务总局公告2026年第13号",
+                           "effect_level": "税务规范性文件",
+                           "status": "全文有效"})
+        self.assertIn("国家税务总局公告2026年第13号", body)
+        self.assertIn("税务规范性文件", body)
+        self.assertIn("status-badge", body)
 
     def test_date_falls_back_to_the_source_field(self):
         """单源 chinatax/fgk 的条目用 `date`，聚合后才统一成 `publish_date`。"""
-        self.assertIn("item.publish_date||item.date", self._card())
+        one = self._card({"title": "某文件", "date": "2026-01-01"})
+        self.assertIn("2026-01-01", one)
+        two = self._card({"title": "某文件", "publish_date": "2025-02-02"})
+        self.assertIn("2025-02-02", two)
 
     def test_placeholder_status_is_not_shown_as_a_source_value(self):
         """NPC 缺 status 时程序自己拼"未知(None)"，那是缺省值不是法规写的时效。
@@ -683,8 +722,10 @@ class TestFrontendShowsSourceMetadata(unittest.TestCase):
         界面要把它换成"时效未标注"，否则读者的判断依据从"来源没给"变成了
         "来源给了一个叫未知的值"。
         """
-        self.assertIn("/^未知/", self._badge())
-        self.assertIn("'时效未标注'", self._badge())
+        b = self._badge({"status": "未知(None)"})
+        self.assertIn("时效未标注", b)
+        self.assertNotIn("未知(None)", b)
+        self.assertNotIn("class=\"status-badge s-unknown\">未知", b)
 
     def test_rules_can_actually_fail(self):
         """把同一套断言作用在违规写法上，确认它拦得住。"""
@@ -2474,8 +2515,10 @@ class TestNoSynthesisedCitationScore(unittest.TestCase):
             self.assertFalse(hasattr(E, name), name)
 
     def test_no_consumer_reads_a_score(self):
+        # 旧页 `frontend/index.html` 已退役；新页两个渲染层接替它的位置。
         for rel in ("scripts/tax_answer.py", "scripts/tax_server.py",
-                    "tests/eval_answer.py", "frontend/index.html"):
+                    "tests/eval_answer.py", "scripts/taxweb/ui.py",
+                    "scripts/taxweb/ui_panels.py"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn('get("score"', text, rel)
             self.assertNotIn("PRIMARY_THRESHOLD", text, rel)
@@ -2488,14 +2531,19 @@ class TestNoSynthesisedCitationScore(unittest.TestCase):
         第二份文案：同一档位在不同来源里原因不同，按档位配死一句就会有一句是假的
         （判据与定级层同一处，见 `tax_evidence._caveats`）。
 
-        变异自检：把角标那段 `${item._reliability==='medium'?...仅参考...}` 抄回
-        index.html，第一条断言报红；把 `rel-note` 那一行删掉，第二、三条报红；
-        在界面里另存一份按档位配的固定文案，第四条报红。
+        变异自检：把角标段抄回界面，第一条断言报红；把 `rel-note` 那一块从
+        `result_card()` 里删掉，第二、三条报红；在界面里另存一份按档位配的固定
+        文案，第四条报红。
         """
-        self.assertNotIn("仅参考", HTML, "降权标签不能留在界面上")
-        self.assertIn('class="rel-note"', HTML, "提醒要印在卡面上，不能只挂在 title 里")
-        self.assertIn("item._reliability_note", HTML, "提醒要用来源自己那句")
-        self.assertNotIn("RELIABILITY_NOTE", HTML, "界面不另存一份按档位配的文案")
+        item = {"title": "某文件", "url": "https://a/x.html",
+                "_reliability": "medium",
+                "_reliability_note": "总局法规库那一路这轮只取回一半"}
+        card = UI.render(UI.result_card(item))
+        self.assertNotIn("仅参考", card, "降权标签不能留在界面上")
+        self.assertIn('class="rel-note"', card,
+                      "提醒要印在卡面上，不能只挂在 title 里")
+        self.assertIn("只取回一半", card, "提醒要用来源自己那句")
+        self.assertNotIn("RELIABILITY_NOTE", card, "界面不另存一份按档位配的文案")
 
 
 class TestValidityCorroboratedByCitation(unittest.TestCase):

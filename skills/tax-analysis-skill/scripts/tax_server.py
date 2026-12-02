@@ -575,13 +575,13 @@ def _download_and_extract(bbbs_id: str) -> list[str]:
 
 @app.get("/")
 def index():
-    # 3.63.0 起首页由 scripts/taxweb/pages.py 用 FastHTML 组件装配（骨架是组件，
-    # CSS 与应用 JS 原样注入），渲染结果与 frontend/index.html 逐字节相同——
-    # 那条等价由 tests/test_frontend_pages.py 钉着。这里刻意延迟 import：
-    # 命令行与 MCP 两端都要 import 本模块，不该为一次页面请求付 fasthtml 的导入成本。
-    from taxweb.pages import page_response
+    """首页与 `/ui` 同一台页。
 
-    return page_response()
+    3.63.0 起首页曾由旧页装配层用组件还原 `frontend/index.html`；用户令 m49926 要
+    整份重做前端，3.64.4 起重做的页落在 `/ui`，旧页又占着根路由。3.65.3 起旧页
+    整体退役，根路由直接复用同一条 `ui_page()`——两处各渲一份，早晚会漂。
+    """
+    return ui_page()
 
 
 @app.post("/api/search")

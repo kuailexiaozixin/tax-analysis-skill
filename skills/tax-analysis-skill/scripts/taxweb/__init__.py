@@ -11,7 +11,12 @@
   `return as_json({...}), 400`）、按请求隔离的 `request` 代理、`as_json`。
 - `app.py`：ASGI 载体。`create_app()` 返回挂好 26 条路由的应用
   （路由体仍住在 `scripts/tax_server.py`，判据没搬走）。
-- `pages.py`：页面装配层。
+- `ui.py`：新页检索面装配层（FastHTML 组件）。`page_html()` 出整页，
+  `css_text()` 走 `page_css.emit_css()`。3.65.3 起根路由 `/` 与 `/ui` 由此
+  同一份实现供，旧页 `frontend/index.html` 与逐字节装配层已退役。
+- `ui_panels.py`：新页三块面板、弹窗与既有引擎的接线，同样零标记字面/零样式
+  字面/零脚本字面。
+- `page_css.py`：样式数据表（`CSS_ITEMS`／`emit_css()`），新页沿用。
 - `shell.py`：pywebview 原生窗口壳（起服务 → 等就绪 → 开窗 → 关窗即退）。
 - `start_local.bat`：一键启动（起服务 → 探活 → 开窗）。
 

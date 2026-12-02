@@ -29,7 +29,7 @@
   抓不到回直链；其余网页源同样给直链，官方解读与相关网页按**标题**查，不要求 ID。
   取数函数一律不在客户端跑。
 
-页面装配延迟 import 的理由与 `pages.py` 同：命令行与 MCP 两端都 import
+页面装配延迟 import 的理由与 `ui_panels.py` 同：命令行与 MCP 两端都 import
 `tax_server`，不该为一次页面请求付 fasthtml 的导入成本——所以这一层只被
 `tax_server` 的 `/ui*` 路由函数在调用时导入。
 """
@@ -282,7 +282,8 @@ def _page_doc(quick=()):
                 Div(cls="results-area", id="uiResults"),
                 _panel_slots(),
                 Div(cls="results-area", id="uiModal"),
-                Div(P("六路数据源", cls="page-footer"), cls="results-area"),
+                Div(P("%d 路数据源" % len(SOURCES), cls="page-footer"),
+                    cls="results-area"),
                 cls="body-padded",
             ),
             Script(src=HTMX_SRC),
@@ -311,12 +312,14 @@ def _search_form():
     return Div(
         Input(type="text", id="uiQuery", name="keyword",
               placeholder="搜索税收政策关键词…", cls="search-input",
-              **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+              **{"hx-post": "/ui/results", "hx-target": RESULT_TARGET,
                  "hx-trigger": "keyup changed delay:400ms, search",
-                 "hx-include": "#uiFilters"}),
+                 "hx-include": "#uiFilters",
+                 "hx-sync": RESULT_SYNC}),
         Button("搜索", type="button", id="uiSearchBtn", cls="search-btn",
-               **{"hx-post": "/ui/results", "hx-target": "#uiResults",
-                  "hx-include": "#uiQuery, #uiFilters"}),
+               **{"hx-post": "/ui/results", "hx-target": RESULT_TARGET,
+                  "hx-include": "#uiQuery, #uiFilters",
+                  "hx-sync": RESULT_SYNC}),
         cls="search-box",
     )
 
@@ -371,7 +374,10 @@ DEFAULT_SOURCE = "aggregated"
 STATUS_CODES = (("1", "已废止"), ("2", "已修改"), ("3", "现行有效"), ("4", "尚未生效"))
 AGING_TEXTS = ("全文有效", "已修改", "全文失效", "全文废止", "尚未生效")
 STATUS_SCOPE = "只对 NPC 与聚合生效"
-AGING_SCOPE = "只对税务总局与法规库生效"
+#: 默认「不筛」的理由必须当场可解释：search5 这一栏有大量条目没标时效，照 NPC 的
+#: 默认「现行有效」收窄会把现行文件一起筛掉（旧页白名单基数 1908 条里 1165 条为空）。
+AGING_SCOPE = ("只对税务总局与法规库生效；默认「不筛」，因为库里大量条目这一栏为空"
+               "——照「全文有效」收窄会连现行文件一起筛掉")
 
 #: 页码这一维只有两条分支有：聚合按 size×3 截断、法规库一次扫若干页再截断，两路都
 #: 没有 pageNum（后端 `PAGELESS_LAYERS` 同一判据）。控件长在没有这一维的路上，就是
@@ -389,6 +395,14 @@ PAGELESS_WHY = {
 #: 现行十八个税种，第 19 键起是横切专题），铺满就把专题挤到看不见，只给 18 枚
 #: 又让专题在界面上没有入口。
 QUICK_TAX_SHOWN = 18
+
+#: 所有把结果写进 `#uiResults` 的触发件共用同一枚请求槽。选择器必须写**目标元素**，
+#: 不能写 `this`：查询框、搜索按钮、税种方块、页码按钮是四批不同元素，`this` 会把
+#: 状态记在各自触发件上、互不掐，屏幕上留下的可能还是最早那一轮的结果。
+#: `replace` 表示「掐掉在跑的这发，只保留最后一次」——旧页 `beginRound` 的行为，
+#: 由 htmx 自己做，不再需要页面里那套 AbortController。
+RESULT_SYNC = "#uiResults:replace"
+RESULT_TARGET = "#uiResults"
 
 
 def quick_tax_row(items, shown=QUICK_TAX_SHOWN, expanded=False):
@@ -409,10 +423,11 @@ def quick_tax_row(items, shown=QUICK_TAX_SHOWN, expanded=False):
     for t in head:
         word = t.get("keyword") or t.get("label") or ""
         cells.append(Button(esc(t.get("label") or word), type="button", cls="choice",
-                            **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                            **{"hx-post": "/ui/results", "hx-target": RESULT_TARGET,
                                "hx-include": "#uiQuery, #uiFilters",
                                "hx-vals": json.dumps({"keyword": word},
-                                                     ensure_ascii=False)}))
+                                                     ensure_ascii=False),
+                               "hx-sync": RESULT_SYNC}))
     rest = len(tiles) - len(head)
     if rest > 0:
         cells.append(Button("展开其余 %d 项" % rest, type="button", cls="quick-more",
@@ -451,7 +466,7 @@ def status_badge(item):
         cls, icon, text = _STATUS_CODE[code]
         return Span(icon + " " + text, cls="status-badge " + cls)
     raw = (item.get("status") or "").strip()
-    if not raw or raw.lower() in ("none", "null"):
+    if not raw or raw.lower() in ("none", "null") or raw.startswith("未知"):
         return Span("时效未标注", cls="status-badge s-unknown")
     for word, cls, icon in _STATUS_TEXT:
         if word in raw:
@@ -467,15 +482,30 @@ def source_label(item):
 
 
 def result_card(item):
-    """一枚结果卡。标题、来源、时效、日期都在卡面上，右边一枚「原文」按钮开弹窗。"""
+    """一枚结果卡。标题、来源、时效、日期都在卡面上，右边一枚「原文」按钮开弹窗。
+
+    文号与效力等级也照旧页印在卡面上：法规库与 fgk 的条目给的是录入项文本
+    （`document_number`／`effect_level`），只显示标题与来源，读者就分不出
+    「一份国家税务总局公告」与「一篇转述文章」。条目带来的 `_reliability_note`
+    同样要落到一句看得见的提醒，不能只缩成一个角标（见 `tax_evidence._caveats`）。
+    """
     title = esc(item.get("title"))
     url = safe_href(item.get("url"))
-    date = esc(item.get("date"))
+    date = esc(item.get("date") or item.get("publish_date"))
     src = (item.get("_source") or "").strip()
     bits = [source_label(item), status_badge(item)]
+    doc_no = esc(item.get("document_number"))
+    eff = esc(item.get("effect_level"))
+    if doc_no:
+        bits.append(Span("文号 " + doc_no, cls="tag tag-time"))
+    if eff:
+        bits.append(Span(eff, cls="tag tag-source"))
     if date:
         bits.append(Span("%s %s" % (DATE_FIELD.get(src, "日期"), date),
                          cls="tag tag-time"))
+    note = esc(item.get("_reliability_note"))
+    if note:
+        bits.append(Span("⚠️ " + note, cls="rel-note"))
     tail = []
     if url:
         tail.append(A("原页面 ↗", href=url, target="_blank", rel="noopener",
@@ -576,16 +606,18 @@ def _page_controls(data, result):
     total = _as_int(result_total(result), 0)
     last = max(1, -(-total // size)) if total else None
     out = [Button("‹ 上一页", cls="pg-btn", disabled=page <= 1, type="button",
-                  **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                  **{"hx-post": "/ui/results", "hx-target": RESULT_TARGET,
                      "hx-include": "#uiQuery, #uiFilters",
-                     "hx-vals": '{"page": %d}' % max(1, page - 1)}),
+                     "hx-vals": '{"page": %d}' % max(1, page - 1),
+                     "hx-sync": RESULT_SYNC}),
            Span("第 %d 页%s" % (page, "／共 %d 页" % last if last else ""),
                 cls="tag tag-count"),
            Button("下一页 ›", cls="pg-btn", disabled=bool(last and page >= last),
                   type="button",
-                  **{"hx-post": "/ui/results", "hx-target": "#uiResults",
+                  **{"hx-post": "/ui/results", "hx-target": RESULT_TARGET,
                      "hx-include": "#uiQuery, #uiFilters",
-                     "hx-vals": '{"page": %d}' % (page + 1)})]
+                     "hx-vals": '{"page": %d}' % (page + 1),
+                     "hx-sync": RESULT_SYNC})]
     return [Div(*out, cls="meta-bar")]
 
 
@@ -669,16 +701,21 @@ def _empty_state(data, result, dropped=0, had_items=False):
               "或把「本轮条数」调大一次多取。" % (esc(result_total(result)), size, last, last),
               cls="hero-subtitle"),
             cls="empty-state"), id="uiResultsBody")
-    if result.get("_fetch_failed"):
-        head.append(P("⚠️ 这一轮没取到数据：这不是「库里没有」，是这一趟没取回来。"
-                      "可稍后重试，或换一路数据源。", cls="meta-note"))
+    # 空态也要把口径写出来——`degraded_note`、`_routed`、`_fetch_failed`、收录
+    # 范围这些整句都是后端给的，Zero 条本身说不出「没取回／筛空了／库里没有」的
+    # 区别。原先这条只长在有卡片的分支里，Zero 命中会把全部说明一起吞掉。
+    for line in meta_rows(data, result):
+        head.append(P(line, cls="meta-note"))
     if result.get("_error"):
         # 面板那一侧的「读者的输入不对」走 200＋片段（htmx 不交换 4xx），话术
         # 由服务端交回，这里只负责把它显出来，不改一个字。
         head.append(P("⚠️ " + esc(result["_error"]), cls="meta-note"))
-    why = result.get("_filter_note") or result.get("_empty_reason")
-    if why:
-        head.append(P(esc(why), cls="meta-note"))
+    # 「维度拼窄了」与「接口没给清单」是两件事，`or` 会把后一个吃掉：旧的
+    # 合并读写成只显示筛窄了，读者据此再换词也换不回没给清单那一档。
+    for key in ("_filter_note", "_empty_reason"):
+        why = result.get(key)
+        if why:
+            head.append(P(esc(why), cls="meta-note"))
     if dropped and had_items:
         head.append(P("取回的 %d 条全被无关标题词表剔掉了——换更具体的关键词，"
                       "或看上面那行剔除说明。" % dropped, cls="meta-note"))

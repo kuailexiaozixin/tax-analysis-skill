@@ -1,9 +1,10 @@
 # 网页可视化界面
 
-> 本文件是 `SKILL.md` ⑫ 的下沉版。网页（页面骨架由 `scripts/taxweb/pages.py` 用
-> FastHTML 装配，内容与 `frontend/index.html` 逐字节相同；那枚文件仍是页面源与
-> 六枚前端尺的读法基准）是同一套后端的**可视化界面层**，与命令行脚本共用
-> 六源。**网页只是呈现方式不同，不构成绕过工作流的理由**——顶层约束一律照常执行。
+> 本文件是 `SKILL.md` ⑫ 的下沉版。网页（`/` 与 `/ui` 同一份，由
+> `scripts/taxweb/ui.py` 用 FastHTML 组件现拼；3.65.3 起旧页
+> frontend/index.html 与逐字节装配层整体退役，前端尺改看结构、字段与行为）
+> 是同一套后端的**可视化界面层**，与命令行脚本共用六源。**网页只是呈现方式不同，
+> 不构成绕过工作流的理由**——顶层约束一律照常执行。
 
 ## 目录
 
@@ -383,7 +384,7 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
   - 聚合那一路交回的列表键是 **`items`**（`tax_aggregator.aggregate_search`），单源才是
     `results`：只读 `results` 的症状是「切到多源聚合就整片空态」，`result_items()` 读两枚。
     总数同理分 `total`／`total_items`。
-  - 垃圾标题只许一张词表：旧页 `frontend/index.html` 的 `_GARBAGE_TITLES` 21 枚与服务端
+  - 垃圾标题只许一张词表：旧页 `_GARBAGE_TITLES` 21 枚与服务端
     `tax_related.BLOCKED_TITLE_WORDS` 原本 20 枚交集只有 8 枚，3.64.7 并成 33 枚共用表
     （`tax_doc._BLOCKED_TITLE_WORDS` 是它的镜像，`tests/test_doc_contract.py::TestJunkWordListsStayOneList`
     钉两边集合相等）。新页 `junk_kept()` 走 `tax_related.is_garbage_result(url, title)`，
@@ -453,7 +454,7 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
 - **取数中的一句话也是产品**（3.64.9）。旧页每一处取数都先往目标里写一段占位再等结果，新页换成 HTMX 时这一层整段没搬过来——现在三处都补回：检索面（筛选栏与结果区之间一枚 `#uiPending`）、三块面板（`#guidePending`/`#calcPending`/`#wbPending`）、弹窗四页（`#uiModalPending`）。**占位件一律挂在交换目标之外**：放进 `#wbOut` 里，第一次结果回来就被换掉，之后再也不会出现。挂法用声明式属性（容器上写 `hx-indicator="#…"`；不写则 htmx 把触发元素自身当指示器，样式就跑到按钮上去了）。隐藏/显示那两条规则由 htmx 自己注入，CSS 表里不再抄一份。尺面要连属性一并断：占位件自带 `htmx-indicator` 类名与容器写没写 `hx-indicator` 是两件事——只断类名，把容器上的属性摘掉照样绿（八段变异里抓出来的假绿）。
 - 工作台模板那栏显的是**标题**不是键名，清单与缺节清单都取自同一个 handler；`missing` 非空时 pane 一打开就写「模板文件缺这些小节：…」——旧页在这一档连首份正文都不自动载入（原先的做法是点了「看正文」才报）。
 - AI 解读正文按**行首**的 `## ` 切段（与旧页 `/^##\s+/gm` 同锚）；不带行首锚会把模型写在句中的 `## ` 当成新标题、把 `###` 也砍开。取数失败那一档照旧页原话：「这一步调用你在 TAX_LLM_CMD 指定的外部模型…不会在失败后重试」。
-- 卡面 📅 那一栏的词按源给：`frontend/index.html` 的 `DATE_FIELD`，六枚键与
+- 卡面 📅 那一栏的词按源给：`taxweb.ui.DATE_FIELD`，七枚键与
   `tax_aggregator.DEFAULT_SOURCES` 同集再加单源那一路的 `fgk`，值写这一路收的是哪枚
   字段（公布／成文／发布／站点发布）；`renderResults` 经 `dateFieldLabel(item)` 取词。
   钉它的是 `TestFrontendSourceVocabulary` 那一条：接口自己收窄那三路（`DATE_SERVER_SOURCES`）
@@ -461,12 +462,12 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
   从 search5 的行里原样抄 `publish_date`），`sogou` 对上「站点发布」——手机结果日期取
   `citeurl` 引用行、不是每行都有，不得用摘要日期顶位。表里没有的源退成中性的"日期"，
   不猜它是什么日期。改前那一枚是 `renderResults` 模板里写死的「公布」，六路共用（提交
-  d65da7b 的 `frontend/index.html` 可查），于是总局与法规库卡面把成文日期标成了公布日期；
+  d65da7b 可查旧页，已退役），于是总局与法规库卡面把成文日期标成了公布日期；
   2026-10-20 真浏览器实测改后：`source=chinatax` 搜「增值税」四张卡全印「成文:」，
   `source=aggregated` 里 NPC 卡印「公布:2024」与总局卡的「成文:2021」并排。日期值本身
   一处没动，动的是那一枚字段名。弹窗头（`renderLawTextTab`）那一枚仍写「公布」——
   那个页面只对带 NPC bbbs_id 的条目打开，`publish_date` 本就是人大库的公布日期
-- 来源角标（`sourceBadge`）读条目上的 `_source`：聚合那一路由 `tax_aggregator` 逐条标，
+- 来源角标（`source_label`）读条目上的 `_source`：聚合那一路由 `tax_aggregator` 逐条标，
   四路单源（含 sta／overseas 两处自动换源）由 `tax_server._stamp_source` 标，所以屏上
   每一条都带着"这一批实际是谁取回的"。`SOURCE_UI` 数的是聚合六路，比 `SEARCH_SOURCES`
   少一枚 `fgk`——那是总局换源后落到的一层，不在六路之内，这一枚退回条目自带的
@@ -474,14 +475,14 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
   的行内三元（同一提交可查），`_source==='fgk'` 的卡片整枚角标不渲染，而同一条卡片的
   日期栏已经按 fgk 标成「成文」，等于一边承认这一路有身份、一边把身份藏起来
   （实测 `source=npc` 搜「转让定价」，改后两条换源到法规库的条目角标印「税务总局法规库」）
-- 六源在界面上的名字只存一份：`frontend/index.html` 的 `SOURCE_UI`（键序、`label`、
+- 六源在界面上的名字只存一份：`taxweb.ui.SOURCES`（键序、`label`、
   `icon` 逐字对齐后端 `tax_aggregator.DEFAULT_SOURCES` 与 `SOURCE_LABELS`，`short`
   供「每源几条」那一行，`url` 供页脚链接）。七处渲源名的地方全从这张表取：每源计数、
   区间内补筛的逐源计数、卡面来源角标、页脚站点清单、空结果那句"切到多源聚合能查到
   哪几路"的提示、弹窗页脚的法规源名、页首副标题。副标题那一句由 `renderHeroSubtitle`
-  拼：路数取 `Object.keys(SOURCE_UI).length`，名字取 `AGG_SOURCE_HINT`（由 `SOURCE_UI`
+  拼：路数取 `Object.keys(SOURCES).length`，名字取 `AGG_SOURCE_HINT`（由 `SOURCES`
   的 `short` join 出）。改前那里是一行写死的静态文案「数据源自国家法规库 · 实时同步 ·
-  现行有效」（提交 d65da7b 的 `frontend/index.html` 可查）：既断言了结果只出自一路，
+  现行有效」（提交 d65da7b 可查旧页，已退役）：既断言了结果只出自一路，
   又对整屏结果承诺"现行有效"，而时效是否收窄要看这一轮筛了什么。当前六源中的网页入口
   是搜狗（源键 `sogou`），旧 360 展示不是当前源枚举；本轮未做新的联网界面实测。
   这几处改前各抄了一份，抄本之间已经互相不一致：npc 与 ctax 两处文本与后端不同（界面写

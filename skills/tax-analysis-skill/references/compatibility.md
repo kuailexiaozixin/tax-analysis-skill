@@ -16,7 +16,7 @@
 
 `scripts/tax_server.py` 那 45 条路由体一遍写就与三个既有的消费面之间会多出一整面偏差：
 
-- `frontend/index.html` 的页面 JS 有 12 处按裸契约判定（`if(!res.ok)`、`if(r.error)throw new Error(r.error)`，error 是裸字符串）；
+- `scripts/taxweb/ui.py` 与 `scripts/taxweb/ui_panels.py` 的 HTMX 片段在 3.65.3 起替代原先 frontend/index.html 的页面 JS：裸契约那 12 处判定（`if(!res.ok)`、`if(r.error)throw new Error(r.error)`，error 是裸字符串）随旧页退役移除，取数失败改由 `_error`/`_fetch_failed` 落可诊断原话，仍以真状态码与 `{"error": "<字符串>"}` 为判据；
 - `references/web_interface.md` 有 20 处按真状态码写接口说明（400/404/500/502/503 字面，含 `paid_llm_disabled`、`quota_exhausted` 两枚 503）；
 - `tests/test_server_routes.py` 有 81 处状态码断言；
 - 打桩面是硬契约：129 处 `mock.patch.object(tax_server, …)` 与 18 枚 `tax_server.<模块>.<名字>` 属性引用都挂在 `tax_server` 的命名空间里，路由体搬走这些名字就断。

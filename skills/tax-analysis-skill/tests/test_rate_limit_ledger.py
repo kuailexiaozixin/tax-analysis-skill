@@ -247,6 +247,24 @@ class TestProbeShapeLabels(unittest.TestCase):
                            ensure_ascii=False)
         self.assertIn("空批次", self.probe._yuanbao_shape(_Resp(body=empty)))
 
+    def test_missing_search_timing_is_not_written_as_zero(self):
+        """112 字节熔断形没有 `timings.search`，不许写成 `search=0ms`。
+
+        2026-12-02 六发实测：`timings` 只有 `antispider`，`_alive_ms` 按旧口径把
+        非数值当 0，于是回显读成「量到 0 毫秒」——「缺字段」与「真的是 0」是两件事，
+        台账里写成前者这个熔断窗口更容易被当成阈值证据。
+        """
+        dead = json.dumps({"ok": True, "cards": [], "hasMore": False,
+                           "timings": {"antispider": 32}},
+                          ensure_ascii=False)
+        label = self.probe._yuanbao_shape(_Resp(body=dead))
+        self.assertIn("通道短接", label)
+        self.assertIn("search=missing", label)
+        self.assertNotIn("search=0ms", label)
+        zero = json.dumps({"cards": [], "timings": {"search": 0}},
+                          ensure_ascii=False)
+        self.assertIn("search=0ms", self.probe._yuanbao_shape(_Resp(body=zero)))
+
     def test_html_fallback_pages_keep_their_own_labels(self):
         """非 JSON 的回显仍按 HTML 分形：无结果提示、改版壳页。"""
         self.assertEqual(self.probe._yuanbao_shape(

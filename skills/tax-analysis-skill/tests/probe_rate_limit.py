@@ -248,7 +248,14 @@ def _yuanbao_shape(r):
             return f"200-结果卡无有效直链({len(cards)}张)"
         alive = tax_wechat._alive_ms(payload)
         if alive < tax_wechat.SEARCH_ALIVE_MS:
-            return f"200-通道短接(search={alive}ms)"
+            # 112 字节熔断形连 `search` 键都可能没有（2026-12-02 六发实测，
+            # `timings` 只剩 `antispider`）。`_alive_ms` 的兜底口径把非数值当 0，
+            # 那是给生产判据用的（宁可落短接）；探针回显必须分开「缺字段」与
+            # 「真的是 0」——否则台账会把一个没给计时的熔断窗口读成「量到 0ms」。
+            timings = payload.get("timings")
+            raw = timings.get("search") if isinstance(timings, dict) else None
+            shown = "missing" if not isinstance(raw, (int, float)) or isinstance(raw, bool) else f"{alive}ms"
+            return f"200-通道短接(search={shown})"
         return f"200-空批次(search={alive}ms)"
     if "请登录后继续查看内容" in r.text:
         return "200-限流页(429_outer)"

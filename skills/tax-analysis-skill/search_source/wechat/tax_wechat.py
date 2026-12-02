@@ -450,6 +450,24 @@ def _alive_ms(payload: dict) -> int:
     return int(value)
 
 
+def _alive_note(payload: dict) -> str:
+    """回显用的 `timings.search` 文本：拿不到数值写 missing，不写 0ms。
+
+    `_alive_ms` 的 0 是判据的兜底值，只回答"有没有证据表明上游跑了"，不是实测
+    读数。2026-12-03 `probe_rate_limit --target wechat-read` 的顶层说明把缺字段
+    回显成 `timings.search=0ms`，读者会把"没有这一字段"读成"上游 0 毫秒跑完"。
+    这里分开：真是 0 或 "0" 仍回 `0ms`，缺/非数值回 `missing`。
+    """
+    timings = payload.get("timings")
+    value = timings.get("search") if isinstance(timings, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        try:
+            value = float(str(value).strip())
+        except (TypeError, ValueError):
+            return "missing"
+    return f"{int(value)}ms"
+
+
 def _vertical_search(sess: "requests.Session", keyword: str,
                      time_filter: str = "") -> tuple[dict | None, str]:
     """主路：POST /searchweb/api/search/next-page 的公众号档。
@@ -500,7 +518,7 @@ def _vertical_search(sess: "requests.Session", keyword: str,
     if not payload.get("cards") and alive < SEARCH_ALIVE_MS:
         # 熔断形：上游检索根本没被调用（实测 search=19~25 vs 满档 744+），
         # 不能读成「站里没这个词」。
-        return None, f"元宝通道短接（timings.search={alive}ms，上游检索未执行）"
+        return None, f"元宝通道短接（timings.search={_alive_note(payload)}，上游检索未执行）"
     _approve_handshake(sess, payload)
     return payload, ""
 
@@ -550,7 +568,7 @@ def _plain_search(sess: "requests.Session", keyword: str,
         return None, "元宝综合档返回的不是 JSON 对象"
     alive = _alive_ms(payload)
     if not payload.get("cards") and alive < SEARCH_ALIVE_MS:
-        return None, f"元宝综合档通道短接（timings.search={alive}ms）"
+        return None, f"元宝综合档通道短接（timings.search={_alive_note(payload)}）"
     _approve_handshake(sess, payload)
     return payload, ""
 

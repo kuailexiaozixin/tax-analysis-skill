@@ -1512,6 +1512,21 @@ class TestWechatLadderShapes(unittest.TestCase):
         self.assertFalse(r.get("_zero_hit"))
         self.assertIn("短接", r["_error"])
 
+    def test_dead_channel_says_missing_timing_not_zero_ms(self):
+        """112 字节熔断形没有 `timings.search`：消息要写 missing，不许写 0ms。
+
+        2026-12-03 `probe_rate_limit --target wechat-read` 的顶层说明还写着
+        `timings.search=0ms`。缺字段与真跑 0ms 是两件事：前者是「没有证据表明
+        上游跑了」，后者才可能是「上游跑了只是 0 毫秒」——把缺字段读成 0ms，
+        就是拿判据的兜底值假装一个实测值。判空仍按 `_alive_ms` 的非数值兜底落
+        短接，这条钉的是回显措辞，不变判据本身。
+        """
+        r = _wx_run(vertical=_dead_shape(), plain=_dead_shape(),
+                    get_html=TestWechatSearchZeroHit.BROKEN_HTML, keyword=self.KEYWORD)
+        self.assertTrue(r.get("_fetch_failed"), r.get("_error"))
+        self.assertIn("search=missing", r["_error"], r["_error"])
+        self.assertNotIn("search=0ms", r["_error"], r["_error"])
+
     def test_empty_batch_is_not_evidence_of_nothing_on_site(self):
         """报告 §5.4：上游真跑了（search=744ms）却回 0 张卡——这不是站内没货的证据。
 

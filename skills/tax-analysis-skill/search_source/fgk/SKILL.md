@@ -23,4 +23,4 @@ description: 国家税务总局政策法规库（fgk.chinatax.gov.cn）检索清
 ## 命令依赖
 
 - `python search_source/fgk/tax_fgk.py --help`
-- 文号到官方链接的那枚缓存（`scripts/tax_cited.py`）默认把本库当回库目标；命中前先拿缓存里存着的标题现判同一性，判不过就丢弃缓存照常检索。
+- 文号到官方链接的那枚缓存（`scripts/core/tax_cited.py`）默认把本库当回库目标；命中前先拿缓存里存着的标题现判同一性，判不过就丢弃缓存照常检索。

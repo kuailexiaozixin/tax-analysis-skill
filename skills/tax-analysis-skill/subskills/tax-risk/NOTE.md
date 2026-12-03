@@ -9,13 +9,13 @@
 `tax_control.py`／`checkup.py`），四张注册表散在 `data/`，那份指标词表散在 `references/`。
 2026-12-02 起按"归属切分"收进来：**只有这四块用的脚本与表进本子技能，跨块共用的留母技能**。
 
-留在母技能的（不搬）：`scripts/tax_calc.py`、`scripts/tax_cases.py`、`scripts/tax_coverage.py`、
-`references/output_templates.md`、`scripts/tax_srcpath.py`。理由各不相同——前三枚被别的入口直接
+留在母技能的（不搬）：`scripts/core/tax_calc.py`、`scripts/engines/tax_cases.py`、`scripts/engines/tax_coverage.py`、
+`references/output_templates.md`、`scripts/core/tax_srcpath.py`。理由各不相同——前三枚被别的入口直接
 import，`output_templates.md` 是九种输出形态的总表（体检只占其中四格），`tax_srcpath.py` 是挂载层
 本身。搬它们等于把一份东西在两边各维护一遍。
 
 路径挂载口径三处必须同步，不同步时红点会出现在与病因无关的地方：
-`scripts/tax_srcpath.py` 的 `subskill_script_dirs()`、`tests/conftest.py`、
+`scripts/core/tax_srcpath.py` 的 `subskill_script_dirs()`、`tests/conftest.py`、
 `tests/run_all.py` 的 `_gate_env()` 与 `_compile_all()`。三处都只挂**真放了 `.py` 的**
 `subskills/<名>/scripts/`。
 
@@ -71,16 +71,16 @@ python tests/run_all.py            # 全树门禁
 | 本目录文件 | `scripts/checkup.py`、`scripts/tax_intake.py`、`scripts/tax_ledger.py`、`scripts/tax_inspect.py`、`scripts/tax_control.py`、`data/contract_intake_template.json`、`data/ledger_rules.json`、`data/inspection_domains.json`、`data/control_activities.json`、`references/tax_risk_framework.md` |
 | --- | --- |
 | `scripts/checkup.py` SHA-256 | `cb983caa7d776d2f8baa3e35e0756913aa20f18f003b21782c65324979c5e261`（2026-12-02 现算；共置那一刀只动 import 引导层与命令串的目录前缀，判定逻辑一字未改）|
-| `scripts/tax_intake.py` SHA-256 | `763b6596063193880da763008dca5d7a76c30e4576b05da91fef48e4f0ad8882`（2026-12-02 现算；本目录的 import 引导层多挂一行母 `scripts/`，为的是能复用 `tax_calc`／`tax_cases`）|
+| `scripts/tax_intake.py` SHA-256 | `0d57d9f3216dfcdc295511b771885faebe7563c5fb9cab85fe8e67c1667f585b`（2026-12-02 现算；本目录的 import 引导层多挂一行母 `scripts/`，为的是能复用 `tax_calc`／`tax_cases`）|
 | `scripts/tax_ledger.py` SHA-256 | `b19462682a1acc067f2552900e130bfd9af97f8a0eb992546e910645fa443424`（2026-12-02 现算；引导层同上一枚）|
 | `scripts/tax_inspect.py` SHA-256 | `7dd1c83ed87f0e1a632db5d5ef1343caa8101c7414221b5cc16f3b64f5b604ec`（2026-12-02 现算；这枚不引母技能任何模块，引导层没动）|
 | `scripts/tax_control.py` SHA-256 | `f2feac148aa5a8d0899c21e9ecb5b1885b5353078386ce644540fee19a82c0a6`（2026-12-02 现算；同上）|
-| `data/contract_intake_template.json` SHA-256 | `a744108d94a11c320a9054c4bd8f4878d73207c8b3d21285e24c030e7e0c4f32`（2026-12-02 现算；只改内部指向本目录的旧路径字面）|
+| `data/contract_intake_template.json` SHA-256 | `e1e83bab9248f54e5e200992c759547e74c132072aaebda11c1ca92f1f545326`（2026-12-02 现算；只改内部指向本目录的旧路径字面）|
 | `data/ledger_rules.json` SHA-256 | `b5f3021e2127524652893fa0be024be2569481b2270eb7f4ce9054d7953b754d`（2026-12-02 现算；同上）|
 | `data/inspection_domains.json` SHA-256 | `8c7b0f595f5be748e70f0931974b98e3279347e6933be88bdd2016f0b5fd8f04`（2026-12-02 现算；同上）|
 | `data/control_activities.json` SHA-256 | `dbb27e6b1a36c1dfd5dbf19a12147c19062a95859cf904e4f3e8190ed2943908`（2026-12-02 现算；同上）|
 | `references/tax_risk_framework.md` SHA-256 | `75e0b3ee0ceca4eedb770fd8a986279d0df23965b84e58d886fc08609726a837`（2026-12-02 现算；内部两条路径字面改指本子技能）|
 
-母技能 `scripts/tax_server.py` 与 `scripts/tax_service.py` 的 import 名一字未改（都是
+母技能 `scripts/service/tax_server.py` 与 `scripts/service/tax_service.py` 的 import 名一字未改（都是
 `import tax_intake` 这种平名），靠上面的挂载层解析——这是 3.62.62 那次迁移用的同一手法，
 为的是四端入口（服务端／命令行／MCP／桌面壳）与那一百多处打桩面不必跟着改路径。

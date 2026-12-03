@@ -39,6 +39,10 @@ SERVER = SCRIPTS / "taxmcp" / "server.py"
 for _p in (str(SCRIPTS), str(SERVER.parent), str(Path(__file__).resolve().parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_srcpath  # noqa: E402
 
@@ -55,7 +59,7 @@ TOOL_NAMES = {
     "gather_tax_evidence", "analyze_tax_question", "expand_calculation",
     "find_tax_cases", "read_tax_paper", "audit_ledger", "simulate_inspection",
     "blank_intake_form", "intake_contracts", "reconcile_contracts",
-    "generate_controls",
+    "generate_controls", "run_risk_checkup",
 }
 PROMPT_TEMPLATE_KEYS = {
     "analysis_six_sections": "analysis",
@@ -116,6 +120,16 @@ def list_catalog():
 
 # ── 载体 ────────────────────────────────────────────────────────────────────
 
+def test_package_is_a_regular_package_like_the_cli():
+    """taxmcp 与 taxcli 一样是常规包（有 __init__.py），不靠 PEP 420 命名空间包。
+
+    命名空间包在 sys.path 上出现第二个同名目录时会静默并入，普通包不会；
+    两个适配器口径一致，排查导入问题时少一处要想的地方。
+    """
+    assert (SCRIPTS / "taxmcp" / "__init__.py").is_file(), \
+        "taxmcp 缺 __init__.py，与 taxcli 不对称"
+
+
 def test_server_module_is_a_plain_script():
     """文件里不许留包内相对 import——那要求装包，命令行直跑就炸。"""
     tree = ast.parse(SERVER.read_text(encoding="utf-8"))
@@ -142,7 +156,7 @@ def test_version_comes_from_the_skill_manifest():
 
 def test_engine_root_is_this_repo():
     """configure 指错地方＝模板与数据静默读另一棵树，这里钉住。"""
-    assert Path(tax_service.__file__).parent == SCRIPTS
+    assert Path(tax_service.__file__).parent == SCRIPTS / "service"  # 3.66.0 起契约层住在 scripts/service/
     assert Path(tax_service.TEMPLATE_PATH).parent == ROOT / "references"
     assert Path(tax_service.TEMPLATE_PATH).is_file()
     assert Path(MCP.tax_service.__file__) == Path(tax_service.__file__)
@@ -150,7 +164,7 @@ def test_engine_root_is_this_repo():
 
 def test_service_layer_is_the_single_copy():
     assert MCP.tax_service is tax_service
-    assert Path(tax_service.tax_doc.__file__).parent == SCRIPTS
+    assert Path(tax_service.tax_doc.__file__).parent == SCRIPTS / "service"
 
 
 def test_runs_as_a_plain_script():
@@ -286,6 +300,17 @@ def test_blank_intake_form_round_trips_through_intake():
     assert checked["缺维度数"] == 9, checked["缺维度数"]
 
 
+def test_checkup_tool_runs_the_orchestrator_offline():
+    """整体体检编排器成了工具：只排序与报缺，离线，不判风险、不折总分。"""
+    data = call_tool("run_risk_checkup", {
+        "manifest": {"target": {"year": 2025, "entity": "某公司"},
+                     "materials": {"contracts": [{"id": "C1"}]}}}).data
+    assert [s["module"] for s in data["steps"]] == \
+        ["tax_intake", "tax_ledger", "tax_inspect", "tax_control"], data["steps"]
+    assert data["checkpoint_required"] is True and data["disclaimer_required"] is True
+    assert any(p["module"] == "tax_control" for p in data["pending"]), data["pending"]
+
+
 # ── 联网工具的边界必须在发请求之前 ─────────────────────────────────────────
 
 def _boom(attr):
@@ -307,7 +332,7 @@ def test_search_rejects_multi_source_pagination_before_network():
 
 def test_gov_search_rejects_fgk_page_and_chinatax_body_before_network():
     # 桩打在最外层取数函数上。别打在 tax_service.search_gov 本身——那两档拒得
-    # 对不对正是它里面的判据（scripts/tax_service.py:320-329），替掉它等于把
+    # 对不对正是它里面的判据（scripts/service/tax_service.py:320-329），替掉它等于把
     # 要验的东西一起替掉（上一批 CLI 尺同一个坑）。
     boom = mock.patch.object(tax_service.tax_web_search, "search_chinatax",
                              side_effect=AssertionError("不该发请求"))
@@ -431,6 +456,7 @@ def test_listed_in_the_offline_gate():
 
 
 TESTS = [
+    test_package_is_a_regular_package_like_the_cli,
     test_server_module_is_a_plain_script,
     test_version_comes_from_the_skill_manifest,
     test_engine_root_is_this_repo,
@@ -447,6 +473,7 @@ TESTS = [
     test_service_error_surface_keeps_the_code,
     test_calculation_expands_offline,
     test_blank_intake_form_round_trips_through_intake,
+    test_checkup_tool_runs_the_orchestrator_offline,
     test_search_rejects_multi_source_pagination_before_network,
     test_gov_search_rejects_fgk_page_and_chinatax_body_before_network,
     test_paper_rejects_two_branches_at_once_before_network,

@@ -22,6 +22,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent.parent / "scripts"
 os.environ.setdefault("TAX_CACHE_DIR", tempfile.mkdtemp(prefix="tax-e2e-cache-"))
 
 sys.path.insert(0, str(SCRIPT_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from tax_search import (search_tax, resolve_tax_type, detect_intent,
                          TAX_TYPE_KEYWORDS, _is_challenge_page)

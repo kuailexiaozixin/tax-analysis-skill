@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""算式展开器 `scripts/tax_calc.py` 的离线用例。不联网、不调模型。
+"""算式展开器 `scripts/core/tax_calc.py` 的离线用例。不联网、不调模型。
 
 这一层的定位是"算式展开器，不是知识库"：骨架里只有四则运算的顺序，税率、
 扣除标准、档界一律由调用方喂进来。所以本文件的用例分四组，各组盯的失效路径不同：
@@ -26,6 +26,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -33,7 +37,7 @@ for _s in (sys.stdout, sys.stderr):
 
 import tax_calc  # noqa: E402
 
-SRC = (ROOT / "scripts/tax_calc.py").read_text(encoding="utf-8")
+SRC = (ROOT / "scripts/core/tax_calc.py").read_text(encoding="utf-8")
 
 
 # ── 测试自己喂的数值：全部取自公开条文里出现过的组合，只为算式对账 ────────────

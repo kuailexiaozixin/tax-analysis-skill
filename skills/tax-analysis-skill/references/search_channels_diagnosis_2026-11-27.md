@@ -570,7 +570,7 @@ sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 
 ### 5.10 P1：两个通道的锁超时异常会穿透公共函数
 
-**位置**：`scripts/tax_http.py` 的 `SerialGate.__enter__()`；`search_source/wechat/tax_wechat.py` 的 `_yuanbao_get()`、`_yuanbao_post()`；`search_source/sogou/tax_sogou.py` 的 `_fetch()`
+**位置**：`scripts/core/tax_http.py` 的 `SerialGate.__enter__()`；`search_source/wechat/tax_wechat.py` 的 `_yuanbao_get()`、`_yuanbao_post()`；`search_source/sogou/tax_sogou.py` 的 `_fetch()`
 
 **证据等级**：B
 

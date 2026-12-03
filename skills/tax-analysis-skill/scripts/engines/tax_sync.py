@@ -31,12 +31,19 @@ import sys
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
+import sys as _bsys, os as _bos
+_bHERE = _bos.path.dirname(_bos.path.abspath(__file__))
+_bSCRIPTS = _bos.path.dirname(_bHERE)
+for _brel in ("", "/core", "/engines", "/service"):
+    _bd = _bSCRIPTS + _brel
+    if _bos.path.isdir(_bd) and _bd not in _bsys.path:
+        _bsys.path.insert(0, _bd)
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 import tax_http  # noqa: E402
 
-DATA_ROOT = _HERE.parent / "data" / "sync"
+DATA_ROOT = _HERE.parents[1] / "data" / "sync"
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/120.0 Safari/537.36")
@@ -400,7 +407,7 @@ def _load_registry() -> dict:
     except Exception:
         pass
     try:
-        import tax_gov_list  # noqa: F401  scripts/tax_gov_list.py
+        import tax_gov_list  # noqa: F401  scripts/engines/tax_gov_list.py
         tax_gov_list._register()
     except Exception:
         pass

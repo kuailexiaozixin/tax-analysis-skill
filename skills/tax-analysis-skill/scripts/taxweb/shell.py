@@ -37,8 +37,10 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _ROOT = _HERE.parent
-for _p in (str(_ROOT), str(_HERE)):
-    if _p not in sys.path:
+# 引擎住在 scripts/{core,engines,service}/，import tax_srcpath 前先挂层目录。
+_dir_s = [str(_ROOT), str(_HERE)] + [str(_ROOT / _n) for _n in ("core", "engines", "service")]
+for _p in _dir_s:
+    if Path(_p).is_dir() and _p not in sys.path:
         sys.path.insert(0, _p)
 
 import tax_srcpath  # noqa: E402

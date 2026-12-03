@@ -56,7 +56,7 @@
 
 判型之后有一个条件动作，它不是第十种题型，也不改判型结果：**`liability`／
 `entitlement`／`compare` 三类里，题面出现程序争议、追缴、资格类比这几种争点时，
-⑥ 前追加一轮 `scripts/tax_cases.py`**。争点的具体写法就是第三轮检索式吃的那几个
+⑥ 前追加一轮 `scripts/engines/tax_cases.py`**。争点的具体写法就是第三轮检索式吃的那几个
 处理结果词（`tax_cases.ADVERSE_WORDS`：不予税前扣除、追缴、取消资格、行政处罚、
 曝光、依法查处）——用户话里带这几个词，或带"别人这种情况怎么处理的""以前查过
 没有"这类类比问句，就该发。
@@ -73,7 +73,7 @@
 ## 判型命令
 
 ```bash
-python scripts/tax_analyze.py "<用户原话>"          # 看判定结果与理由
-python scripts/tax_analyze.py "<用户原话>" --json   # 机器可读
+python scripts/core/tax_analyze.py "<用户原话>"          # 看判定结果与理由
+python scripts/core/tax_analyze.py "<用户原话>" --json   # 机器可读
 python tests/probe_classify.py --stats --real --oracle   # 判型体检（离线）
 ```

@@ -57,6 +57,10 @@ SKILL = ROOT / "SKILL.md"
 REF_DIR = ROOT / "references"
 
 sys.path.insert(0, str(ROOT / "scripts"))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 H2_RE = re.compile(r"^## ([^#\s].*?)\s*$", re.M)
 TOC_RE = re.compile(r"^- \[(?P<text>[^\]]+)\]\(#(?P<slug>[^)]+)\)", re.M)

@@ -19,10 +19,10 @@
 那归 ⑧ 的三根轴与 ⑦ 第 6/17 条。覆盖率到 1.0 也不构成可以直接作答的许可。
 
 用法：
-    python scripts/tax_coverage.py --list
-    python scripts/tax_coverage.py liability --question "小规模纳税人季度销售额30万缴多少"
-    python scripts/tax_coverage.py liability --question "..." --evidence ev.json
-    python scripts/tax_coverage.py liability --question "..." \\
+    python scripts/engines/tax_coverage.py --list
+    python scripts/engines/tax_coverage.py liability --question "小规模纳税人季度销售额30万缴多少"
+    python scripts/engines/tax_coverage.py liability --question "..." --evidence ev.json
+    python scripts/engines/tax_coverage.py liability --question "..." \\
         --evidence ev.json --skeleton 从价计征 --params params.json
 """
 
@@ -32,13 +32,19 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+import sys as _bsys, os as _bos
+_bHERE = _bos.path.dirname(_bos.path.abspath(__file__))
+_bSCRIPTS = _bos.path.dirname(_bHERE)
+for _brel in ("", "/core", "/engines", "/service"):
+    _bd = _bSCRIPTS + _brel
+    if _bos.path.isdir(_bd) and _bd not in _bsys.path:
+        _bsys.path.insert(0, _bd)
 
 import tax_analyze           # noqa: E402
 import tax_calc              # noqa: E402
 import tax_evidence          # noqa: E402
 
-REGISTRY_PATH = HERE.parent / "data" / "evidence_requirements.json"
+REGISTRY_PATH = HERE.parents[1] / "data" / "evidence_requirements.json"
 
 SATISFIED, LACK, NA, TO_VERIFY = "已满足", "缺", "不适用", "待核"
 STATES = (SATISFIED, LACK, NA, TO_VERIFY)

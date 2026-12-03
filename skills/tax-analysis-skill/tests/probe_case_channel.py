@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """案例通道实测探针 —— 给 `references/source_defects.md` 的「案例通道实测台账」产出证据。
 
-为什么要有这个探针：类案检索（`scripts/tax_cases.py`）能走哪几维，全靠 search5
+为什么要有这个探针：类案检索（`scripts/engines/tax_cases.py`）能走哪几维，全靠 search5
 接口的几条现场行为撑着——栏目维可用、标签维只认 `labelList` 里的真实标签名、
 日期排序在新闻栏单调、案例栏目没有直连清单页、子栏目代号判得出案例还是文件、
 同一条目会在两台主机各回一遍。这六条都会随对方改版而变，写死在文档里就成了没人敢拆、
@@ -28,6 +28,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 import requests  # noqa: E402

@@ -17,13 +17,17 @@ from typing import Annotated, Any, Callable
 import typer
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE.parent) not in sys.path:      # taxcli/ 是 scripts/ 下的子目录
-    sys.path.insert(0, str(_HERE.parent))
+# taxcli/ 是 scripts/ 下的子目录；引擎住在 scripts/{core,engines,service}/，
+# import tax_srcpath 之前先把这三个层目录挂上（模块自己的引导层同形）。
+for _d in (_HERE.parent / "core", _HERE.parent / "engines", _HERE.parent / "service"):
+    if _d.is_dir() and str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))
 
 import tax_srcpath as _shared_path  # noqa: E402
 
 _shared_path.install()
 
+import checkup  # noqa: E402
 import tax_cases  # noqa: E402
 import tax_control  # noqa: E402
 import tax_inspect  # noqa: E402
@@ -94,6 +98,16 @@ def _run(fn: Callable[[], Any], as_json: bool = False,
         raise typer.Exit(_exit_code(exc)) from None
     except KeyboardInterrupt:
         raise typer.Exit(130) from None
+    except typer.BadParameter as exc:
+        # 参数/文件校验失败（_json_value/_json_file 抛的）是调用方写错了，不是
+        # 引擎坏了：按退出码约定走 2、措辞写「参数错误」，--json 报 invalid_parameter。
+        if as_json:
+            typer.echo(json.dumps(
+                {"error": {"code": "invalid_parameter", "message": str(exc)}},
+                ensure_ascii=False, indent=2))
+        else:
+            typer.echo("参数错误：" + str(exc), err=True)
+        raise typer.Exit(2) from None
     except Exception as exc:  # 适配器自身的故障，不能让用户看到空清单
         if as_json:
             typer.echo(json.dumps(
@@ -470,7 +484,7 @@ def health(as_json: Annotated[bool, _JSON_OPTION] = False):
 
 @app.command("tax-types")
 def tax_types(as_json: Annotated[bool, _JSON_OPTION] = False):
-    """列出税种与专题词表（33 条）。"""
+    """列出税种与专题词表（条数见输出，不在此写死）。"""
     _run(svc.tax_types, as_json, _render_tax_types)
 
 
@@ -837,6 +851,25 @@ def check_control(
         as_json,
         tax_control.render,
     )
+
+
+@check_app.command("checkup")
+def check_checkup(
+    manifest: Annotated[Path | None, typer.Option("--manifest", help="体检材料清单 JSON 文件",
+                                                   exists=True, dir_okay=False)] = None,
+    schema: Annotated[bool, typer.Option("--schema", help="只打印清单结构")] = False,
+    as_json: Annotated[bool, _JSON_OPTION] = False,
+):
+    """整体体检编排：读清单排出四块顺序与缺口（离线，不判风险、不折总分）。"""
+    def body():
+        if schema:
+            return svc.checkup_schema()
+        if manifest is None:
+            raise typer.BadParameter("需要 --manifest <清单 JSON 文件>，或 --schema 看清单结构")
+        return svc.checkup(_json_file(manifest, "manifest"))
+
+    renderer = (lambda d: json.dumps(d, ensure_ascii=False, indent=2)) if schema else checkup.render_human
+    _run(body, as_json, renderer)
 
 
 # ── 模板 ───────────────────────────────────────────────────────────────────

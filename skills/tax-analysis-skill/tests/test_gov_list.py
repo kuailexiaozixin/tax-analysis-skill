@@ -27,6 +27,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from tax_sync import ListSynchronizer, SyncError  # noqa: E402
 import tax_gov_list as GL  # noqa: E402

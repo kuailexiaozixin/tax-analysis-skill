@@ -13,7 +13,7 @@
     抓「纳税服务」栏目页 → 定位「减免税政策代码目录」的 xlsx 直链
     → 与 data/sync/tax-preference/state.json 比对 → 变了才下载重建
 
-同步（含版本 diff、下载守卫、内容 SHA1 复用）复用母技能 scripts/tax_sync.py；
+同步（含版本 diff、下载守卫、内容 SHA1 复用）复用母技能 scripts/engines/tax_sync.py；
 定位失败/下载异常都不覆盖已有索引。全程 plain HTTP，不调用任何模型、不消耗额度。
 
 用法：

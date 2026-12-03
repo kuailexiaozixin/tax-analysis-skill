@@ -142,7 +142,7 @@ python search_source/szse-lawrules/szse.py fetch "http://www.szse.cn/lawrules/ru
 这一问只有它能答。
 
 tax-preference 三条命令（脚本在 `subskills/tax-preference/preference.py`；同步复用
-`scripts/tax_sync.py`，全程 plain HTTP、不调模型）：
+`scripts/engines/tax_sync.py`，全程 plain HTTP、不调模型）：
 
 ```bash
 # 1) 抓目录直链→比版本→变了才下载重建（--check 只报有无新版；--force 强制重下）
@@ -238,7 +238,7 @@ chenyiwei 的其余接口差异（`recent?days=1` 可以整天空、`/api/public
 ## 法院判决与复议决定：这一层未接入，但墙位已经量过
 
 **为什么要单列这一节**：用户会拿"法院怎么判的"来问税务争议。类案检索
-（`scripts/tax_cases.py`）只走税务总局站内的查处通报与曝光典型，司法那一层的两个入口
+（`scripts/engines/tax_cases.py`）只走税务总局站内的查处通报与曝光典型，司法那一层的两个入口
 ——`中国裁判文书网`（`wenshu.court.gov.cn`）与 `人民法院案例库`（`rmfyalk.court.gov.cn`）
 ——本仓库都未实现。2026-11-25 首次实测把两站的墙量清了，读数在
 `search_source/rmfyalk/NOTE.md` 与 `search_source/wenshu/NOTE.md`，这里只留判据。

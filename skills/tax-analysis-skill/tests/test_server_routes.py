@@ -24,6 +24,10 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
 TESTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 sys.path.insert(0, str(TESTS_DIR))
 
 from test_offline_guard import assert_offline  # noqa: E402

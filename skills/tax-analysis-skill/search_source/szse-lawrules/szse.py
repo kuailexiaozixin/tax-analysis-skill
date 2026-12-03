@@ -22,7 +22,7 @@
      2026-11-30 取证改口（推翻旧判「没有可另走的列表接口」）：前端二次拉取走的是
      POST /api/search/content，栏目码就写死在通道页 HTML 的 currentMenuId:'…' 里，
      标准库直连即可枚举 —— 优先走这条（_enumerate_api，每通道 2 发拿全量）。
-     浏览器路径（scripts/tax_browser.py 的 BrowserSession.read_html()）保留为接口
+     浏览器路径（scripts/core/tax_browser.py 的 BrowserSession.read_html()）保留为接口
      失效时的兜底（--browser）；两条都不通时该通道记 _skipped 并在回显里写清原因。
 
 另外：lawrules/index.html 落地页把"最新业务规则"122 条以内联 curTitle/curHref 混排

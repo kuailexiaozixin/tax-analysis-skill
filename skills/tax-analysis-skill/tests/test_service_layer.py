@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """服务契约层的形状尺（3.63.0 内嵌四端的地基）。
 
-`scripts/tax_service.py` 与 `scripts/tax_doc.py` 从三个分发仓的适配器包里收上来做
+`scripts/service/tax_service.py` 与 `scripts/service/tax_doc.py` 从三个分发仓的适配器包里收上来做
 唯一一份：API／CLI／MCP／桌面壳四端以后只认这一层的判据，不再各自解释引擎字段。
 这一层一旦漂，四端一起漂，所以要有一枚只看它自身契约的尺：
 
@@ -28,6 +28,10 @@ SCRIPTS = ROOT / "scripts"
 TESTS = ROOT / "tests"
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_srcpath  # noqa: E402
 
@@ -41,7 +45,7 @@ class TestLayerIsFlatImportable(unittest.TestCase):
     """三仓副本搬进来第一件事：不能有包内相对 import，也不能留包外路径假设。"""
 
     def test_no_relative_import_left(self):
-        src = (SCRIPTS / "tax_service.py").read_text(encoding="utf-8")
+        src = (SCRIPTS / "service/tax_service.py").read_text(encoding="utf-8")
         self.assertNotIn("from . import", src,
                          "包内相对 import 在母技能里会 ImportError；四端都靠这一层")
         self.assertIn("import tax_doc", src)
@@ -50,7 +54,7 @@ class TestLayerIsFlatImportable(unittest.TestCase):
         # 三仓那份逐字节相同的约定，在这里变成「母技能只有一枚」：别再出现第二副本。
         copies = sorted(str(p.relative_to(ROOT)).replace("\\", "/")
                         for p in ROOT.rglob("tax_service.py"))
-        self.assertEqual(["scripts/tax_service.py"], copies,
+        self.assertEqual(["scripts/service/tax_service.py"], copies,
                          f"tax_service 只能有一枚，实际：{copies}")
 
     def test_tax_doc_exposes_the_npc_downloader_and_interp_search(self):
@@ -148,7 +152,7 @@ class TestPureFunctionShapes(unittest.TestCase):
 class TestNoSecretsOrAbsolutePaths(unittest.TestCase):
     def test_no_hardcoded_user_path(self):
         for name in ("tax_service.py", "tax_doc.py"):
-            text = (SCRIPTS / name).read_text(encoding="utf-8")
+            text = (SCRIPTS / "service" / name).read_text(encoding="utf-8")
             self.assertNotIn("C:\\Users", text, f"{name} 里写死了本机路径，技能无法分发")
             self.assertNotIn("D:\\", text, f"{name} 里写死了本机盘符")
 

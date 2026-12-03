@@ -25,6 +25,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_detail as DT  # noqa: E402
 
@@ -161,7 +165,7 @@ class TestReasonReusesDetailCache(unittest.TestCase):
     """判据必须复用 fetch_detail（TTL 内的缓存），不许另开一条详情路。"""
 
     def test_reason_layer_is_only_fetch_detail(self):
-        src = (SCRIPTS_DIR / "tax_detail.py").read_text(encoding="utf-8")
+        src = (SCRIPTS_DIR / "engines/tax_detail.py").read_text(encoding="utf-8")
         body = src[src.index("def _missing_attachment_reason"):]
         body = body[:body.index("\ndef ", 1)]
         self.assertIn("fetch_detail(", body, "三档判据没有走 fetch_detail")

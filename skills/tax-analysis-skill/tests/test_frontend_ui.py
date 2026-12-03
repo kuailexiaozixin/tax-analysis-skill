@@ -53,6 +53,10 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_server  # noqa: E402
 from taxweb.app import create_app  # noqa: E402
@@ -422,7 +426,7 @@ class TestModalTabs(unittest.TestCase):
         # 旧页面 `const PROVINCES=[...]` 有 37 枚；搬进服务端只许有一份，
         # 且后端换站点的那枚模板要对得上（漂了就是「选了省份仍查全国」）。
         import taxweb.ui as ui
-        src = (ROOT / "scripts" / "tax_server.py").read_text(encoding="utf-8")
+        src = (ROOT / "scripts" / "service/tax_server.py").read_text(encoding="utf-8")
         self.assertIn("{province}.chinatax.gov.cn", src)
         self.assertGreaterEqual(len(ui.PROVINCES), 30)
         subs = [s for _n, s in ui.PROVINCES]

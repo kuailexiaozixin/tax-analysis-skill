@@ -12,12 +12,12 @@
 所以：缺参数就报"缺哪几个"，转 ② 前提补齐，不猜、不用训练数据里的旧值顶上。
 
 用法：
-    python scripts/tax_calc.py --list
-    python scripts/tax_calc.py 增值税一般计税 \\
+    python scripts/core/tax_calc.py --list
+    python scripts/core/tax_calc.py 增值税一般计税 \\
         --set 不含税销售额=1000000 --src 不含税销售额=http://www.chinatax.gov.cn/xxx \\
         --set 适用税率=0.13 --src 适用税率=http://... \\
         --set 进项税额=200000 --src 进项税额=http://...
-    python scripts/tax_calc.py 超率累进 --params params.json
+    python scripts/core/tax_calc.py 超率累进 --params params.json
 参数文件是 {"参数名": {"值": 0.13, "来源": "http://..."}}，也可以直接给数值。
 """
 

@@ -25,7 +25,7 @@ if str(SCRIPTS) not in sys.path:
 
 from taxweb import ui  # noqa: E402
 
-SERVER_TEXT = (ROOT / "scripts" / "tax_server.py").read_text(encoding="utf-8")
+SERVER_TEXT = (ROOT / "scripts" / "service/tax_server.py").read_text(encoding="utf-8")
 
 
 def _slice(text, start, end):

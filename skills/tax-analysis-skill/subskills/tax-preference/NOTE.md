@@ -34,7 +34,7 @@
 条目的在效/失效**由所在栏决定**，有效栏根本不录日期。所以"有效期止为空"不能读成
 "永不过期"，也不能从有效条目里抠到期日——要到期日就取回正文读自载期限。
 
-## 配套清单源 `scripts/tax_gov_list.py`
+## 配套清单源 `scripts/engines/tax_gov_list.py`
 
 `POST https://www.chinatax.gov.cn/getFileListByCodeId`，参数 `codeId=&channelId=<栏目ID>&page=<1起>&size=<条/页>`。
 plain HTTP、返回 JSON、分页、无需 UA/cookie；本机连发 20 次未见限流。返回结构
@@ -88,15 +88,15 @@ NPC 法规库那套含"部分失效/部分废止"的状态串**不是同一套�
 
 - **不内置税率算"能省多少钱"**。目录与清单给的是政策名、减免性质代码、文号与效力状态，
   不含税率常量；优惠比例与计算公式一律取回文件正文、回母技能定级后引用，提示也指向目录/正文源。
-- 下载与链接解析只允许 `chinatax.gov.cn` 及其子域（`scripts/tax_cited.py:is_official`）。
+- 下载与链接解析只允许 `chinatax.gov.cn` 及其子域（`scripts/core/tax_cited.py:is_official`）。
 
 ## 复用关系
 
-- `scripts/tax_sync.py`：`Synchronizer`（单资源直链 diff，目录 xlsx 用这条）与
+- `scripts/engines/tax_sync.py`：`Synchronizer`（单资源直链 diff，目录 xlsx 用这条）与
   `ListSynchronizer`（分页列表集合 diff，清单源用这条，`sig_fields=("url","时效性","发文字号","title")`）；
   下载守卫 + 内容 SHA1 复用 + 构建回采纳版本号。
-- `scripts/tax_http.py`：唯一网络出口（受 `tests/test_http_layer.py` bare-requests 门禁）。
-- `scripts/tax_cited.py`：`is_official()` 官方域白名单 + 文号→链接缓存。
-- `scripts/tax_gov_list.py`：清单源；`seed_cited_cache()` 预热、`missing_cited()` 出待补清单，
+- `scripts/core/tax_http.py`：唯一网络出口（受 `tests/test_http_layer.py` bare-requests 门禁）。
+- `scripts/core/tax_cited.py`：`is_official()` 官方域白名单 + 文号→链接缓存。
+- `scripts/engines/tax_gov_list.py`：清单源；`seed_cited_cache()` 预热、`missing_cited()` 出待补清单，
   两者都依赖 `tax_cited` + `tax_terms`（共键：都走 `doc_number_of` 归一）。
 - 用例：`tests/test_preference.py`（目录侧）、`tests/test_gov_list.py`（清单侧）。

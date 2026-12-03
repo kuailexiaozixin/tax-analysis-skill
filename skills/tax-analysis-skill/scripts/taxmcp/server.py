@@ -25,8 +25,11 @@ from pydantic import Field
 from typing import Annotated
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE.parent) not in sys.path:      # taxmcp/ 是 scripts/ 下的子目录
-    sys.path.insert(0, str(_HERE.parent))
+# taxmcp/ 是 scripts/ 下的子目录；引擎住在 scripts/{core,engines,service}/，
+# import tax_srcpath 之前先把这三个层目录挂上（模块自己的引导层同形）。
+for _d in (_HERE.parent / "core", _HERE.parent / "engines", _HERE.parent / "service"):
+    if _d.is_dir() and str(_d) not in sys.path:
+        sys.path.insert(0, str(_d))
 
 import tax_srcpath as _shared_path  # noqa: E402
 
@@ -521,6 +524,18 @@ def generate_controls(
         links=links,
         codes=codes,
     )
+
+
+@mcp.tool(tags={"offline", "audit"}, annotations=_READ_OFFLINE)
+def run_risk_checkup(manifest: dict) -> dict:
+    """整体体检编排（子技能编排器，离线）：读材料清单，排出四块能跑的顺序与缺口。
+
+    manifest 顶层 target（可选）与 materials（必需，给几类就跑几块，六个键：
+    contracts/ledger_rows/ledger_params/inspection_domains/inspection_answers/
+    prior_diagnosis）。本工具**只排序与报缺**，不判风险、不折总分、不联网；
+    判风险用 audit_ledger / simulate_inspection / intake_contracts / generate_controls。
+    """
+    return _call(tax_service.checkup, manifest)
 
 
 # ── 资源：静态词表与模板 ───────────────────────────────────────────────────

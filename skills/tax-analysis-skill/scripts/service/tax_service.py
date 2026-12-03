@@ -20,6 +20,13 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import sys as _bsys, os as _bos
+_bHERE = _bos.path.dirname(_bos.path.abspath(__file__))
+_bSCRIPTS = _bos.path.dirname(_bHERE)
+for _brel in ("", "/core", "/engines", "/service"):
+    _bd = _bSCRIPTS + _brel
+    if _bos.path.isdir(_bd) and _bd not in _bsys.path:
+        _bsys.path.insert(0, _bd)
 import tax_aggregator
 import tax_analyze
 import tax_answer
@@ -654,6 +661,29 @@ def reconcile(document: dict, confirmed: list[str] | None = None,
         return tax_intake.reconcile(document, confirmed or (), dims or ())
     except (tax_intake.NeedsContracts, ValueError) as e:
         raise ServiceError("invalid_request", str(e)) from e
+
+
+def checkup(manifest: dict) -> dict:
+    """整体体检编排（子技能编排器，离线）：读材料清单，排出四块能跑的顺序与缺什么。
+
+    只排序与报缺，**不判风险、不折总分、不联网**——判风险的是四引擎，判型的是
+    tax_analyze。manifest 顶层有 target（可选）与 materials（必需，给几类就跑几块）。
+    """
+    if not isinstance(manifest, dict):
+        raise ServiceError("invalid_parameter", "manifest 必须是对象",
+                           details={"field": "manifest"})
+    materials = manifest.get("materials")
+    if materials is not None and not isinstance(materials, dict):
+        raise ServiceError("invalid_parameter", "materials 必须是对象",
+                           details={"field": "materials"})
+    import checkup  # 子技能编排器，惰性 import：不强制本层导入期就挂子技能路径
+    return checkup.plan(manifest)
+
+
+def checkup_schema() -> dict:
+    """体检材料清单的结构（离线）：不知道 manifest 怎么写时先看这一份。"""
+    import checkup
+    return checkup.SCHEMA
 
 
 def controls(diagnosis: dict | None = None, assumptions: list[str] | None = None,

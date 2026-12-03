@@ -41,6 +41,10 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPT_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 # 默认评测集写在技能目录内，不跟工作目录走：原来那个 "../eval_data/…" 的相对
 # 默认值只有从 tests/ 里发命令才成立，从仓库根发就指向别处。

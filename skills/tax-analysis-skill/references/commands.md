@@ -309,7 +309,7 @@ python search_source/ctaxnews/tax_ctax.py --list 税案通报 --pages 2         
 python search_source/ctaxnews/tax_ctax.py --columns                        # 打印本地栏目表，不发请求
 python search_source/wechat/tax_wechat.py "<关键词>" --size 5 --read   # 公众号：连正文一起取
 python search_source/wechat/tax_wechat.py "<关键词>" --time-filter 1m   # 只看近一月（只认 1d/1w/1m/1y，越界不发请求）
-python scripts/tax_browser.py --check                     # 探测本机已装浏览器，不下载
+python scripts/core/tax_browser.py --check                     # 探测本机已装浏览器，不下载
 ```
 
 栏目那一串参数（`--column` / `--from` / `--to` / `--match` / `--all`）只有站内那一路有，
@@ -392,9 +392,9 @@ U+E40A/U+E40B，交付前已剥掉。`_fetch_failed` 与 `_zero_hit` 互斥。
 
 ```bash
 # 法规详情 — 元数据、摘要、全文
-python scripts/tax_detail.py --info <法规ID>      # 元数据：标题/分类/状态/日期/机关
-python scripts/tax_detail.py --preview <法规ID>   # 摘要：法条数、编号格式、前 5 条
-python scripts/tax_detail.py --download <法规ID>  # 全文：下载 docx 到当前目录
+python scripts/engines/tax_detail.py --info <法规ID>      # 元数据：标题/分类/状态/日期/机关
+python scripts/engines/tax_detail.py --preview <法规ID>   # 摘要：法条数、编号格式、前 5 条
+python scripts/engines/tax_detail.py --download <法规ID>  # 全文：下载 docx 到当前目录
 ```
 
 注意 `--preview` 给的是**摘要**不是全文——只有法条数、编号格式与前 5 条（每条截断 100 字）。
@@ -442,10 +442,10 @@ python search_source/fgk/tax_fgk.py --cache-stats
 python search_source/fgk/tax_fgk.py --cache-clear
 
 # 详情元数据 —— 默认开，TTL 1 小时
-python scripts/tax_detail.py --info <bbbs_id>
-python scripts/tax_detail.py --cache-stats
-python scripts/tax_detail.py --cache-clear        # 只清详情缓存
-python scripts/tax_detail.py --info <bbbs_id> --no-cache   # 本次强制现拉
+python scripts/engines/tax_detail.py --info <bbbs_id>
+python scripts/engines/tax_detail.py --cache-stats
+python scripts/engines/tax_detail.py --cache-clear        # 只清详情缓存
+python scripts/engines/tax_detail.py --info <bbbs_id> --no-cache   # 本次强制现拉
 ```
 
 三条约定，不能破：
@@ -461,7 +461,7 @@ python scripts/tax_detail.py --info <bbbs_id> --no-cache   # 本次强制现拉
    NPC／fgk／详情按各自清缓存开关现拉；搜狗与税屋站内清单到期后再查，`TAX_SOGOU_CACHE=0`／
    `TAX_SHUI5_CACHE=0` 只关缓存、不绕过闸与预算；税屋落盘的是清单，不含 WAF 凭据。
 
-缓存由 `scripts/tax_cache.py` 提供（唯一实现），靠 `_ns` 分命名空间
+缓存由 `scripts/core/tax_cache.py` 提供（唯一实现），靠 `_ns` 分命名空间
 （`search` / `fgk` / `detail` / `sogou` / `shui5`）。NPC／fgk／详情各自的 `--cache-stats`、
 `--cache-clear` 只作用于自己那一份；搜狗 CLI 没有这两个开关，跨命名空间清理算越界缺陷。
 
@@ -498,31 +498,31 @@ python search_source/ctaxnews/tax_ctax.py --find-doc "<文号>"
 python search_source/sogou/tax_sogou.py "<关键词>" --site chinatax.gov.cn --size 10
 
 # 法规详情 — 元数据与全文
-python scripts/tax_detail.py --info <法规ID>
-python scripts/tax_detail.py --preview <法规ID>
+python scripts/engines/tax_detail.py --info <法规ID>
+python scripts/engines/tax_detail.py --preview <法规ID>
 
 # 多源聚合 — 六源全开
-python scripts/tax_aggregator.py "<关键词>" --size 10
-python scripts/tax_aggregator.py "<关键词>" --sources npc,chinatax,sogou,shui5,wechat,ctax --size 10
-python scripts/tax_aggregator.py "<关键词>" --from 2024-01-01 --to 2026-12-31   # 按源分两种口径，见 L1 的 --from/--to 说明
+python scripts/engines/tax_aggregator.py "<关键词>" --size 10
+python scripts/engines/tax_aggregator.py "<关键词>" --sources npc,chinatax,sogou,shui5,wechat,ctax --size 10
+python scripts/engines/tax_aggregator.py "<关键词>" --from 2024-01-01 --to 2026-12-31   # 按源分两种口径，见 L1 的 --from/--to 说明
 ```
 
 ### 内嵌四端（3.63.0 起，不用另装包）
 
 上面这些命令是**单源的取数入口**。四种使用方式共用同一份服务层
-（`scripts/tax_service.py`），命令形态如下：
+（`scripts/service/tax_service.py`），命令形态如下：
 
 ```bash
 # Web／API：26 条 /api/* 路由，默认 http://127.0.0.1:5080
 python scripts/taxweb/app.py                    # 只起服务
 python scripts/taxweb/shell.py                  # 起服务并开桌面窗口（pywebview）
 
-# 命令行：22 枚子命令，--json 出结构化，退出码 0/2/3/1
+# 命令行：26 枚子命令，--json 出结构化，退出码 0/2/3/1
 python scripts/taxcli/app.py --help
 python scripts/taxcli/app.py classify "研发费用加计扣除比例是多少"
 python scripts/taxcli/app.py calc run 从价计征 --params "{\"计税依据\":100,\"税率\":0.05}"
 
-# MCP：20 工具 / 3 资源 / 11 prompt，默认 stdio
+# MCP：21 工具 / 3 资源 / 11 prompt，默认 stdio
 python scripts/taxmcp/server.py                 # TAX_MCP_TRANSPORT=http 走 8765
 ```
 
@@ -580,7 +580,7 @@ NPC 验到 16 路并发、三趟共 104 次请求，下面那三种形态一个�
 条目，结果进 ⑧ 定级。
 
 **"某一栏全部文件"不在这一步**：问"现行有效的规范性文件都有哪些"这类整栏横截面，用的
-是 ⑪ 的政策文件库清单（`scripts/tax_gov_list.py`），它不在 `DEFAULT_SOURCES` 里。④ 按关键词
+是 ⑪ 的政策文件库清单（`scripts/engines/tax_gov_list.py`），它不在 `DEFAULT_SOURCES` 里。④ 按关键词
 召回，凑不出封闭清单；清单按栏目爬全，答不了"跟这个词相关的文件"。两路不互相顶替，也不并成
 一步：③ 管的是往下挖到第几层，④ 管的是同一层里该问的站点问全没有，缺层的补做是换词再钻
 一轮，缺站点的补做是把那一路的调用发出去。

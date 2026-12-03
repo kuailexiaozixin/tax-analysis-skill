@@ -2,7 +2,7 @@
 
 `app.py` 是从参考仓 `tax-analysis-cli` 逐字搬来的 22 枚命令，只换了引导头部：
 三仓那层 `engine.py` 负责「把 runtime/ 快照塞进 sys.path + configure(ENGINE_ROOT)」，
-母技能里前者由 `scripts/tax_srcpath.py` 承担、引擎根就是本仓库根。
+母技能里前者由 `scripts/core/tax_srcpath.py` 承担、引擎根就是本仓库根。
 
 调用形态是裸脚本，不需要装包：
 

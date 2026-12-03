@@ -1,7 +1,7 @@
 # MCP 端契约
 
 > 本文件是内嵌 MCP 服务 `scripts/taxmcp/server.py` 的目录与判据。它不另立一套规则：
-> 二十枚工具全部转调 `scripts/tax_service.py` 的服务层，与命令行、Web、API 三端
+> 二十枚工具全部转调 `scripts/service/tax_service.py` 的服务层，与命令行、Web、API 三端
 > 同一份取值、同一份错误码。改服务层就是改这里，改这里不必动服务层。
 
 ## 目录
@@ -131,12 +131,12 @@ fastmcp call scripts/taxmcp/server.py classify_tax_question question="研发费�
 
 ## 与另外三端的关系
 
-四端共用 `scripts/tax_service.py` 这一份服务层，端与端之间只差呈现与调用方式：
+四端共用 `scripts/service/tax_service.py` 这一份服务层，端与端之间只差呈现与调用方式：
 
-- 命令行：`scripts/taxcli/app.py`，22 枚子命令，退出码 0/2/3/1。
+- 命令行：`scripts/taxcli/app.py`，26 枚子命令，退出码 0/2/3/1。
 - Web：`scripts/taxweb/app.py` 出页面，桌面壳 `scripts/taxweb/shell.py`。
 - API：同一台服务的 26 条 `/api/*` 路由。
-- MCP：本文件这一端，20 工具 / 3 资源 / 1 模板资源 / 11 prompt。
+- MCP：本文件这一端，21 工具 / 3 资源 / 1 模板资源 / 11 prompt。
 
 所以同一个错误码在四端含义一致，同一道取值闸门也只有一处实现。要给某枚判据补
 测试，先想清楚它是服务层的判据还是这一端的转达——服务层的判据在服务层用例里加，

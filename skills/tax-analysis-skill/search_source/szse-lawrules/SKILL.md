@@ -44,7 +44,7 @@ description: |
    `currentMenuId`、一发打接口。2026-11-30 逐通道实测**合计 166 条**（比浏览器那一屏一屏数出来的
    155 条更全，因为不受"这一屏渲染了几条"限制），且条目自带 `chnlcode`/`navigation`＝**真栏目归属**
    （旧浏览器路给不出，只能靠"从哪个页面枚举来"，而通道页混装别栏条目）。
-   旧判「这类需浏览器渲染」「没有可另走的列表接口」已被这条推翻；`scripts/tax_browser.BrowserSession`
+   旧判「这类需浏览器渲染」「没有可另走的列表接口」已被这条推翻；`scripts/core/tax_browser.BrowserSession`
    那条路保留为接口失效时的兜底（`--browser`），接口不通时 `build` 会自动降级过去并在回显写清。
    两个实测形状别改：**表单体**（JSON 体直接 400，网关真址 `/owssearch/content`）、
    **日期是 epoch 毫秒**（按 UTC+8 折算，不取本机时区，否则换台机器会折出前一天）。

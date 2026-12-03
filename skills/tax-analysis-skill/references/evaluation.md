@@ -121,7 +121,7 @@ python tests/run_all.py --online             # 追加联网 e2e，含 test_tax_s
 python tests/build_eval_set.py --make-manifest
 python tests/eval_analysis.py --sample 200 --labeled-only       # 诊断，不调模型
 python tests/eval_retrieval.py --validity ok                    # 诊断，不调模型
-python scripts/tax_browser.py --check        # 税屋正文链路是否可用
+python scripts/core/tax_browser.py --check        # 税屋正文链路是否可用
 ```
 
 上面这几条都不花钱。要跑主指标得先开闸门，否则脚本数出这次要调几次之后就退出：
@@ -227,7 +227,7 @@ PROMPT 第 3 条要求的行为）与 `refused_unparsed`（非 json 且拿不到
 
 ### 问模型这一段是花钱的
 
-`eval_answer.py` 的模型调用经 `scripts/tax_llm.py` 的闸门走，规则与 ⑦ 第 19 条同一条：
+`eval_answer.py` 的模型调用经 `scripts/core/tax_llm.py` 的闸门走，规则与 ⑦ 第 19 条同一条：
 
 | 状态 | 脚本行为 |
 |-----|---------|

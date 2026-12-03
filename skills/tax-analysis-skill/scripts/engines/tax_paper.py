@@ -66,6 +66,13 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+import sys as _bsys, os as _bos
+_bHERE = _bos.path.dirname(_bos.path.abspath(__file__))
+_bSCRIPTS = _bos.path.dirname(_bHERE)
+for _brel in ("", "/core", "/engines", "/service"):
+    _bd = _bSCRIPTS + _brel
+    if _bos.path.isdir(_bd) and _bd not in _bsys.path:
+        _bsys.path.insert(0, _bd)
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 

@@ -7,7 +7,7 @@
 
 3.62.21 起本文件不再有第二份"实务解读源"清单：那份 TAX_PRACTICE_SOURCES
 与它配套的检索函数是 tax_server 路由层的老抄本，全仓无人引用，而活的那份
-（带每一源失败说明的通道）在 runtime/scripts/tax_related.py，由各仓
+（带每一源失败说明的通道）在 runtime/scripts/engines/tax_related.py，由各仓
 tax_service 的 web_related 走它。留着一份没人调用的旧抄本，等于给下一个
 改这处的人准备一次无声的无效修复——它改了、生效的不是它。
 
@@ -20,6 +20,13 @@ tax_service 的 web_related 走它。留着一份没人调用的旧抄本，等�
 import re
 import time
 
+import sys as _bsys, os as _bos
+_bHERE = _bos.path.dirname(_bos.path.abspath(__file__))
+_bSCRIPTS = _bos.path.dirname(_bHERE)
+for _brel in ("", "/core", "/engines", "/service"):
+    _bd = _bSCRIPTS + _brel
+    if _bos.path.isdir(_bd) and _bd not in _bsys.path:
+        _bsys.path.insert(0, _bd)
 import tax_http
 from tax_detail import download_bytes, _parse_docx_from_bytes
 from tax_sogou import sogou_search

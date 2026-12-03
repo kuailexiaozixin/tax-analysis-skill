@@ -12,14 +12,14 @@ www.chinatax.gov.cn/getFileListByCodeId，按 channelId 分栏目、分页返回
 全文废止／全文失效／尚未生效 五种（逐栏分布数字见 CHANNELS 注释），与
 tax_web_search.AGING_VALUES 逐项相同，也都在 tax_evidence.judge_validity
 认得的范围内——加新栏前先按这条核，取值域没登记就不收。
-这份分类状态正是 scripts/tax_evidence.py 的 judge_validity 要的输入，
-官方 url 又是 scripts/tax_cited.py 的文号→官方链接缓存要的落点。
+这份分类状态正是 scripts/core/tax_evidence.py 的 judge_validity 要的输入，
+官方 url 又是 scripts/core/tax_cited.py 的文号→官方链接缓存要的落点。
 
-它不在 scripts/tax_aggregator.py 的六源聚合里（`DEFAULT_SOURCES` 没有这一路）：
+它不在 scripts/engines/tax_aggregator.py 的六源聚合里（`DEFAULT_SOURCES` 没有这一路）：
 检索源回答"跟这个词相关的文件"，这一路回答"这一栏全部的文件"，两者不互相顶替。
 索引顶部另带该栏的官方栏目页直链（`CHANNEL_PAGES`，`stats` 印出来给读者自查条数）。
 
-同步复用 scripts/tax_sync.py 的 ListSynchronizer（分页爬全 → 集合 SHA1 diff
+同步复用 scripts/engines/tax_sync.py 的 ListSynchronizer（分页爬全 → 集合 SHA1 diff
 → 变了才重建索引）。集合 SHA1 覆盖 url+时效性+发文字号+title，所以某文件
 时效性翻转（同一 url、内容没换）也会被检出、触发重建。重建时 build_index 会
 自检元数据覆盖率，把「发文字号缺失 / 时效性缺失 N 条」落进索引并在 sync 回显——
@@ -47,19 +47,16 @@ from datetime import datetime
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
+import sys as _bsys, os as _bos
+_bHERE = _bos.path.dirname(_bos.path.abspath(__file__))
+_bSCRIPTS = _bos.path.dirname(_bHERE)
+for _brel in ("", "/core", "/engines", "/service"):
+    _bd = _bSCRIPTS + _brel
+    if _bos.path.isdir(_bd) and _bd not in _bsys.path:
+        _bsys.path.insert(0, _bd)
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
-# 3.62.62：七枚源专属脚本搬进 search_source/<源>/ 后，本文件里 `import tax_shui5`
-# 这类扁平写法要靠引导层才找得到。引导层只挂一次（幂等），路径按本文件位置算，
-# 所以三仓 runtime 那份扁平快照里（没有 search_source/）不会多出任何东西。
-# 块内名字一律带 _SP_ 前缀：这里的 _HERE 曾被 tax_gov_list.py 自有的同名 Path 变量
-# 撞上（2026-11-30 实测 AttributeError），借用短名就是埋这种雷。
-import os as _SP_OS
-import sys as _SP_SYS
-_SP_HERE = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
-if _SP_HERE not in _SP_SYS.path:
-    _SP_SYS.path.insert(0, _SP_HERE)
 import tax_srcpath as _shared_path
 _shared_path.install()
 import tax_http  # noqa: E402
@@ -135,7 +132,7 @@ META_KEY_FIELDS = {
     "发文单位": "writtendepartment",
 }
 
-DATA_ROOT = _HERE.parent / "data" / "sync" / "chinatax-list"
+DATA_ROOT = _HERE.parents[1] / "data" / "sync" / "chinatax-list"
 INDEX_PATH = DATA_ROOT / "gov_list_index.json"
 
 

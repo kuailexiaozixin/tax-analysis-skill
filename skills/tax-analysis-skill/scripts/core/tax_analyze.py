@@ -355,7 +355,7 @@ _FILL_BLANK_RE = re.compile(r"[（(]\s*[）)]")
 # "为/是"收尾，被当成列举题剥夺填空分，又没有"下列/以下"引子拿不到选项分，
 # 最后掉进 confidence=0.30 的政策查询兜底档。只把这两个字收进表、其余不动，
 # 1001 题立刻多出 38 题兜底。当前词表下兜底 18/1001（1.8%）；要量一次改动的
-# 净效果，以 git HEAD 的那一版作对照起点（`git show HEAD:scripts/tax_analyze.py`
+# 净效果，以 git HEAD 的那一版作对照起点（`git show HEAD:scripts/core/tax_analyze.py`
 # 装成另一个模块跑同一份评测集，见 tests/probe_classify.py 的说明）。
 _ENUM_VERBS = ("包括", "有", "属于", "有哪", "以下")
 

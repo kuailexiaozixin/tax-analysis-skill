@@ -7,7 +7,7 @@
 NOTE 里的数字一旦变成"上次是谁说的"，下一次怀疑改版就没有对照入口。
 
 它只读、不调模型、不下载文件；全项约 84 个请求（版面页 6＋重叠三式 67＋
-专名反证 9＋期次清单 2）。数字报侧走 `scripts/tax_paper.py` 的生产函数，
+专名反证 9＋期次清单 2）。数字报侧走 `scripts/engines/tax_paper.py` 的生产函数，
 中国税网侧走 `search_source/ctaxnews/tax_ctax.py` 的 `search_ctax`——**两侧
 都不手写请求**（references/source_defects.md 记过手写 GET 撞 404 误判端点失效）。
 每发之间留 `tax_ctax.READ_INTERVAL` = 1 秒的礼节间隔。

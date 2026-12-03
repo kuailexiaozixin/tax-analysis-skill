@@ -64,8 +64,11 @@ def _gate_env():
     # 在 sys.path 挂上之前就读 env（例如拼 PYTHONPATH 给被测子进程），这里兜一层
     # 能让那条路不必每枚文件重写一遍口径。空值不覆盖用户已有的 PYTHONPATH，
     # 只在没有时建。
-    roots = [str(SCRIPTS_DIR)] + [str(p) for p in sorted(SOURCE_DIR.glob("*/"))
-                                  if p.is_dir() and any(p.glob("*.py"))]
+    roots = ([str(SCRIPTS_DIR)]
+             + [str(SCRIPTS_DIR / n) for n in ("core", "engines", "service")
+                if (SCRIPTS_DIR / n).is_dir() and any((SCRIPTS_DIR / n).glob("*.py"))]
+             + [str(p) for p in sorted(SOURCE_DIR.glob("*/"))
+                if p.is_dir() and any(p.glob("*.py"))])
     # 3.65.0：体检域共置进 subskills/tax-risk/scripts/，同一口径再挂一层——
     # 只挂真放了 .py 的 subskills/<名>/scripts/，与 tax_srcpath.subskill_script_dirs()
     # 和 tests/conftest.py 那一式一致（三处口径不同步的话，pytest 那条路能 import
@@ -89,7 +92,15 @@ def _compile_all():
     就等于"搬出去的文件不再被门禁编译"——语法错误要等到真跑那条命令才炸。
     subskills/*/scripts/ 同一条理由：3.65.0 起四引擎与编排器住在那儿。
     """
-    targets = sorted(SCRIPTS_DIR.glob("*.py")) + sorted(TESTS_DIR.glob("*.py"))
+    targets = sorted(SCRIPTS_DIR.glob("*.py"))
+    # 3.66.0：母技能 23 枚脚本搬进 scripts/{core,engines,service}/，编译面
+    # 必须递归进层目录——只编译顶层等于"搬进去的文件不再被门禁编译"，语法
+    # 错误要等到真跑那条命令才炸。三个适配器子目录同理。
+    for _d in ("core", "engines", "service", "taxcli", "taxmcp", "taxweb"):
+        p = SCRIPTS_DIR / _d
+        if p.is_dir():
+            targets += sorted(p.glob("*.py"))
+    targets += sorted(TESTS_DIR.glob("*.py"))
     if SOURCE_DIR.is_dir():
         for sub in sorted(SOURCE_DIR.glob("*/")):
             targets += sorted(sub.glob("*.py"))
@@ -199,6 +210,8 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_doc_contract.py")]),
     ("子技能自成一体用例（两份文档齐全/不引主技能私有编号/路径与编号指针落地/符号可 import）",
      [PY, str(TESTS_DIR / "test_subskill_selfcontained.py")]),
+    ("脚本层结构守门（scripts/ 顶层 import 无环/地基层不 import 其他引擎模块/分层表覆盖全盘）",
+     [PY, str(TESTS_DIR / "test_arch_layers.py")]),
 ]
 
 # 联网组：真打外部站点，通不过可能是网络或对方限流，不当作代码问题

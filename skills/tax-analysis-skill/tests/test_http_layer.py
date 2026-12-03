@@ -29,6 +29,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 SOURCE_DIR = ROOT / "search_source"
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 
 def scan_roots():
@@ -41,6 +45,13 @@ def scan_roots():
     所以这里按目录收，并另有一枚用例钉"迁走的文件仍在面内"。
     """
     out = []
+    # 3.66.0：母技能脚本搬进 scripts/{core,engines,service}/，扫描面必须递归，
+    # 否则搬进去的文件脱离守门（裸 requests 静默漏过）。
+    for _layer in ("core", "engines", "service"):
+        _d = SCRIPTS_DIR / _layer
+        if _d.is_dir():
+            for p in sorted(_d.glob("*.py")):
+                out.append(p.relative_to(ROOT).as_posix())
     for p in sorted(SCRIPTS_DIR.glob("*.py")):
         out.append(p.relative_to(ROOT).as_posix())
     for sub in sorted(SOURCE_DIR.glob("*/")) if SOURCE_DIR.is_dir() else []:
@@ -62,13 +73,13 @@ import tax_http  # noqa: E402
 #                      它的重试与台账已走 tax_http.attempt），请求形状与统一层
 #                      不同，强行合并只会把特例塞进来
 ALLOWED_BARE = {
-    "scripts/tax_http.py",
+    "scripts/core/tax_http.py",
     "search_source/shui5/tax_shui5.py",
     "search_source/sogou/tax_sogou.py",
     "search_source/wechat/tax_wechat.py",
     "search_source/chinatax/tax_web_search.py",
     "search_source/ctaxnews/tax_ctax.py",
-    "scripts/tax_paper.py",
+    "scripts/engines/tax_paper.py",
     # 3.62.62：把扫描面并进 search_source/*/ 之后，四枚**探针**带裸请求浮了出来。
     # 它们不是取数主路，而是刻意绕开统一层去量站点原始响应形状的复测脚本——
     # 走 tax_http 就看不到"裸 302 的 Location""原样 112 字节空批"这些形态了，
@@ -92,7 +103,7 @@ NETWORK_ATTRS = {"get", "post", "put", "delete", "patch", "head", "request", "Se
 # tax_detail.download_bytes，本模块不再自己发 HTTP，硬要它 import tax_http
 # 只会留下一个没人用的导入。覆盖不会因此变松——上面的白名单规则照样管它，
 # 下面的 TestNpcDownloadSinglePath 还额外钉住"下载只有一条路径且上了闸"。
-MUST_USE_HTTP_LAYER = ("scripts/tax_detail.py",
+MUST_USE_HTTP_LAYER = ("scripts/engines/tax_detail.py",
                        "search_source/fgk/tax_fgk.py",
                        "search_source/npc-flk/tax_search.py")
 
@@ -219,12 +230,12 @@ class TestNpcDownloadSinglePath(unittest.TestCase):
             "下载地址只该在 tax_detail.py 里拼，这些文件各拼了一遍：{}".format(offenders))
 
     def test_download_bytes_holds_the_gate(self):
-        src = (SCRIPTS_DIR / "tax_detail.py").read_text(encoding="utf-8")
+        src = (SCRIPTS_DIR / "engines/tax_detail.py").read_text(encoding="utf-8")
         body = src[src.index("def download_bytes"):src.index("def download_file")]
         self.assertIn("with npc_gate:", body, "download_bytes 没有上串行闸")
 
     def test_consumers_use_download_bytes(self):
-        for rel in ("scripts/tax_server.py", "tests/eval_answer.py"):
+        for rel in ("scripts/service/tax_server.py", "tests/eval_answer.py"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("download_bytes", text,
                           "{} 没有走 tax_detail.download_bytes".format(rel))

@@ -10,7 +10,7 @@
 - `webapi.py`：FastAPI 原生件。`Web`（`route_class=_TupleRoute`，允许路由体
   `return as_json({...}), 400`）、按请求隔离的 `request` 代理、`as_json`。
 - `app.py`：ASGI 载体。`create_app()` 返回挂好 26 条路由的应用
-  （路由体仍住在 `scripts/tax_server.py`，判据没搬走）。
+  （路由体仍住在 `scripts/service/tax_server.py`，判据没搬走）。
 - `ui.py`：新页检索面装配层（FastHTML 组件）。`page_html()` 出整页，
   `css_text()` 走 `page_css.emit_css()`。3.65.3 起根路由 `/` 与 `/ui` 由此
   同一份实现供，旧页 `frontend/index.html` 与逐字节装配层已退役。

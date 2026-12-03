@@ -1,9 +1,9 @@
-"""taxweb.app —— 把 `scripts/tax_server.py` 的路由交成 ASGI 应用（FastAPI 宿主）。
+"""taxweb.app —— 把 `scripts/service/tax_server.py` 的路由交成 ASGI 应用（FastAPI 宿主）。
 
 3.64.0 的内嵌 API 端入口。三种用法共用这一枚应用：
 
 - 起服务：`python scripts/taxweb/app.py`（桌面壳与 `start_local.bat` 用的就是这条，
-  或 `python scripts/tax_server.py`，它现在也走这里），默认
+  或 `python scripts/service/tax_server.py`，它现在也走这里），默认
   `http://127.0.0.1:5080`，跟随 `TAX_BIND`/`TAX_PORT`。
 - 桌面壳：`scripts/taxweb/shell.py` 在子线程里跑 `serve()`，等端口通了再开窗。
 - 测试：`from taxweb.app import create_app` → `TestClient(create_app())`。
@@ -29,8 +29,11 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 _REPO_ROOT = _HERE.parents[1]
-if str(_REPO_ROOT / "scripts") not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT / "scripts"))
+# 引擎住在 scripts/{core,engines,service}/，import tax_srcpath 前先挂层目录。
+for _d in ("core", "engines", "service"):
+    _p = _REPO_ROOT / "scripts" / _d
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_srcpath as _shared_path  # noqa: E402
 

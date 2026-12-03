@@ -28,6 +28,10 @@ SCRIPTS = ROOT / "scripts"
 
 if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
+for _n in ("core", "engines", "service"):
+    _p = SCRIPTS / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 from taxweb import ui  # noqa: E402
 from taxweb.app import create_app  # noqa: E402

@@ -206,12 +206,12 @@ python search_source/fgk/tax_fgk.py "研发费用" --size 1 --assoc             
 python search_source/fgk/tax_fgk.py "增值税" --size 5 --cache                       # 清单缓存 TTL 1 小时，正文仍现拉
 
 # 整栏横截面（清单源；先建索引，之后离线查）
-python scripts/tax_gov_list.py sync --channel 财税文件                    # 爬全并重建索引
-python scripts/tax_gov_list.py sync --check                              # 只比 total，不爬全
-python scripts/tax_gov_list.py lookup 国家税务总局公告2026年第18号         # 按文号定位（离线）
-python scripts/tax_gov_list.py lookup 增值税 --aging 全文有效 -n 20        # --aging 只认 AGING_VALUES 五档
-python scripts/tax_gov_list.py stats                                     # 栏目/版本/条目/覆盖率/时效分布
-python scripts/tax_gov_list.py missing                                   # 有官方链接却没进缓存的条目
+python scripts/engines/tax_gov_list.py sync --channel 财税文件                    # 爬全并重建索引
+python scripts/engines/tax_gov_list.py sync --check                              # 只比 total，不爬全
+python scripts/engines/tax_gov_list.py lookup 国家税务总局公告2026年第18号         # 按文号定位（离线）
+python scripts/engines/tax_gov_list.py lookup 增值税 --aging 全文有效 -n 20        # --aging 只认 AGING_VALUES 五档
+python scripts/engines/tax_gov_list.py stats                                     # 栏目/版本/条目/覆盖率/时效分布
+python scripts/engines/tax_gov_list.py missing                                   # 有官方链接却没进缓存的条目
 
 # 值域常量回显（零请求）
 python -c "import sys;sys.path.insert(0,'scripts');import tax_web_search as W;print(W.AGING_VALUES);print(W.EFFECT_LEVEL_VALUES);print(W.ORDER_VALUES);print(W.FILE_LABELS)"
@@ -259,7 +259,7 @@ python -c "import sys;sys.path.insert(0,'scripts');import tax_web_search as W;pr
 
 ## 命令依赖
 
-上面的命令调 `search_source/chinatax/tax_web_search.py`、`search_source/fgk/tax_fgk.py`、`scripts/tax_gov_list.py` 三个模块。
+上面的命令调 `search_source/chinatax/tax_web_search.py`、`search_source/fgk/tax_fgk.py`、`scripts/engines/tax_gov_list.py` 三个模块。
 它们彼此有内部次序（`tax_fgk` 与 `tax_gov_list` 都从 `tax_web_search` 取 `FGK_MARKER`、
 `AGING_VALUES`、`aging_of` 这些常量与口径，值域只有一套），并共用主技能 `scripts/` 下的
 `tax_http`（统一发请求与短错误行）、`tax_cache`（清单缓存）、`tax_sync`（清单源的爬全与集合 diff）、

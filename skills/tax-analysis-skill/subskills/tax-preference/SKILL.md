@@ -36,7 +36,7 @@ description: |
 ## 工作流
 
 脚本在本目录 `preference.py`，三条子命令（`sync` / `query` / `list-types`）。索引落 `preference_index.json`（随技能分发不含，
-用前 `sync` 一次）。同步的版本 diff、下载守卫、内容 SHA1 复用母技能 `scripts/tax_sync.py`。
+用前 `sync` 一次）。同步的版本 diff、下载守卫、内容 SHA1 复用母技能 `scripts/engines/tax_sync.py`。
 
 ```bash
 python preference.py sync            # 抓目录直链 → 比版本 → 变了才下载重建
@@ -67,7 +67,7 @@ python preference.py list-types      # 列收入种类及条数
 ## 边界（沿用母技能）
 
 1. **不编造**——政策名、文号、代码一律取自本地索引。
-2. **只认官方源**——下载与链接解析只允许 `chinatax.gov.cn` 及其子域（`scripts/tax_cited.py:is_official`）。
+2. **只认官方源**——下载与链接解析只允许 `chinatax.gov.cn` 及其子域（`scripts/core/tax_cited.py:is_official`）。
 3. **地方政策不在库内**——目录仅收中央层级；地方优惠问主管税务机关或 12366。
 4. **标注时效**——答复带目录版本日期；`[失效]` 条目仅用于补充/更正申报历史业务。
 5. **不做税务筹划建议**——只答"是什么/依据哪份文件/代码多少"，具体适用以主管税务机关口径为准。

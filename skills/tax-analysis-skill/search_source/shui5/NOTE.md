@@ -417,7 +417,7 @@
 ## 依赖与复测入口
 
 取数路径只依赖两样：`requests`（在母技能 `requirements.txt` 里）与仓库内的
-`scripts/tax_browser.py`——后者驱动本机已装浏览器过一次 WAF，不下载任何浏览器内核，
+`scripts/core/tax_browser.py`——后者驱动本机已装浏览器过一次 WAF，不下载任何浏览器内核，
 也不调模型。复测一律走 `search_source/shui5/probe_shui5.py`：它引的就是发货代码里的
 `search_native`、`classid_of`、`resolve_column`、`tags_of`、`_read_page`、`_col_control`、
 `_COL_PAGE_LINK_RE`、`_ROW_SPLIT_RE`、`_COL_CTRL_RE`、`TAG_RESULT`、`_search_rows`、`_ARC_RE`、`_own_pages`、`SEARCH_FIELDS`

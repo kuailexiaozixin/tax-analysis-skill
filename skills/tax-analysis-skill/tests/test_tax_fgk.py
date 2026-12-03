@@ -39,6 +39,10 @@ os.environ["PYTHONIOENCODING"] = "utf-8"
 
 SCRIPT_DIR = Path(__file__).resolve().parent.parent / "scripts"
 sys.path.insert(0, str(SCRIPT_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_fgk  # noqa: E402
 import tax_http  # noqa: E402  重试退避、TLS 熔断、会话台账（#104 与四态用例读它）

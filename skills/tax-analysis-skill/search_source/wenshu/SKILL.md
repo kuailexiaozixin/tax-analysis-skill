@@ -22,7 +22,7 @@ description: |
 原因是什么"。取证前先读 NOTE.md 第二节与第三节。
 
 **不用**：人民法院案例库的入库案例（墙形不同，走 `search_source/rmfyalk/`）；
-税务查处通报与曝光典型（`scripts/tax_cases.py` 已接入的层）。
+税务查处通报与曝光典型（`scripts/engines/tax_cases.py` 已接入的层）。
 
 ## 工作流
 

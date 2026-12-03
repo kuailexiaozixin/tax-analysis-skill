@@ -93,7 +93,7 @@ s2 法院名称、s5 文书ID、s7 案号、s8 案件类型、s9 审判程序、
 
 ⇒ **本仓库不重造这套 DES3**：它依赖当日 iv 与站方 `enCode`，一旦站点轮换就变成
 "看起来像反爬的静默失败"，正是最难查的那一类。要接这一层，先接的是浏览器路径
-（`scripts/tax_browser.BrowserSession` 那一套），不是自己算参数。
+（`scripts/core/tax_browser.BrowserSession` 那一套），不是自己算参数。
 
 ## 四、判据与用例
 

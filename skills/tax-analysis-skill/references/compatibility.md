@@ -14,7 +14,7 @@
 
 ## 路由体为什么原样保留
 
-`scripts/tax_server.py` 那 45 条路由体一遍写就与三个既有的消费面之间会多出一整面偏差：
+`scripts/service/tax_server.py` 那 45 条路由体一遍写就与三个既有的消费面之间会多出一整面偏差：
 
 - `scripts/taxweb/ui.py` 与 `scripts/taxweb/ui_panels.py` 的 HTMX 片段在 3.65.3 起替代原先 frontend/index.html 的页面 JS：裸契约那 12 处判定（`if(!res.ok)`、`if(r.error)throw new Error(r.error)`，error 是裸字符串）随旧页退役移除，取数失败改由 `_error`/`_fetch_failed` 落可诊断原话，仍以真状态码与 `{"error": "<字符串>"}` 为判据；
 - `references/web_interface.md` 有 20 处按真状态码写接口说明（400/404/500/502/503 字面，含 `paid_llm_disabled`、`quota_exhausted` 两枚 503）；
@@ -28,7 +28,7 @@
 
 ## 载体层提供什么
 
-3.64.0 起 `scripts/taxweb/webapi.py` 提供且只提供三件（`scripts/tax_server.py` L59 从这里 import）：
+3.64.0 起 `scripts/taxweb/webapi.py` 提供且只提供三件（`scripts/service/tax_server.py` L59 从这里 import）：
 
 1. `Web`：`FastAPI` 子类。路由用原生 `@app.get/@app.post` 登记（路径参写 `{bbbs_id}`）；
    `run()`（起 uvicorn）与 `test_client()` 两枚调用面保留。挂三样：`_TupleRoute`
@@ -71,7 +71,7 @@
   （3.64.5 起含 `/ui*` 面板片段那九条，通配那枚另核它指的 handler 挂在哪台模块上）、
   打桩名字仍挂在 `tax_server`、`request` 按请求隔离、非 JSON 正文 400 一句话、
   运行时文件零旧栈字面；已登记进 `tests/run_all.py`。
-- 面板侧的档位口径不在这里，记在 `scripts/tax_server.py` 的 `_panel_error` 与
+- 面板侧的档位口径不在这里，记在 `scripts/service/tax_server.py` 的 `_panel_error` 与
   `tests/test_frontend_ui.py` 的 docstring：交互框架默认把 4xx/5xx 记成不换屏，
   所以读者做得出的动作（留空搜索、算式不填、条目号留空）一律 200＋把原话渲进片段。
 - 换载体当轮的对跑：旧栈真栈（基线副本放 `scripts/` 同目录再 import）与新栈

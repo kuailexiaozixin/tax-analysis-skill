@@ -1,0 +1,49 @@
+__pycache__/
+*.pyc
+.env
+*.egg-info/
+.cache/
+.vercel/
+/tmp/
+*.pyo
+*.log
+tests/results/
+
+# 子技能 build 生成的本地索引（可再生，随技能分发不含）。
+# 3.62.24 站点子技能搬进 search_source/，这两组规则必须两根都写：只写一根时，
+# 搬过去那根的索引就不再被忽略，git status 里冒出一枚未跟踪的大 json，
+# 而它随时可能被顺手 add 进仓（可再生产物入库 = 分发时人人有一份过期的）。
+subskills/*/szse_index.json
+search_source/*/szse_index.json
+subskills/*/preference_index.json
+search_source/*/preference_index.json
+
+# 同步器下载到的原始产物与 state（可再生，含版本节点每次变的直链）
+data/sync/
+
+# 评测题面不入库：两份 CC BY-NC-SA-4.0、一份上游无 LICENSE 文件，都不允许随技能
+# 再分发。入库的只有 data/eval/MANIFEST.json（哈希与构成，不含题面）和 raw/ 里那个
+# 说明文件——目录要随技能分发才存在，所以排除写成 raw/* 并单独放行它。
+data/eval/raw/*
+!data/eval/raw/.gitkeep
+data/eval/tax_eval_set.jsonl
+
+# 本地改动前的工作副本备份（可再生，不随技能分发）
+subskills/*_backup_*/
+subskills/*_bk_*/
+search_source/*_backup_*/
+search_source/*_bk_*/
+
+# 离线审计插件的读数落点（2026-11-24 那轮 netblock_plugin.py 写在当前工作目录）。
+# 它记的每一条结论已经进了 references/source_defects.md 与 tests/test_offline_guard.py
+# 的文件头，产物本身零价值；三仓 3.62.29 那次 `git add -A` 误收过它，规则写死在这里
+# 是为了让「顺手 add」这条路彻底不存在。
+netblock-report.txt
+
+# 探针与缓存的可再生落点（2026-12-01 那次把 TEMP/TAX_CACHE_DIR 指进发布树跑尺，
+# 缓存 json 就被 `git add -A` 收进发布提交并推上了远端）。不加前导斜杠：发布树里
+# 这层内容挂在 skills/tax-analysis-skill/ 下，锚在根上的规则盖不住它。
+.tmp-inspect/
+# 提交信息写进仓内同样会被顺手 add（本轮就收进过 flat 提交），一律放仓外。
+commitmsg*.txt
+

@@ -141,7 +141,7 @@ class TestCommandLevel(unittest.TestCase):
     这三条把「报得出／不误报／同名第二次也报」都钉住。
     """
 
-    KNOWN = {"scripts/tax_detail.py": {"--id", "--text", "--json"},
+    KNOWN = {"scripts/engines/tax_detail.py": {"--id", "--text", "--json"},
              "subskills/tax-risk/scripts/tax_ledger.py": {"--pending", "--ledger", "--json"}}
 
     def check(self, text):
@@ -159,19 +159,19 @@ class TestCommandLevel(unittest.TestCase):
         """同一脚本在后面那条命令里写错参数，也要报。
 
         上一版有一句 `if name in checked: continue`：某脚本第一次核对过就把
-        后面所有出现都跳过。真仓库里 `scripts/tax_detail.py` 的命令出现 15 次，
+        后面所有出现都跳过。真仓库里 `scripts/engines/tax_detail.py` 的命令出现 15 次，
         实际只查了第一次那一处——第二处写错参数永远绿。去重该按「文档＋命令」去，
         不该按脚本名把整批出现吞掉。
         """
-        text = ("A 处 `python scripts/tax_detail.py --id X` 正常\n"
-                "B 处 `python scripts/tax_detail.py --wrong-flag` 写错\n")
+        text = ("A 处 `python scripts/engines/tax_detail.py --id X` 正常\n"
+                "B 处 `python scripts/engines/tax_detail.py --wrong-flag` 写错\n")
         problems, _skipped = self.check(text)
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("--wrong-flag", problems[0])
 
     def test_valid_flags_report_nothing(self):
         """不误报：参数都在表里时一条都不报。"""
-        text = ("`python scripts/tax_detail.py --id X --json` 取全文\n"
+        text = ("`python scripts/engines/tax_detail.py --id X --json` 取全文\n"
                 "`python subskills/tax-risk/scripts/tax_ledger.py --ledger a.json --json` 跑巡检\n")
         self.assertEqual(self.check(text), ([], []))
 
@@ -186,10 +186,10 @@ class TestCommandLevel(unittest.TestCase):
     def test_script_without_a_static_flag_table_is_skipped_not_falsed(self):
         """取不到参数表的脚本（自己解析 argv）报 SKIP，不能判成「参数不存在」。"""
         problems, skipped = cdc._check_commands(
-            "DOC.md", "`python scripts/tax_browser.py --wait 3` 等页面",
-            {"scripts/tax_browser.py"}, {})
+            "DOC.md", "`python scripts/core/tax_browser.py --wait 3` 等页面",
+            {"scripts/core/tax_browser.py"}, {})
         self.assertEqual(problems, [])
-        self.assertEqual(skipped, ["scripts/tax_browser.py"])
+        self.assertEqual(skipped, ["scripts/core/tax_browser.py"])
 
     def test_the_real_repo_lets_the_risk_layer_back_in(self):
         """真仓库现状断言：风险层那五枚脚本此刻必须在命令级的可见范围里。

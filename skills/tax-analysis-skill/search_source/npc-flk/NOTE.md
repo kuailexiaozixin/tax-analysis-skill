@@ -372,11 +372,11 @@ python -c "import requests,json;r=requests.get('https://flk.npc.gov.cn/law-searc
 复测按同一口径重发一趟即可（`--preview` 会把题注、逐次修订、末条施行句与日期对照一起印出来）：
 
 ```bash
-python scripts/tax_detail.py --preview ff8081819ff54a6401a0ae8df6842641   # 碳排放权条例：有修订、两处日期不同
-python scripts/tax_detail.py --preview ff808181927b083b0193fd65a0eb02cb   # 增值税法：无修订、两处相同，date_note 应为空
-python scripts/tax_detail.py --preview ff8081819b697220019bc0aa9f146bf4   # 实施条例：正文未附题注
-python scripts/tax_detail.py --preview 2c909fdd678bf17901678bf78cff0785   # 征管法：四次修订，比最近一次
-python scripts/tax_detail.py --preview ff8080816f3cbb3c016f409df6fa0566   # 实施细则：半角括号题注、录入项施行日为空
+python scripts/engines/tax_detail.py --preview ff8081819ff54a6401a0ae8df6842641   # 碳排放权条例：有修订、两处日期不同
+python scripts/engines/tax_detail.py --preview ff808181927b083b0193fd65a0eb02cb   # 增值税法：无修订、两处相同，date_note 应为空
+python scripts/engines/tax_detail.py --preview ff8081819b697220019bc0aa9f146bf4   # 实施条例：正文未附题注
+python scripts/engines/tax_detail.py --preview 2c909fdd678bf17901678bf78cff0785   # 征管法：四次修订，比最近一次
+python scripts/engines/tax_detail.py --preview ff8080816f3cbb3c016f409df6fa0566   # 实施细则：半角括号题注、录入项施行日为空
 ```
 
 带日期的读数随上游录入走，比对前先重发同一条基线；题注与末条施行句的**句式**不随日期漂，

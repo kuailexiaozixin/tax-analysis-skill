@@ -26,6 +26,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_paper as P  # noqa: E402
 import tax_http  # noqa: E402
@@ -274,7 +278,7 @@ class TestEditionPdf(unittest.TestCase):
 
     def test_the_anchor_named_in_the_note_is_the_one_the_code_reads(self):
         # 文档只指 data-url 这一处；代码里那把锚同名，漂了就报红。
-        code = (HERE.parent / 'scripts' / 'tax_paper.py').read_text(encoding='utf-8')
+        code = (HERE.parent / 'scripts' / 'engines' / 'tax_paper.py').read_text(encoding='utf-8')
         self.assertIn('_PDF_DATA_URL_RE', code)
         self.assertIn('data-url', code)
         note = (HERE.parent / 'search_source' / 'netpaper' / 'NOTE.md')
@@ -684,7 +688,7 @@ class TestPeriodListing(unittest.TestCase):
 
     def test_the_documented_path_is_the_one_the_code_reads(self):
         # NOTE 里点名的那枚址与代码常量必须同名同形，漂了就报红。
-        code = (HERE.parent / "scripts" / "tax_paper.py").read_text(encoding="utf-8")
+        code = (HERE.parent / "scripts" / "engines/tax_paper.py").read_text(encoding="utf-8")
         self.assertIn("period.xml", code)
         note = (HERE.parent / "search_source" / "netpaper" / "NOTE.md").read_text(
             encoding="utf-8")
@@ -707,7 +711,7 @@ class TestNoLiveCallInImport(unittest.TestCase):
 
     def test_module_imports_no_network(self):
         # 导入期不许打站：PAPER_CACHE 建对象是本地动作，attempt 只在函数里用。
-        src = (HERE.parent / "scripts" / "tax_paper.py").read_text(encoding="utf-8")
+        src = (HERE.parent / "scripts" / "engines/tax_paper.py").read_text(encoding="utf-8")
         self.assertEqual(src.count("tax_http.attempt("), 1, "attempt 只该在 _http_get 里出现一次")
         self.assertNotIn("verify=True", src)     # 该站证书链不完整，全模块统一 verify=False
 

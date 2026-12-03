@@ -5,11 +5,12 @@
 只改了引导头部与 `engine.<模块>` 取法。这文件钉的就是「搬过来之后还成立吗」：
 
   - 裸 `python scripts/taxcli/app.py …` 能跑（不装包、不进 IDE、cwd 随便在哪）；
-  - 命令清单还是那 22 枚（少一枚就是搬运时丢了装饰器，静默少一个入口）；
+  - 命令清单与参考集逐枚一致（少一枚就是搬运时丢了装饰器，静默少一个入口；
+    枚数以 `TOP_LEVEL`+`GROUPS` 为准，不在此写死数字）；
   - 退出码约定不变：参数错 2、取不到 3、成功 0——脚本与管道靠它判分支；
   - 引擎根落在**本仓库**，不是某个 runtime/ 快照（configure 指错了地方，模板
     与数据会静默读另一棵树）；
-  - 用的是 `scripts/tax_service.py` 那份唯一副本，不是又抄了一份；
+  - 用的是 `scripts/service/tax_service.py` 那份唯一副本，不是又抄了一份；
   - 三仓时代的 `engine.` 依赖面已清干净。
 
 诚实性那几条（0 条不等于不存在、取数失败不等于没有）在 `test_paper_source.py`
@@ -32,6 +33,10 @@ CLI = SCRIPTS / "taxcli" / "app.py"
 for _p in (str(SCRIPTS), str(CLI.parent), str(Path(__file__).resolve().parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import tax_srcpath  # noqa: E402
 
@@ -49,7 +54,7 @@ GROUPS = {
     "law": ["info", "text", "interpretations", "related"],
     "analyze": ["plan", "gather", "answer"],
     "calc": ["list", "run"],
-    "check": ["ledger", "inspect", "intake-blank", "intake", "reconcile", "control"],
+    "check": ["ledger", "inspect", "intake-blank", "intake", "reconcile", "control", "checkup"],
     "templates": ["list", "show"],
 }
 ALL_COUNT = len(TOP_LEVEL) + sum(len(v) for v in GROUPS.values())
@@ -114,14 +119,14 @@ def test_no_package_relative_import_left():
 
 
 def test_service_layer_is_the_single_copy():
-    """CLI 用的必须是 scripts/tax_service.py 那一枚，不是内嵌副本。
+    """CLI 用的必须是 scripts/service/tax_service.py 那一枚，不是内嵌副本。
 
     三仓各带一份、靠 SHA-256 校验的老办法随仓库一起退役；现在只有一个仓库，
     再抄一份就是下次改接口时漏改的那一份。
     """
     assert Path(CLI_APP.tax_service.__file__).resolve() == \
         Path(tax_service.__file__).resolve()
-    assert Path(CLI_APP.tax_service.__file__).resolve().parent == SCRIPTS
+    assert Path(CLI_APP.tax_service.__file__).resolve().parent == SCRIPTS / "service"  # 3.66.0 起契约层住在 scripts/service/
 
 
 # ── 命令面 ──────────────────────────────────────────────────────────────────
@@ -171,10 +176,44 @@ def test_missing_param_exits_two():
     assert "缺少参数" in r.output
 
 
+def test_checkup_command_runs_the_orchestrator_offline():
+    """整体体检编排器进了 check 组：读清单排出四块顺序与缺口，不判风险、不联网。"""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "m.json"
+        p.write_text(json.dumps({"target": {"year": 2025, "entity": "某公司"},
+                                 "materials": {"contracts": [{"id": "C1"}]}}),
+                     encoding="utf-8")
+        r = invoke("check", "checkup", "--manifest", str(p))
+        assert r.exit_code == 0, (r.exit_code, r.output)
+        assert "整体体检执行计划" in r.output, r.output
+        # 只给了合同：受理块可跑，内控块缺诊断要进 pending 交回去
+        assert "未执行" in r.output, r.output
+        # 编排器不折总分：整份输出不许出现收口话术
+        assert "无风险" not in r.output and "通过" not in r.output, r.output
+
+
+def test_checkup_schema_prints_the_manifest_shape():
+    r = invoke("check", "checkup", "--schema")
+    assert r.exit_code == 0, r.output
+    doc = json.loads(r.output)
+    assert "materials" in doc and "target" in doc, doc
+
+
 def test_bad_json_is_reported_before_the_engine():
+    """坏 JSON 是参数错：退 2、措辞「参数错误」，不能写成「内部错误」退 1。"""
     r = invoke("calc", "run", "从价计征", "--params", "{bad")
-    assert r.exit_code != 0
+    assert r.exit_code == 2, (r.exit_code, r.output)
     assert "不是合法 JSON" in r.output
+    assert "参数错误" in r.output, r.output
+
+
+def test_bad_param_json_envelope_is_invalid_parameter():
+    """--json 下参数错也走同一信封，code 必须是 invalid_parameter，不是 internal_error。"""
+    r = invoke("calc", "run", "从价计征", "--params", "{bad", "--json")
+    assert r.exit_code == 2, (r.exit_code, r.output)
+    assert body(r)["error"]["code"] == "invalid_parameter", body(r)
 
 
 def test_unknown_command_type_exits_two_with_json():
@@ -232,8 +271,9 @@ def test_at_file_reads_json_from_disk():
 
 def test_missing_at_file_is_a_usage_error():
     r = invoke("calc", "run", "从价计征", "--params", "@Z:/nope.json")
-    assert r.exit_code != 0
+    assert r.exit_code == 2, (r.exit_code, r.output)
     assert "读不到" in r.output
+    assert "参数错误" in r.output, r.output
 
 
 # ── 渲染面的诚实措辞（搬运时最容易丢的是这几行字）─────────────────────────
@@ -294,8 +334,11 @@ TESTS = [
     test_command_count_matches_reference,
     test_every_command_documents_itself,
     test_classify_offline_exits_zero,
+    test_checkup_command_runs_the_orchestrator_offline,
+    test_checkup_schema_prints_the_manifest_shape,
     test_missing_param_exits_two,
     test_bad_json_is_reported_before_the_engine,
+    test_bad_param_json_envelope_is_invalid_parameter,
     test_unknown_command_type_exits_two_with_json,
     test_unknown_template_exits_three,
     test_multi_source_page_two_rejected_before_the_fetch,

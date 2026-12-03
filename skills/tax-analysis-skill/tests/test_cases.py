@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""类案检索（`scripts/tax_cases.py`）的离线用例。不联网：取数一律走注入的出口。
+"""类案检索（`scripts/engines/tax_cases.py`）的离线用例。不联网：取数一律走注入的出口。
 
 这一层要防的错法有六类，每类各有一组用例：
 
@@ -50,6 +50,10 @@ FIXTURE = TESTS_DIR / "_fixture" / "case_channel_rows.json"
 LEDGER_DOC = ROOT / "references" / "source_defects.md"
 
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 for _s in (sys.stdout, sys.stderr):
     if hasattr(_s, "reconfigure"):
@@ -728,7 +732,7 @@ class TestOrthogonality(unittest.TestCase):
 
     def test_module_does_not_import_or_call_the_grading_layer(self):
         """判的是 import 与调用，不是提没提——docstring 里讲正交关系必须提名字。"""
-        src = (SCRIPTS_DIR / "tax_cases.py").read_text(encoding="utf-8")
+        src = (SCRIPTS_DIR / "engines/tax_cases.py").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"^\s*(import|from)\s+tax_evidence", src, re.M),
                           "案例层一旦 import 定级层，就会被塞进 pick_primary 排队")
         self.assertIsNone(re.search(r"pick_primary\s*\(", src),
@@ -906,7 +910,7 @@ def _missing(hay: str, tokens) -> list:
 # 索引行少了「不占 L1–L4」，读的人会把它当依据排队；⑥ 少了强度上限那句，答案里
 # 就会出现"法院也是这么判的"；模板少了可类比/不可外推两行，台账就变成装饰。
 HOOKS = {
-    "索引行": ("scripts/tax_cases.py", "不占 L1–L4 位次"),
+    "索引行": ("scripts/engines/tax_cases.py", "不占 L1–L4 位次"),
     "① 触发": ("⑥ 前追加", "`references/classification.md`「哪几类题要追加类案检索」"),
     "⑥ 定性": ("支持层不是法定依据", "不占 L1–L4 位次", "官方处理口径",
                "司法裁判口径", "按目标年度重验"),

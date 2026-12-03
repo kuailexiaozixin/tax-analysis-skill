@@ -8,7 +8,7 @@
 
 1. `Web`——`FastAPI` 子类，路由用原生 `@app.get/@app.post` 登记（路径参写
    `{bbbs_id}`）。`run()`／`test_client()` 两枚调用面留着：前者给
-   `python scripts/tax_server.py` 直跑，后者给载体尺与桌面壳。
+   `python scripts/service/tax_server.py` 直跑，后者给载体尺与桌面壳。
 2. `request`——**按请求隔离**的只读视图代理（`_current` contextvar，
    `WebContextMiddleware` 每请求 set/reset）。它只提供 `tax_server.py` 实际用到的
    面：`get_json(silent=…)`、`args.get(…)`、`method`、`path`、`headers`、

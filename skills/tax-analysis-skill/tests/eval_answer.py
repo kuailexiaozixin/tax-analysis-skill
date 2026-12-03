@@ -34,7 +34,7 @@ Usage:
   python tests/eval_answer.py --rescore                   # 只重算分，不再问模型
   python tests/eval_answer.py --sample 40 --workers 6 --json
 
-问模型这一步要花钱，所以它受 scripts/tax_llm.py 的闸门管：默认关死，
+问模型这一步要花钱，所以它受 scripts/core/tax_llm.py 的闸门管：默认关死，
 开启要同时设 TAX_ENABLE_PAID_LLM=1 和 TAX_LLM_CMD=<模型 CLI 绝对路径>。
 真要发起调用前会打印次数并等一句确认（脚本化跑批加 --yes 跳过等待）。
 --rescore 只吃缓存，不调模型，不设闸门也能跑。
@@ -54,6 +54,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE.parent / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+for _n in ("core", "engines", "service"):
+    _p = SCRIPTS / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 sys.path.insert(0, str(HERE))
 for _s in (sys.stdout, sys.stderr):
     try:
@@ -240,7 +248,7 @@ def evidence_bundle(item: dict, at: str, with_body: bool = True) -> dict:
 
 
 # ── 模型 ────────────────────────────────────────────────────────────────────
-# 这一段是全脚本唯一花钱的地方，所以发起调用全部交给 scripts/tax_llm.py 的
+# 这一段是全脚本唯一花钱的地方，所以发起调用全部交给 scripts/core/tax_llm.py 的
 # 闸门，这里不再自己拼 npm 全局目录去找哪个 CLI。"探测到就能用"等于替用户
 # 决定这批调用记在谁账上——本技能会被别人装走，那种写法不能留。
 

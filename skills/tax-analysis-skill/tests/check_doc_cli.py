@@ -74,7 +74,8 @@ def script_prefixes():
     再变（多一层目录、或换根名），要跟着 `all_scripts()` 实际收到的路径走，而不是
     靠人记得回来改正则——上一刀致盲的根因正是「搬了文件，没搬尺」。
     """
-    return ["scripts/[A-Za-z0-9_]+\\.py",
+    return [r"scripts/(?:core|engines|service)/[A-Za-z0-9_]+\.py",
+            "scripts/[A-Za-z0-9_]+\\.py",
             r"search_source/[A-Za-z0-9_-]+/[A-Za-z0-9_]+\.py",
             r"subskills/[A-Za-z0-9_.-]+/scripts/[A-Za-z0-9_]+\.py"]
 
@@ -207,6 +208,14 @@ def all_scripts():
     于是那五枚命令的参数**一条都没核对**而脚本照旧 PASS）。
     """
     out = {}
+    # 3.66.0：母技能 23 枚脚本搬进 scripts/{core,engines,service}/，这里不收，
+    # 它们的参数表就无从比对（文件搬了、尺没搬＝那批命令的参数一条都没核对而
+    # 脚本照旧 PASS）。
+    for _layer in ("core", "engines", "service"):
+        _d = SCRIPTS_DIR / _layer
+        if _d.is_dir():
+            for script in sorted(_d.glob("*.py")):
+                out[script.relative_to(PROJECT_ROOT).as_posix()] = script
     for script in sorted(SCRIPTS_DIR.glob("*.py")):
         out[script.relative_to(PROJECT_ROOT).as_posix()] = script
     if SOURCE_DIR.is_dir():
@@ -279,7 +288,7 @@ def _check_commands(doc, text, existing, by_script):
         (problems, skips) 两个列表；skips 装脚本名，理由由调用方补。
 
     去重口径（3.65.1 改）：**按「文档＋脚本」去重，不按脚本名全局去重**。
-    上一版是 `if name in checked: continue` 的全局去重——`scripts/tax_detail.py`
+    上一版是 `if name in checked: continue` 的全局去重——`scripts/engines/tax_detail.py`
     的命令在文档里出现 15 次，实际只核对第一次那一处，后面 14 处写错参数全绿。
     同名脚本在同一条文档里第二次写错也要报，这是那条缺陷的样例。
     """

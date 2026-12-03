@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""证据覆盖率注册表与 `scripts/tax_coverage.py` 的离线用例。不联网、不调模型。
+"""证据覆盖率注册表与 `scripts/engines/tax_coverage.py` 的离线用例。不联网、不调模型。
 
 这层要证明的是一句话：**"依据够不够"从人给的一句话，变成能从表推导的数**。
 所以用例分五组，各组盯的失效路径不同：
@@ -27,6 +27,10 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 sys.path.insert(0, str(ROOT))
 
 for _s in (sys.stdout, sys.stderr):

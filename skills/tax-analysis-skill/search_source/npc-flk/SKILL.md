@@ -158,11 +158,11 @@ python search_source/npc-flk/tax_search.py "增值税" --scope fulltext --size 1
 python search_source/npc-flk/tax_search.py "增值税" --json                               # 结构化输出
 
 # 详情与下载
-python scripts/tax_detail.py --info <法规ID>              # 元数据 + 四类关联 + 正文树
-python scripts/tax_detail.py --preview <法规ID>           # 法条数、前十条 + 题注与末条施行句的日期沿革
-python scripts/tax_detail.py --download <法规ID>          # 全文 docx；用户确认后才执行
-python scripts/tax_detail.py --download <法规ID> --format pdf
-python scripts/tax_detail.py --cache-stats / --cache-clear
+python scripts/engines/tax_detail.py --info <法规ID>              # 元数据 + 四类关联 + 正文树
+python scripts/engines/tax_detail.py --preview <法规ID>           # 法条数、前十条 + 题注与末条施行句的日期沿革
+python scripts/engines/tax_detail.py --download <法规ID>          # 全文 docx；用户确认后才执行
+python scripts/engines/tax_detail.py --download <法规ID> --format pdf
+python scripts/engines/tax_detail.py --cache-stats / --cache-clear
 
 # 分类树整份取回（之后所有"哪些编号是叶节点"都在本地副本上复算）
 python -c "import requests,json;r=requests.get('https://flk.npc.gov.cn/law-search/search/enumData',timeout=30,verify=False);d=(r.json().get('data') or {});print({k:type(v).__name__ for k,v in d.items()})"
@@ -201,7 +201,7 @@ python -c "import requests,json;r=requests.get('https://flk.npc.gov.cn/law-searc
 
 ## 命令依赖
 
-上面的命令调 `search_source/npc-flk/tax_search.py`、`scripts/tax_detail.py` 两个模块，它们又用主技能 `scripts/` 下的
+上面的命令调 `search_source/npc-flk/tax_search.py`、`scripts/engines/tax_detail.py` 两个模块，它们又用主技能 `scripts/` 下的
 `tax_http`（统一发请求与短错误行）、`tax_cache`（详情缓存）、`tax_terms`（检索词拆分）。
 这三个模块不只服务这一站：多源聚合与命令行、网页两路都从这里取数，拆出来就要在两边各维护一份，
 所以留在主技能 `scripts/` 下。**除这几个模块之外，本子技能不依赖主技能的任何文档**：

@@ -157,7 +157,7 @@ python search_source/shui5/tax_shui5.py --list 实务解读 --pages 2           
 python search_source/shui5/tax_shui5.py --tag 增值税法 --pages 2                  # 不检索，按标签读清单
 python search_source/shui5/tax_shui5.py --columns                               # 打印栏目表，不发请求
 python search_source/shui5/tax_shui5.py --update-columns                        # 重建栏目表（48 个请求，约 150 秒）
-python scripts/tax_browser.py --check                                 # 探测本机已装浏览器，不下载内核
+python scripts/core/tax_browser.py --check                                 # 探测本机已装浏览器，不下载内核
 python search_source/shui5/probe_shui5.py                                 # 全量复测（十一项，约 39 个请求）
 python search_source/shui5/probe_shui5.py --no-browser                     # 只跑不需要放行的挑战面
 python search_source/shui5/probe_shui5.py --keyword 留抵退税 --column ShuiWuChouHua

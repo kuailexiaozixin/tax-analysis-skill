@@ -37,6 +37,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 # 本文件的缓存必须落在临时目录，不能落在用户真实 ~/.cache/tax-analysis-skill。
 # 2026-11-24 逐文件实测（.tmp-inspect/cache_write_per_file.py，31 枚离线测试）：
@@ -2320,7 +2324,7 @@ class TestCourtSharedBusinessGuard(unittest.TestCase):
 # ── ① NPC 闸要包住下载路径 ────────────────────────────────────────────────
 class TestNpcGateCoversDownload(unittest.TestCase):
     def test_get_download_url_uses_the_gated_request(self):
-        src = (SCRIPTS_DIR / "tax_detail.py").read_text(encoding="utf-8")
+        src = (SCRIPTS_DIR / "engines/tax_detail.py").read_text(encoding="utf-8")
         body = src[src.index("def get_download_url"):src.index("def download_bytes")]
         self.assertIn("_request(", body, "取下载地址没走带闸的 _request")
         self.assertNotIn("tax_http.get(", body, "取下载地址还在闸外裸调")
@@ -2335,7 +2339,7 @@ class TestNpcGateCoversDownload(unittest.TestCase):
                          "NPC 子类里又抄了一遍文件锁实现，说明没共用")
 
     def test_eval_and_server_both_use_download_bytes(self):
-        for rel in ("scripts/tax_server.py", "tests/eval_answer.py"):
+        for rel in ("scripts/service/tax_server.py", "tests/eval_answer.py"):
             text = (ROOT / rel).read_text(encoding="utf-8")
             self.assertNotIn("law-search/" + "download/pc", text,
                              "{} 自己拼了下载地址".format(rel))
@@ -2531,7 +2535,7 @@ class TestNoSynthesisedCitationScore(unittest.TestCase):
 
     def test_no_consumer_reads_a_score(self):
         # 旧页 `frontend/index.html` 已退役；新页两个渲染层接替它的位置。
-        for rel in ("scripts/tax_answer.py", "scripts/tax_server.py",
+        for rel in ("scripts/engines/tax_answer.py", "scripts/service/tax_server.py",
                     "tests/eval_answer.py", "scripts/taxweb/ui.py",
                     "scripts/taxweb/ui_panels.py"):
             text = (ROOT / rel).read_text(encoding="utf-8")

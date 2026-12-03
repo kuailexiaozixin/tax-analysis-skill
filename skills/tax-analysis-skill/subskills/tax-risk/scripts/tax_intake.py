@@ -966,7 +966,7 @@ def reconcile(doc: dict, confirmed=(), dims=(), reg: dict = None) -> dict:
         "触发时点清单": time_points(contracts, dropped),
         "边界": ("本层判的是合同写的那一格与做过的那一格对不对得上，不判这笔业务该缴多少、"
                  "也不预测检查结果；差异条目交给 subskills/tax-risk/references/tax_risk_framework.md 与 "
-                 "scripts/tax_cases.py，无法确认落成 subskills/tax-risk/scripts/tax_inspect.py 的证据缺口那一类"
+                 "scripts/engines/tax_cases.py，无法确认落成 subskills/tax-risk/scripts/tax_inspect.py 的证据缺口那一类"
                  "（可直接喂 `--answers`）。替代按要素落位：一条已确认的替代边只作废它在后一份"
                  "合同里也有记录的那几条要素，其余条款仍从原合同采信，没有『整份失效』这种判定。"
                  "等级不在本层：风险等级落在「风险自检专用输出」那一式里判。"

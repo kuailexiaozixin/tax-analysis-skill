@@ -35,7 +35,7 @@
   - 文章页确实没有：三篇样本里 `data-url` 0 枚、`att/` 字样 0 处 ⇒ PDF 只在版面页。
   - **那句「您没有下载权限」不拦 HTTP**：前端 `downloadPDF(obj)` 只在 `hasAuthorize` 为真时才 `window.open(data-url)`，否则弹提示；权限判定走 `GET <xyUrl>/amuc/api/read/ifAccess`（带 `mid_fouNder` 这枚 SSO cookie 当 uid）。干净会话（`session.cookies` 数 0）直取该址实测 **200 / `%PDF`** ⇒ 页面上那行文案不是取不到的证据。
   - 本层**只交回链接、不下载**：一版 0.8～5.2MB×8，且本机没有可用的 PDF 文本层解析器（`references/source_defects.md` 记过这台机器只有 pdfplumber 解得动、`pypdf`/`fitz` 未装、Read 工具读 PDF 因缺 poppler 必失败）。
-  - 生产落点：`scripts/tax_paper.py` 的 `_PDF_DATA_URL_RE` / `_edition_pdf(node_html, base_url)`；`fetch_edition` 交回的字典多一枚 `pdf_url`（读不到是空串，不猜）。
+  - 生产落点：`scripts/engines/tax_paper.py` 的 `_PDF_DATA_URL_RE` / `_edition_pdf(node_html, base_url)`；`fetch_edition` 交回的字典多一枚 `pdf_url`（读不到是空串，不猜）。
   - 此前这句是**假话**（2026-11-24 记）：「版面页与文章页都没有任何 `.pdf` 链接」。它的成因是只扫了 `href` 与 `src` 两类属性——版面页里 `.pdf` 字样其实有 3 处（CSS 类名 `.pdf-btn`、上面那枚 `data-url`、JS 里的 `$('.pdf-btn')`），`href` 含 .pdf 与 `src` 含 .pdf 才各是 0。**教训已固化成用例**：`test_href_and_src_alone_would_have_missed_it` 与 `test_the_css_and_js_mentions_are_not_a_link`。「报纸=有 PDF 版」这个常识这次站得住，只是它挂在 `data-*` 上。
 - `/paper/pc/rss/`、`rss.xml`、`node_01_print.html` 全 404（2026-11-26 复量同数：404／353 字节）。
 
@@ -63,7 +63,7 @@
 - 读数：202611＝200／16 期、202610＝200／13、202609＝200／17、202512＝200／19（**2026-12-02 复看：202611 已变 17 期**——站点把 11-30 那期补上了；同一轮 202612＝200／2 期＝12-01、12-02。清单会长，别把某轮枚数当定值，判据只看「不列＝没报」这条方向）；**202612／202613／000000 各 404／0 字节**——未来月与非法月都是 404，不是 500 也不是空表，所以「过去的月份回 404」只能读成**档案读不到**，不能读成那个月一枚报都没有（`list_period_dates` 对这两种 404 分别交回 True／False，兜底路径不同）。
 - **清单只列已经出报的日子**：06:15 取 202611 清单时它既不列 11-30 也不列 11-28，06:16 取 11-30 版面页正是 404——两件事一致，所以「清单不列这天」可以直接当「这天没报」用；**反过来不行**（当天正在上版时可能清单已列而版面还没好，那种日子扫到 404 由 `fetch_edition` 的 `no-issue` 一档接住）。凌晨扫必然全 404，**「今天不出报」与「今天还没上版」这两种成因这份清单分不开**，别把它读成站点承诺。
 - **为什么历轮没发现它**：这枚 xml 是版面页运行时的一枚 XHR，**不在版面 HTML 里**。历轮按「19 枚静态 `<script src>` 逐枚看过」取证，天然扫不到它。同理那 19 枚也不是脚本全集——`…/static/js/foundermbduba.min.js`（184,644 字节）是运行时插进来的，只在浏览器动态面里出现。**写「这站没有某类接口」这种否定断言之前，先跑一次带网络面的探针（`pw.mjs reverse` 的 `report.requests`）看动态面**，只看静态 HTML 会漏。逐串扫过动态面：`SearchServlet`／`contentKey`／`searchkey` 仍零命中 ⇒ 「检索接口没有、唯一接口线索是 SSO 登录口」这条至今成立。
-- 生产落点：`scripts/tax_paper.py` 的 `PERIOD_URL`／`_PERIOD_DATE_RE`／`list_period_dates`／`_period_window`；`days_with_issue` 与 `search_paper` 都先问清单（30 天窗口 30 发 → 1～2 发），**清单读不到就退回逐日扫**——一条优化不许变成新的单点。
+- 生产落点：`scripts/engines/tax_paper.py` 的 `PERIOD_URL`／`_PERIOD_DATE_RE`／`list_period_dates`／`_period_window`；`days_with_issue` 与 `search_paper` 都先问清单（30 天窗口 30 发 → 1～2 发），**清单读不到就退回逐日扫**——一条优化不许变成新的单点。
 - 因此 `search_paper` 的成本是「天数 × 版面数」再加命中的文章页；`fetch_edition` 有六小时缓存，全绿与 `no-issue` 都落缓存，**partial 不落**（半张版面钉六小时等于把一次抖动固化成六小时的错读数）。
 - **`_status` 是四档不是一档**（`tax_paper.fetch_edition`）：`""`＝全绿；
   `no-issue：<日期> 当天没出报（版面页 404）`＝404 是**出版日历**不是失败，周四／周六／周日
@@ -114,9 +114,9 @@
 
 ## 五、复测入口
 
-- 取一天整版：`python scripts/tax_paper.py --date 2026-11-24 --edition 6`；对照缓存复用看输出里的 `network` 与 `_from_cache`，`pdf_url` 那一枚一并看。
-- 关键词扫版：`python scripts/tax_paper.py "虚开" --days 10 --editions 6,7`。
-- 出报日历：`python scripts/tax_paper.py --list-days --from 2026-11-16 --to 2026-11-24`；它现在走 `period.xml`，要验兜底就把清单打成非 200 再看请求数是否回到逐日。
+- 取一天整版：`python scripts/engines/tax_paper.py --date 2026-11-24 --edition 6`；对照缓存复用看输出里的 `network` 与 `_from_cache`，`pdf_url` 那一枚一并看。
+- 关键词扫版：`python scripts/engines/tax_paper.py "虚开" --days 10 --editions 6,7`。
+- 出报日历：`python scripts/engines/tax_paper.py --list-days --from 2026-11-16 --to 2026-11-24`；它现在走 `period.xml`，要验兜底就把清单打成非 200 再看请求数是否回到逐日。
 - 期次清单本身：`curl https://www.ctaxnews.net.cn/paper/pc/layout/202611/period.xml`（判据＝`<period_date>` 子元素枚数与逐日扫出的 200 天数相等；2026-11-26 那轮 16＝15+11-27，2026-12-02 复看已是 17 枚——站点后补了 11-30，见第三节）。
 - 整版 PDF 那一层：现读版面页 `data-url` 枚数（要 24/24 才叫没改版）、只发 HEAD 或首段字节验魔数，**不要默认全量下**（一版到 5MB）；页面文案「您没有下载权限」不计入失败。判据走 `tax_paper._http_get`（第三节末与第二节那条 charset 坑）。
 - 检索接口是否复活：照第一节第三行那五种打法重打一次；接口通了，`search_paper` 就该改成先问站内、扫版面退为兜底。

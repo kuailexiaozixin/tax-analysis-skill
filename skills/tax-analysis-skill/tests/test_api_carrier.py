@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """服务载体的契约面用例（3.64.0 起：原生 FastAPI，旧栈已整体退役）。
 
-这文件存在的理由：`scripts/tax_server.py` 的路由体在 3.63.0 换载体时一行未改，
+这文件存在的理由：`scripts/service/tax_server.py` 的路由体在 3.63.0 换载体时一行未改，
 3.64.0 按用户令（m48861「整个技能移除Flask，改用FastAPI」）才改成原生的
 `@app.get/@app.post`。这种「载体换掉、语义必须一模一样」的改法最容易被后来的
 重构悄悄破坏，而且破坏点不在业务逻辑里，看 diff 看不出来。落地的判据来自
@@ -49,6 +49,10 @@ SCRIPTS = ROOT / "scripts"
 for _p in (str(SCRIPTS), str(Path(__file__).resolve().parent)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 
 def _free_port():

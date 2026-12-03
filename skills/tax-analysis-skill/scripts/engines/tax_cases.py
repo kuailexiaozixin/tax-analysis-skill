@@ -26,8 +26,8 @@
     ——来源等级读不出机关就落 C，不默认成"各地税务机关通报"。
 
 用法：
-    python scripts/tax_cases.py "研发费用加计扣除" --element 混岗工时 --element 辅助账
-    python scripts/tax_cases.py "骗取出口退税" --mode recent --limit 8 --json
+    python scripts/engines/tax_cases.py "研发费用加计扣除" --element 混岗工时 --element 辅助账
+    python scripts/engines/tax_cases.py "骗取出口退税" --mode recent --limit 8 --json
 """
 
 import argparse
@@ -38,18 +38,14 @@ import sys
 import time
 from datetime import datetime
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sys as _bsys, os as _bos
+_bHERE = _bos.path.dirname(_bos.path.abspath(__file__))
+_bSCRIPTS = _bos.path.dirname(_bHERE)
+for _brel in ("", "/core", "/engines", "/service"):
+    _bd = _bSCRIPTS + _brel
+    if _bos.path.isdir(_bd) and _bd not in _bsys.path:
+        _bsys.path.insert(0, _bd)
 
-# 3.62.62：七枚源专属脚本搬进 search_source/<源>/ 后，本文件里 `import tax_shui5`
-# 这类扁平写法要靠引导层才找得到。引导层只挂一次（幂等），路径按本文件位置算，
-# 所以三仓 runtime 那份扁平快照里（没有 search_source/）不会多出任何东西。
-# 块内名字一律带 _SP_ 前缀：这里的 _HERE 曾被 tax_gov_list.py 自有的同名 Path 变量
-# 撞上（2026-11-30 实测 AttributeError），借用短名就是埋这种雷。
-import os as _SP_OS
-import sys as _SP_SYS
-_SP_HERE = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
-if _SP_HERE not in _SP_SYS.path:
-    _SP_SYS.path.insert(0, _SP_HERE)
 import tax_srcpath as _shared_path
 _shared_path.install()
 import tax_web_search as tws  # noqa: E402

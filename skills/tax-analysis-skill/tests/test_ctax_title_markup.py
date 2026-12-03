@@ -1,3 +1,4 @@
+from pathlib import Path  # noqa: E402
 # -*- coding: utf-8 -*-
 r"""3.64.14：ctaxnews 检索行的 title 带 <p> 标签，剥不剥。
 
@@ -8,7 +9,7 @@ r"""3.64.14：ctaxnews 检索行的 title 带 <p> 标签，剥不剥。
 
 这一层原先没剥：`tax_ctax._row_from_json` 对 title 只做 `.strip()`，而同一行的
 snippet 走了 `_to_text`。带标签的题面会往下走三处：①`dedup_rows` 的去重键含
-title；②`scripts/tax_aggregator.py:292 deduplicate` 按 title 做字符三元 Jaccard
+title；②`scripts/engines/tax_aggregator.py:292 deduplicate` 按 title 做字符三元 Jaccard
 （阈值 0.7）；③界面直接显示。⇒ 先立红尺再改。
 
  join 成一行的取舍：题面里留换行符没好处——HTML 渲出来本来就折成空格，
@@ -20,6 +21,10 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 sys.path.insert(0, str(ROOT / "search_source" / "ctaxnews"))
 
 import tax_ctax as CT  # noqa: E402

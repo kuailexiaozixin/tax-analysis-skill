@@ -54,6 +54,10 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
+for _n in ("core", "engines", "service"):
+    _p = Path(__file__).resolve().parent.parent / "scripts" / _n
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 # 3.62.62：本探针要 import 的 tax_search / tax_wechat / tax_sogou 已从 scripts/
 # 搬进 search_source/<源>/，只挂 scripts/ 会当场 ModuleNotFoundError（表现为
 # 台账的 JSON 形态那几枚用例整批 ERROR）。与入口同一口径走 tax_srcpath。

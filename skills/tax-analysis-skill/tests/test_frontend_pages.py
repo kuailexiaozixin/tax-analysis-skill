@@ -96,6 +96,27 @@ class TestResultsErrorIsAnHtmlFragment(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("text/html", r.headers.get("content-type", ""))
 
+    def test_a_rejected_request_is_not_reported_as_zero_hits(self):
+        """请求被拒时不许同时说「没有检索到」——那是把「没查」读成「没货」。
+
+        `result["_error"]` 只由 `/ui` 的两条错误档写入（`/ui/results` 与
+        `/ui/guide/search`），写它的时候检索根本没发出去；真取数失败走的是
+        `_fetch_failed`／`engine_error` 另两枚键。所以只要 `_error` 在场，
+        「没有检索到」「换更短的关键词」这两句就一定是在说假话。
+        """
+        r = self.client.post("/ui/results", data={"keyword": "增值税", "source": "bogus"})
+        self.assertIn("source 只认", r.text, "服务端原话没进片段")
+        self.assertNotIn("没有检索到", r.text,
+                         "请求被拒却还印「没有检索到」：读者会读成「查了，但没有」")
+        self.assertNotIn("换更短的关键词试试", r.text,
+                         "请求被拒时给「换个词」的建议，等于让人去修一个没坏的东西")
+
+    def test_the_guide_route_has_the_same_shape(self):
+        r = self.client.get("/ui/guide/search", params={"keyword": "增值税",
+                                                       "step": "user_type"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+
 
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):

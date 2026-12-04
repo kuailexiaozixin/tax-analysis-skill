@@ -787,6 +787,12 @@ def _empty_state(data, result, dropped=0, had_items=False):
         # 面板那一侧的「读者的输入不对」走 200＋片段（htmx 不交换 4xx），话术
         # 由服务端交回，这里只负责把它显出来，不改一个字。
         head.append(P("⚠️ " + esc(result["_error"]), cls="meta-note"))
+        # 这一档检索**根本没发出去**（`_error` 只由 `/ui/results` 与
+        # `/ui/guide/search` 两条拒发路径写入；真取数失败走 `_fetch_failed`
+        # ／`engine_error` 另两枚键）。所以后面那两句「没有检索到」「换更短的
+        # 关键词试试」到这里必须闭嘴——把它们印出来等于把「没查」读成「没货」，
+        # 读者会照着一个莫须有的空结果去换关键词。
+        return Div(Div(*head, cls="empty-state"), id="uiResultsBody")
     # 「维度拼窄了」与「接口没给清单」是两件事，`or` 会把后一个吃掉：旧的
     # 合并读写成只显示筛窄了，读者据此再换词也换不回没给清单那一档。
     for key in ("_filter_note", "_empty_reason"):

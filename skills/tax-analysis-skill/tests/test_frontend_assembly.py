@@ -51,6 +51,27 @@ class TestCssTableRoundtrips(unittest.TestCase):
                and not ln.strip().startswith(('"', "'", "(", ")"))]
         self.assertEqual([], bad, "page_css.py 的表体里混进了 CSS 语法的裸文本行")
 
+    def test_no_two_declarations_are_glued_in_the_emitted_css(self):
+        """`("r", ...)` 条目是原样拼接的：不是本块最后一条就必须自带分号。
+
+        3.66.4 的一次自伤：给 `.wb-pane.on` 补 padding 时写成两条 `("r", ...)`，
+        发射成 `display:blockpadding:16px…`——整条规则非法，浏览器直接丢掉，
+        面板在屏幕上变成空白。类名闸（类在表里就算过）看不见这种错，所以这里
+        按「一条声明里出现两个冒号」判黏连。
+        """
+        bad = []
+        css = page_css.emit_css()
+        for m in re.finditer(r"\{([^{}]*)\}", css):
+            for part in m.group(1).split(";"):
+                part = part.strip()
+                if not part or "url(" in part:
+                    continue
+                if part.count(":") > 1:
+                    sel = css[:m.start()].rsplit("}", 1)[-1][:40]
+                    bad.append((sel, part[:60]))
+        self.assertEqual([], bad,
+                         "CSS 里两条声明黏在一起（缺分号）：%r" % bad[:3])
+
     def test_mutation_a_dropped_declaration_is_caught(self):
         items = list(page_css.CSS_ITEMS)
         idx = next(i for i in range(len(items) - 1, -1, -1)

@@ -179,7 +179,8 @@ CSS_ITEMS = [
         ("d", '\n  ', 'margin-top', '18px'),
         ("d", '\n  ', 'width', '100%'),
         ("d", '\n  ', 'max-width', '520px'),
-        ("r", '', 'margin-left:auto;margin-right:auto', None),
+        ("d", '', 'margin-left', 'auto'),
+        ("d", '', 'margin-right', 'auto'),
         ("d", '\n  ', 'box-sizing', 'border-box'),
         ("d", '\n  ', 'transition', 'opacity .3s'),
         ("w", '\n', None, None),
@@ -722,6 +723,18 @@ CSS_ITEMS = [
     ("b", '\n', '.modal-body .tab-panel.active', [
         ("r", '', 'display:block', None),
     ]),
+    ("b", '\n', '.modal-body a', [
+        ("d", '', 'color', 'var(--black)'),
+        ("d", '', 'text-decoration', 'none'),
+        ("d", '', 'border-bottom', '1px solid var(--g200)'),
+    ]),
+    ("b", '\n', '.modal-body a:hover', [
+        ("d", '', 'color', 'var(--accent)'),
+        ("d", '', 'border-bottom-color', 'var(--accent)'),
+    ]),
+    ("b", '\n', '.modal-body .tab-panel .body-padded a', [
+        ("d", '', 'padding-bottom', '1px'),
+    ]),
     ("b", '\n', '.modal-body .body-padded', [
         ("r", '', 'padding:16px 24px', None),
     ]),
@@ -1212,7 +1225,9 @@ CSS_ITEMS = [
         ("r", '', 'display:none', None),
     ]),
     ("b", '\n', '.wb-pane.on', [
-        ("r", '', 'display:block', None),
+        ("d", '', 'display', 'block'),
+        ("d", '', 'padding', '16px 18px 8px'),
+        ("d", '', 'overflow-x', 'hidden'),
     ]),
     ("b", '\n', '.wb-hint', [
         ("d", '', 'font-size', '11px'),
@@ -1228,6 +1243,7 @@ CSS_ITEMS = [
     ]),
     ("b", '\n', '.wb-panel textarea,.wb-panel input[type=text],.wb-panel input[type=number],.wb-panel input[type=date],.wb-panel select', [
         ("d", '\n  ', 'width', '100%'),
+        ("d", '', 'box-sizing', 'border-box'),
         ("d", '', 'padding', '6px 8px'),
         ("d", '', 'border', '1px solid var(--g200)'),
         ("d", '', 'border-radius', '2px'),
@@ -1250,6 +1266,15 @@ CSS_ITEMS = [
         ("d", '', 'flex-wrap', 'wrap'),
         ("d", '', 'gap', '6px'),
         ("r", '', 'margin:10px 0', None),
+    ]),
+    ("b", '\n', '.wb-panel .wb-row', [
+        ("d", '', 'display', 'block'),
+    ]),
+    ("b", '\n', '.wb-panel .wb-row > *', [
+        ("d", '', 'margin-bottom', '8px'),
+    ]),
+    ("b", '\n', '.wb-panel .wb-row .wb-label', [
+        ("d", '', 'margin', '0 0 4px'),
     ]),
     ("b", '\n', '.wb-btn', [
         ("d", '\n  ', 'padding', '6px 11px'),

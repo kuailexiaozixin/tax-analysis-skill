@@ -1495,11 +1495,10 @@ def ui_results():
     keyword = str(data.get("keyword") or "").strip()
     if not keyword:
         # 留空点搜索是读者做得出的动作，这一档不能回 400：htmx 默认不交换 4xx
-        # 响应，画面纹丝不动。原话交回空态显出来，状态码 200。`/api/search` 那
-        # 一侧仍回 400——两个入口各有各的读者。
-        return HTMLResponse(ui.render(ui.results_fragment(
-            {"keyword": "", "result": {"_error": "keyword required"}})),
-            media_type="text/html; charset=utf-8")
+        # 响应，画面纹丝不动。交回一段中文提示（不是接口层的 `keyword required`
+        # ——那句是给脚本看的），状态码 200。`/api/search` 那一侧仍回 400。
+        return HTMLResponse(ui.render(ui.empty_keyword_fragment()),
+                            media_type="text/html; charset=utf-8")
     out = _search_core(data)
     body, status = out if isinstance(out, tuple) else (out, 200)
     if status != 200:

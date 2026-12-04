@@ -519,6 +519,35 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
 - 相关网页这一页取不到时，头部那行的"全网检索被拦，…"是后端给的一句成因
   （`tax_http.short_reason` 整形过的错误，或搜狗反爬／冷却／预算保护的错误说明），不是裸异常文本；本地预算耗尽不等于站点封禁
 
+### 3.66.2：界面层七处「看着在、其实不可用」
+
+FastHTML 重写把结构搬过来了，但有一批控件只在源码里存在、屏幕上不可达。逐条定死：
+
+- **筛选栏不能复用右侧抽屉类**。`.guidance-panel` 是 `fixed; right:0;
+  transform:translateX(100%)`，盖在首页 `<details>` 上会把整条控件推到屏外（实测
+  `x=1280`）。首页那一条是**内联展开**：`.filters-panel[open] .filters-bar`
+  才 `display:grid`，两列，日期那一组跨两列（`.filter-group-dates`）。
+- **三块面板要带 `open` 才有出场机会**。`ui_panels` 的引导／算式／工作台包装都是
+  `guidance-panel open`；只有 `guidance-panel` 时片段注入槽位也停在屏外。关闭仍是
+  面板自己的 ✕ 把槽位换回空容器。
+- **检索要有等待指示**。`hx-indicator` 挂在 `<main>` 上（查询框、搜索按钮、税种
+  方块、示例词、页码都从它下面发起），`#uiPending` 只在请求期间显形；htmx 自带
+  规则只改透明度，会白占一行，所以两枚选择器按 `.htmx-request` 显隐。
+- **弹窗必须有遮罩外圈**。`modal_fragment` 交的是 `.modal-overlay > .modal`；
+  只交 `.modal` 时会按普通块排进 `#uiModal`（页面最底部），点了「原文」看不见。
+- **结果卡的「原文」按钮不能借用弹窗标签样式**。它有自己的 `card-open`（标题行
+  `card-head` 用 flex，标题占满、按钮靠右），否则会挤在标题后像标题的一部分。
+- **空检索词要说人话**。仍回 200（htmx 不交换 4xx），但交回的是
+  「先输入一个检索词」那段（`ui.empty_keyword_fragment`），不是接口层的
+  `keyword required`；`/api/search` 那一侧保持 400 英文原话。
+- **样式表带内容指纹**。`/ui.css?v=<sha1 前 10 位>`：WebView2 会缓存同 URL 的
+  CSS，改完样式重启服务、刷新页面仍是旧版——这类「改了没生效」最难查。内容不变
+  URL 不变，内容一变 URL 就变（`ui.css_href()`）。
+
+验收：`tests/test_frontend_ui.py` 93 条＋`test_frontend_assembly`＋
+`test_server_routes`＋`test_desktop_shell` 共 254 passed；另有真机实拍（首页／
+筛选展开／三块抽屉／检索等待／原文弹窗）。
+
 ## 第四步：合规约束不变
 
 走网页路径**不豁免**任何顶层约束：仍须先分析再检索、仍须完成层级下挖与六源聚合、

@@ -143,7 +143,7 @@ class TestUiPage(unittest.TestCase):
         self.assertIn('id="uiQuery"', body)
         self.assertIn('hx-post="/ui/results"', body)
         self.assertIn('hx-target="#uiResults"', body)
-        self.assertIn('href="/ui.css"', body)
+        self.assertIn('href="/ui.css?v=', body)   # 带内容指纹，真升级后不吃旧缓存
 
     def test_only_script_is_the_pinned_htmx(self):
         # 3.64.12 按用户令 m55829 换成官方 CDN：页面仍只有一枚 <script>，但那枚必须
@@ -209,14 +209,16 @@ class TestResultsPartial(unittest.TestCase):
         self.assertIn("中华人民共和国增值税法", html)
         self.assertIn("2026-11-05", html)
 
-    def test_empty_keyword_keeps_the_words_but_not_the_status(self):
+    def test_empty_keyword_explains_instead_of_echoing_the_api_error(self):
         # 留空点搜索是读者做得出的动作。htmx 2.0.7 的默认 `responseHandling` 把
         # `[45]..` 记成 swap:false＋error（钉死的 2.0.7 实测），非 2xx 不回片段
-        # ⇒ 面板这一侧必须 200，把服务端原话渲进空态；`/api/search` 那侧仍 400，
-        # 两个入口各有各的读者。这句话术两处一字不差。
+        # ⇒ 面板这一侧必须 200。但交回的不是接口层那句 `keyword required`（那是
+        # 给脚本看的），而是一句说清下一步动作的中文提示；`/api/search` 那侧仍
+        # 400 并保留英文原话——两个入口各有各的读者。
         r = self._post({"keyword": "  "})
         self.assertEqual(200, r.status_code)
-        self.assertIn("keyword required", r.text)
+        self.assertIn("先输入一个检索词", r.text)
+        self.assertNotIn("keyword required", r.text)
         self.assertNotIn('hx-get="/ui/modal', r.text)
         api = client().post("/api/search", json={"keyword": "  "})
         self.assertEqual(400, api.status_code)

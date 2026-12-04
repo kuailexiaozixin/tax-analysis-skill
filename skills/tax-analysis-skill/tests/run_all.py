@@ -212,6 +212,8 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_subskill_selfcontained.py")]),
     ("脚本层结构守门（scripts/ 顶层 import 无环/地基层不 import 其他引擎模块/分层表覆盖全盘）",
      [PY, str(TESTS_DIR / "test_arch_layers.py")]),
+    ("发布布局守门（技能根必须有 SKILL.md / 不得出现 skills/ 嵌套）",
+     [PY, str(TESTS_DIR / "test_publish_layout.py")]),
 ]
 
 # 联网组：真打外部站点，通不过可能是网络或对方限流，不当作代码问题

@@ -242,7 +242,7 @@ def guide_fragment(step, state, quick_types=()):
             Div(Div(head, cls="step-question"), grid, cls="gp-body"),
             Div(tail, cls="gp-footer"),
             Div(*chips, cls="meta") if chips else "",
-            cls="guidance-panel", id="guidePanel",
+            cls="guidance-panel open", id="guidePanel",
             **{"hx-indicator": "#guidePending"}),
         pending_slot("guidePending"))
 
@@ -302,7 +302,7 @@ def calc_view(skeletons, note="", picked=0, form=None, result=None):
                     cls="gp-header"),
                 Div(P("骨架清单为空，接口未返回任何骨架", cls="calc-note"),
                     cls="gp-body"),
-                cls="guidance-panel", id="calcPanel"))
+                cls="guidance-panel open", id="calcPanel"))
     # 表单就是这一屏的全部已知值：`n{idx}` 是行数、`r{idx}_{r}_{c}` 是单元格。
     values, rows = form, {}
     picked = max(0, min(int(picked or 0), len(skeletons) - 1))
@@ -364,7 +364,7 @@ def calc_view(skeletons, note="", picked=0, form=None, result=None):
                  Div(esc(note or ""), cls="calc-note"),
                  cls="gp-body", id="calcForm"),
             foot,
-            cls="guidance-panel", id="calcPanel",
+            cls="guidance-panel open", id="calcPanel",
             **{"hx-indicator": "#calcPending"}),
         pending_slot("calcPending"))
 
@@ -678,7 +678,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
             # 下一次点击再没有指示器可指。
             pending_slot(),
             Div(render(result) if result else "", cls="wb-out", id="wbOut"),
-            cls="guidance-panel wb-panel", id="wbPanel",
+            cls="guidance-panel open wb-panel", id="wbPanel",
             **{"hx-indicator": "#" + PENDING_ID}))
 
 

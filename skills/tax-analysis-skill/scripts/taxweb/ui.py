@@ -33,6 +33,7 @@
 `tax_server`，不该为一次页面请求付 fasthtml 的导入成本——所以这一层只被
 `tax_server` 的 `/ui*` 路由函数在调用时导入。
 """
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -220,6 +221,18 @@ def render(node):
     return node if isinstance(node, str) else str(to_xml(node))
 
 
+def css_href():
+    """`/ui.css` 带内容指纹：升级后浏览器不会继续用旧样式表。
+
+    桌面壳里 WebView2 会缓存同 URL 的 CSS，改完样式重启服务、页面刷新了样式却
+    还是旧的——这类「改了没生效」最难查。指纹取 `emit_css()` 的 SHA-1 前 10 位，
+    内容不变 URL 不变（缓存照旧命中），内容一变 URL 就变。
+    """
+    from taxweb.page_css import emit_css
+    return "/ui.css?v=" + hashlib.sha1(
+        emit_css().encode("utf-8")).hexdigest()[:10]
+
+
 def page_html(quick=()):
     return "<!DOCTYPE html>\n" + to_xml(_page_doc(quick))
 
@@ -263,13 +276,13 @@ def _page_doc(quick=()):
         Head(
             Meta(charset="utf-8"),
             Meta(name="viewport", content="width=device-width, initial-scale=1"),
-            Title("税收政策检索 · 服务端装配版"),
-            Link(rel="stylesheet", href="/ui.css"),
+            Title("规则的起点 — 税务问题分析与依据核查"),
+            Link(rel="stylesheet", href=css_href()),
             Link(rel="preload", href=HTMX_SRC, **{"as": "script"}),
         ),
         Body(
             Main(
-                Div(Div(Div(P("规则的起点"), cls="hero-logo"),
+                Div(Div(Div(P("税务分析技能"), cls="hero-logo"),
                         P("规则的起点", cls="hero-title"),
                         _search_form(),
                         quick_tax_row(quick),
@@ -279,12 +292,17 @@ def _page_doc(quick=()):
                     cls="hero"),
                 _filters_bar(),
                 _pending_slot(),
-                Div(cls="results-area", id="uiResults"),
+                Div(_start_hint(), cls="results-area", id="uiResults"),
                 _panel_slots(),
                 Div(cls="results-area", id="uiModal"),
                 Div(P("%d 路数据源" % len(SOURCES), cls="page-footer"),
                     cls="results-area"),
                 cls="body-padded",
+                # 指示器挂在 main 上：查询框、搜索按钮、税种方块、示例词、页码按钮
+                # 都是从它下面发起的，htmx 沿祖先找最近一枚，面板里的按钮有自己的
+                # 指示器（更近）不受影响。少了这一枚，一次检索要等十几秒而屏上
+                # 什么都不动，读者会以为没点着。
+                **{"hx-indicator": "#uiPending"},
             ),
             Script(src=HTMX_SRC),
             Noscript(P("这一页的检索、筛选与弹窗都要靠浏览器的脚本运转。"
@@ -302,7 +320,38 @@ def _pending_slot(pid="uiPending"):
     import，所以各留一份三行的件，而不是让装配层反向依赖面板层）。它必须待在交换目标
     **之外**：放进 `#uiResults` 里会在第一批结果回来时被换掉，之后再也没有指示器可指。
     """
-    return Div("正在取数，请稍候……", cls="wb-loading htmx-indicator", id=pid)
+    return Div("正在取数，请稍候……", cls="wb-loading htmx-indicator pending-line", id=pid)
+
+
+def _start_hint():
+    """`#uiResults` 的初始态：没有脚本也要说清下一步做什么，并给三枚示例词。
+
+    这三个词分别落在三条不同链路上（政策全文／增值税专题／个税），点下去就能看出
+    聚合与单源的结果形态差别；它们是普通 `hx-post` 触发件，与税种方块同路。
+    """
+    examples = ("研发费用加计扣除", "增值税留抵退税", "个人股权转让个人所得税")
+    cells = [Button(w, type="button", cls="choice",
+                    **{"hx-post": "/ui/results", "hx-target": RESULT_TARGET,
+                       "hx-include": "#uiQuery, #uiFilters",
+                       "hx-vals": json.dumps({"keyword": w}, ensure_ascii=False),
+                       "hx-sync": RESULT_SYNC}) for w in examples]
+    return Div(P("输入关键词开始检索", cls="start-title"),
+               P("一次同时查 %d 路数据源；时效、日期与本轮条数在「高级筛选」里收窄。"
+                 % len(SOURCES), cls="start-note"),
+               Div(*cells, cls="choice-grid"),
+               cls="start-hint")
+
+
+def empty_keyword_fragment():
+    """空检索词的回话：不报错、不留白，说清下一步动作。
+
+    `/ui/results` 遇到空词必须回 200（htmx 不交换 4xx 响应），但把
+    `keyword required` 这种接口层原话印给读者没有意义——那一句是给脚本看的。
+    """
+    return Div(P("先输入一个检索词", cls="start-title"),
+               P("检索框留空时不会取数；也可以点上面一枚税种方块，或点下面三枚示例词。",
+                 cls="start-note"),
+               cls="start-hint")
 
 
 def _search_form():
@@ -343,10 +392,10 @@ def _filters_bar():
               "取回与剔除多少条，写在结果上方那行日期说明里"),
         Input(type="date", name="date_from"), Span("—"),
         Input(type="date", name="date_to"),
-        cls="filter-group")
+        cls="filter-group filter-group-dates")
     return Details(Summary("高级筛选"),
                    Div(*groups, dates, cls="filters-bar", id="uiFilters"),
-                   cls="guidance-panel")
+                   cls="filters-panel")
 
 
 def _option(val, text, chosen):
@@ -511,7 +560,7 @@ def result_card(item):
         tail.append(A("原页面 ↗", href=url, target="_blank", rel="noopener",
                       cls="rel-note"))
     return Div(
-        Div(Span(title, cls="title"), card_modal_button(item)),
+        Div(Span(title, cls="title"), card_modal_button(item), cls="card-head"),
         Div(*bits, cls="meta"),
         Div(*tail, cls="rel-note") if tail else Span(""),
         cls="result-card",
@@ -532,7 +581,7 @@ def card_modal_button(item):
             pairs.append(("url", item.get("url")))
     pairs.append(("title", item.get("title") or ""))
     query = "&".join("%s=%s" % (k, quote(esc(v), safe="")) for k, v in pairs)
-    return Button("原文", type="button", cls="tab-btn",
+    return Button("原文", type="button", cls="tab-btn card-open",
                   **{"hx-get": "/ui/modal?" + query,
                      "hx-target": "#uiModal", "hx-swap": "innerHTML"})
 
@@ -759,9 +808,13 @@ def modal_fragment(kind, ident="", url="", title="", source="", tab="law",
                       **{"hx-get": "/ui/blank", "hx-target": "#uiModal",
                          "hx-swap": "innerHTML"}),
                cls="modal-footer")
-    return Div(head, tabs, _modal_pending(),
-               Div(body, cls="modal-body", id=MODAL_BODY_ID), foot,
-               cls="modal", id=MODAL_CARD_ID)
+    # 外圈是 `.modal-overlay`（fixed + 半透明底）：只交 `.modal` 的话它按普通块
+    # 排进 `#uiModal` 那个 results-area，落到页面最底下，读者点了「原文」什么也
+    # 看不见（3.66.9 实测）。关闭仍走页脚那枚按钮，不靠点遮罩。
+    return Div(Div(head, tabs, _modal_pending(),
+                   Div(body, cls="modal-body", id=MODAL_BODY_ID), foot,
+                   cls="modal", id=MODAL_CARD_ID),
+               cls="modal-overlay")
 
 
 def _npc_body(server, ident, title):

@@ -69,6 +69,14 @@ CSS_ITEMS = [
     ("b", '\n', '.hero-logo svg', [
         ("r", '', 'display:block', None),
     ]),
+    ("r", '\n', '/* 眉题一行小字：以前这里与 hero-title 同句，屏上重复两遍 */', None),
+    ("b", '\n', '.hero-logo p', [
+        ("d", '\n  ', 'font-size', '11.5px'),
+        ("d", '', 'letter-spacing', '4px'),
+        ("d", '', 'color', 'var(--g400)'),
+        ("d", '', 'text-transform', 'uppercase'),
+        ("w", '\n', None, None),
+    ]),
     ("b", '\n', '.hero.compact .hero-logo svg', [
         ("d", '', 'width', '28px'),
         ("r", '', 'height:28px', None),
@@ -210,12 +218,12 @@ CSS_ITEMS = [
     ]),
     ("r", '\n\n', '/* ── Filters bar ── */', None),
     ("b", '\n', '.filters-bar', [
-        ("d", '\n  ', 'max-width', 'var(--readable)'),
+        ("d", '\n  ', 'max-width', '660px'),
         ("d", '\n  ', 'margin', '0 auto'),
-        ("d", '\n  ', 'padding', '12px 16px 16px'),
-        ("d", '\n  ', 'display', 'none'),
-        ("d", '\n  ', 'flex-wrap', 'wrap'),
-        ("d", '\n  ', 'gap', '8px 14px'),
+        ("d", '\n  ', 'padding', '12px 0 16px'),
+        ("d", '', 'display', 'none'),
+        ("d", '', 'grid-template-columns', 'repeat(2, minmax(0, 1fr))'),
+        ("d", '', 'gap', '10px 26px'),
         ("d", '\n  ', 'align-items', 'center'),
         ("d", '\n  ', 'border-bottom', '1px solid var(--g100)'),
         ("w", '\n', None, None),
@@ -223,15 +231,106 @@ CSS_ITEMS = [
     ("b", '\n', '.filters-bar.open', [
         ("r", '', 'display:flex', None),
     ]),
+    ("r", '\n', '/* 首页筛选栏是内联展开，不是右侧抽屉：抽屉类只给三块面板用，混用会把控件推到屏外 */', None),
+    ("b", '\n', '.filters-panel', [
+        ("d", '', 'max-width', 'var(--readable)'),
+        ("d", '', 'margin', '0 auto'),
+        ("d", '', 'text-align', 'center'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.filters-panel summary', [
+        ("d", '', 'list-style', 'none'),
+        ("d", '', 'cursor', 'pointer'),
+        ("d", '', 'font-size', '12.5px'),
+        ("d", '', 'color', 'var(--g500)'),
+        ("d", '', 'display', 'inline-block'),
+        ("d", '', 'padding', '2px 0'),
+        ("d", '', 'transition', 'color .12s'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.filters-panel summary::-webkit-details-marker', [
+        ("r", '', 'display:none', None),
+    ]),
+    ("b", '\n', '.filters-panel summary:hover', [
+        ("r", '', 'color:var(--black)', None),
+    ]),
+    ("b", '\n', '.filters-panel summary::after', [
+        ("r", '', 'content:" \\25BE"', None),
+    ]),
+    ("b", '\n', '.filters-panel[open] summary::after', [
+        ("r", '', 'content:" \\25B4"', None),
+    ]),
+    ("b", '\n', '.filters-panel .filter-group select', [
+        ("r", '', 'min-width:0', None),
+    ]),
+    ("b", '\n', '.filters-panel[open] .filters-bar', [
+        ("r", '', 'display:grid', None),
+    ]),
+    ("r", '\n', '/* 首页税种方块：全局底样；抽屉面板里的同名件由更具体的 .guidance-panel .gp-body .choice 覆盖 */', None),
+    ("b", '\n', '.choice-grid', [
+        ("d", '', 'display', 'flex'),
+        ("d", '', 'flex-wrap', 'wrap'),
+        ("d", '', 'justify-content', 'center'),
+        ("d", '', 'gap', '6px'),
+        ("d", '', 'margin-top', '16px'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.choice', [
+        ("d", '', 'padding', '6px 12px'),
+        ("d", '', 'border', '1px solid var(--g200)'),
+        ("d", '', 'background', 'var(--white)'),
+        ("d", '', 'font-size', '12.5px'),
+        ("d", '', 'color', 'var(--g600)'),
+        ("d", '', 'cursor', 'pointer'),
+        ("d", '', 'border-radius', '2px'),
+        ("d", '', 'font-family', 'inherit'),
+        ("d", '', 'transition', 'all .12s'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.choice:hover', [
+        ("d", '', 'border-color', 'var(--black)'),
+        ("d", '', 'color', 'var(--black)'),
+        ("d", '', 'background', 'var(--g50)'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.quick-more', [
+        ("d", '', 'padding', '6px 12px'),
+        ("d", '', 'border', '1px dashed var(--g300)'),
+        ("d", '', 'background', 'transparent'),
+        ("d", '', 'font-size', '12px'),
+        ("d", '', 'color', 'var(--g500)'),
+        ("d", '', 'cursor', 'pointer'),
+        ("d", '', 'border-radius', '2px'),
+        ("d", '', 'font-family', 'inherit'),
+        ("w", '\n', None, None),
+    ]),
+    ("r", '\n\n', '/* ── 结果区初始态 ── */', None),
+    ("b", '\n', '.start-hint', [
+        ("d", '', 'text-align', 'center'),
+        ("d", '', 'padding', '40px 0 24px'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.start-title', [
+        ("d", '\n  ', 'font-size', '15px'),
+        ("d", '', 'color', 'var(--g600)'),
+        ("r", '', 'margin-bottom:6px', None),
+    ]),
+    ("b", '\n', '.start-note', [
+        ("d", '\n  ', 'font-size', '12.5px'),
+        ("d", '', 'color', 'var(--g400)'),
+        ("w", '\n', None, None),
+    ]),
     ("b", '\n', '.filter-group', [
         ("d", '\n  ', 'display', 'flex'),
         ("d", '\n  ', 'align-items', 'center'),
         ("d", '\n  ', 'gap', '4px'),
         ("d", '\n  ', 'font-size', '12px'),
         ("d", '\n  ', 'color', 'var(--g500)'),
+        ("d", '', 'white-space', 'nowrap'),
+        ("d", '', 'min-width', '0'),
         ("w", '\n', None, None),
     ]),
-    ("b", '\n', '.filter-group select,.filter-group input', [
+    ("b", '\n', '.filter-group select,.filter-group input:not([type="checkbox"])', [
         ("d", '\n  ', 'padding', '4px 8px'),
         ("d", '\n  ', 'border', '1px solid var(--g200)'),
         ("d", '\n  ', 'border-radius', '2px'),
@@ -240,7 +339,14 @@ CSS_ITEMS = [
         ("d", '\n  ', 'background', 'var(--white)'),
         ("d", '\n  ', 'color', 'var(--black)'),
         ("d", '\n  ', 'font-family', 'inherit'),
+        ("d", '', 'flex', '1 1 0'),
+        ("d", '', 'min-width', '0'),
+        ("d", '', 'width', '0'),
+        ("d", '', 'box-sizing', 'border-box'),
         ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.filter-group-dates', [
+        ("r", '', 'grid-column:span 2', None),
     ]),
     ("b", '\n', '.filter-group select:focus,.filter-group input:focus', [
         ("d", '\n  ', 'border-color', 'var(--black)'),
@@ -349,6 +455,33 @@ CSS_ITEMS = [
         ("d", '', 'margin', '0 -12px'),
         ("d", '', 'padding', '16px 12px'),
         ("r", '', 'border-bottom-color:var(--g200)', None),
+    ]),
+    ("b", '\n', '.result-card .card-head', [
+        ("d", '', 'display', 'flex'),
+        ("d", '', 'align-items', 'flex-start'),
+        ("d", '', 'gap', '12px'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.result-card .card-head .title', [
+        ("r", '', 'flex:1', None),
+    ]),
+    ("b", '\n', '.card-open', [
+        ("d", '', 'flex-shrink', '0'),
+        ("d", '', 'padding', '2px 9px'),
+        ("d", '', 'border', '1px solid var(--g200)'),
+        ("d", '', 'background', 'var(--white)'),
+        ("d", '', 'font-size', '11px'),
+        ("d", '', 'color', 'var(--g500)'),
+        ("d", '', 'cursor', 'pointer'),
+        ("d", '', 'border-radius', '2px'),
+        ("d", '', 'font-family', 'inherit'),
+        ("d", '', 'transition', 'all .12s'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.card-open:hover', [
+        ("d", '', 'border-color', 'var(--black)'),
+        ("d", '', 'color', 'var(--black)'),
+        ("w", '\n', None, None),
     ]),
     ("b", '\n', '.result-card .title', [
         ("d", '', 'font-size', '15px'),
@@ -704,6 +837,7 @@ CSS_ITEMS = [
         ("d", '\n  ', 'width', 'var(--panel-w)'),
         ("d", '\n  ', 'background', 'var(--white)'),
         ("d", '\n  ', 'border-left', '1px solid var(--g200)'),
+        ("d", '\n  ', 'box-shadow', '-16px 0 40px rgba(0,0,0,.05)'),
         ("d", '\n  ', 'z-index', '500'),
         ("d", '\n  ', 'display', 'flex'),
         ("d", '\n  ', 'flex-direction', 'column'),
@@ -713,6 +847,13 @@ CSS_ITEMS = [
     ]),
     ("b", '\n', '.guidance-panel.open', [
         ("r", '', 'transform:translateX(0)', None),
+    ]),
+    ("r", '\n', '/* htmx 自带规则只改透明度，占位件仍占一行；这里按请求显隐、未请求不占行 */', None),
+    ("b", '\n', '.htmx-indicator', [
+        ("r", '', 'display:none', None),
+    ]),
+    ("b", '\n', '.htmx-request .htmx-indicator,.htmx-request.htmx-indicator', [
+        ("r", '', 'display:block', None),
     ]),
     ("b", '\n', '.guidance-panel .gp-header', [
         ("d", '\n  ', 'display', 'flex'),
@@ -1143,6 +1284,12 @@ CSS_ITEMS = [
     ("b", '\n', '.wb-loading', [
         ("d", '', 'font-size', '12px'),
         ("r", '', 'color:var(--g500)', None),
+    ]),
+    ("b", '\n', '.pending-line', [
+        ("d", '', 'text-align', 'center'),
+        ("d", '', 'padding', '6px 0 2px'),
+        ("d", '', 'letter-spacing', '.5px'),
+        ("w", '\n', None, None),
     ]),
     ("r", '\n\n', '/* ── Footer ── */', None),
     ("b", '\n', '.page-footer', [

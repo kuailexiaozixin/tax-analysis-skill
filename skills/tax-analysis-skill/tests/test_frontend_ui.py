@@ -637,6 +637,14 @@ class TestPanels(unittest.TestCase):
         self.assertEqual([], sorted(seen - known),
                          "这些类名不在 CSS 表里，渲出去没有样式")
 
+    def test_panel_actions_use_the_panel_button_class_not_the_modal_tab_class(self):
+        # `.wb-btn` 才是面板按钮的样式；`.tab-btn` 只在 `.modal-tabs` 里被样式化。
+        # 混用会让「检索类案」「运行」这类按钮退回浏览器默认样子（3.66.7 实测）。
+        from taxweb import ui, ui_panels as panels
+        frag = ui.render(panels.wb_fragment("cases", {}))
+        self.assertIn('class="wb-btn primary">检索类案', frag,
+                      "面板主动作没挂 .wb-btn primary，浏览器默认样式会露出来")
+
 
 #: 结果区两形状各来一份。**桩形从被调函数的注解里抄**（3.64.6 那轮把
 #: `_search_web_broad` 的元组返回当 dict 用，尺上永远绿，真页面才炸）：

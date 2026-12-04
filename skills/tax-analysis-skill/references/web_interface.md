@@ -605,6 +605,18 @@ FastHTML 重写把结构搬过来了，但有一批控件只在源码里存在�
 - 改法：`/api/health` 增报 `build`（`taxweb.page_css.fingerprint()`，与 `/ui.css?v=`、页脚同一枚）；壳用 `server_is_current()` 比对，缺 `build`（旧版本）或不相等都不复用，另起一台并打印原因。
 - 判据：`tests/test_desktop_shell.py::TestReuseOnlyTheSameBuild` 四枚；`tests/test_server_routes.py` 的健康检查断言 `build == fingerprint()`。
 
+### 3.66.7：面板按钮挂的是弹窗标签的类
+
+- 现象：分析工作台里「检索类案」「运行」「取报纸」「展开算式」在真机上是浏览器默认灰块，
+  与页首那枚红搜索钮完全不是一个语言。
+- 根因：`scripts/taxweb/ui_panels.py::_btn()` 一直返回 `cls="tab-btn"`，而 `.tab-btn`
+  只在 `.modal-tabs` 选择器下有样式；`page_css.py` 里的 `.wb-btn` / `.wb-btn.primary`
+  写好以后没人用——样式表和 markup 各走各的。
+- 改法：`_btn()` 默认 `wb-btn`，每组的主动作传 `primary=True`（黑底白字，一组一枚），
+  禁用态补 `.wb-btn:disabled`（引导页「点上面的选项自动进入下一步」不再像可点）。
+- 判据：`tests/test_frontend_ui.py::TestPanels::test_panel_actions_use_the_panel_button_class_not_the_modal_tab_class`
+  渲出类案面板，断言主动作是 `class="wb-btn primary">检索类案`。
+
 ## 第四步：合规约束不变
 
 走网页路径**不豁免**任何顶层约束：仍须先分析再检索、仍须完成层级下挖与六源聚合、

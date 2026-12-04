@@ -1297,6 +1297,11 @@ CSS_ITEMS = [
         ("d", '', 'border-color', 'var(--black)'),
         ("r", '', 'color:var(--black)', None),
     ]),
+    ("b", '\n', '.wb-btn:disabled', [
+        ("d", '', 'opacity', '.55'),
+        ("d", '', 'cursor', 'default'),
+        ("r", '', 'color:var(--g400)', None),
+    ]),
     ("b", '\n', '.wb-btn.primary', [
         ("d", '', 'background', 'var(--black)'),
         ("d", '', 'border-color', 'var(--black)'),

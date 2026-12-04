@@ -133,13 +133,18 @@ def _tick(name, label, on):
                  label, cls="wb-check")
 
 
-def _btn(label, route, target, method="get", extra=None):
-    """一枚驱动片段的按钮。目标容器与交换方式都写在属性上，不写在脚本里。"""
+def _btn(label, route, target, method="get", extra=None, primary=False):
+    """一枚驱动片段的按钮。目标容器与交换方式都写在属性上，不写在脚本里。
+
+    `primary=True` 给每组的主动作（检索/运行/取数）黑底，其余保持描边——
+    参考页同样是「一个黑主钮 + 若干次钮」，读者一眼知道按哪个。
+    """
     attrs = {"hx-target": target, "hx-swap": "innerHTML"}
     attrs["hx-get" if method == "get" else "hx-post"] = route
     if extra:
         attrs.update(extra)
-    return Button(label, type="button", cls="tab-btn", **attrs)
+    cls = "wb-btn primary" if primary else "wb-btn"
+    return Button(label, type="button", cls=cls, **attrs)
 
 
 #: 占位件的两枚类名。`.wb-loading` 在本仓 CSS 表里；`htmx-indicator` 不在——它由
@@ -231,9 +236,10 @@ def guide_fragment(step, state, quick_types=()):
     chips = [Span("%s：%s" % (_label_of(k), esc(v)), cls="tag")
              for k, v in state.items() if v and k != "step"]
     run = _btn("按这些条件检索", "/ui/guide/search?" + "&".join(
-        "%s=%s" % (k, _q(v)) for k, v in fixed.items()), "#uiResults")
+        "%s=%s" % (k, _q(v)) for k, v in fixed.items()), "#uiResults",
+        primary=True)
     tail = run if step == "conditions" else Button(
-        "点上面的选项自动进入下一步", type="button", cls="tab-btn", disabled=True)
+        "点上面的选项自动进入下一步", type="button", cls="wb-btn", disabled=True)
     n = ("user_type", "tax_type", "intent", "conditions").index(step) + 1
     return Div(
         Div(Div(H3("智能引导"), Span("Step %d/4" % n, cls="step-label"),
@@ -353,7 +359,7 @@ def calc_view(skeletons, note="", picked=0, form=None, result=None):
     out = Div(*blocks, id="calcParams")
     # 「展开算式」与表单是兄弟，`closest form` 收不到值，点名面板容器才拿得全。
     foot = Div(_btn("展开算式", "/ui/calc", "#calcPanel", method="post",
-                    extra={"hx-include": "#calcPanel"}), cls="gp-footer")
+                    extra={"hx-include": "#calcPanel"}, primary=True), cls="gp-footer")
     return Div(
         Div(Div(H3("算式展开"),
                 _btn("✕", "/ui/panel/close?slot=calcSlot", "#calcSlot"),
@@ -530,7 +536,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                 Input(name="keyword", value=esc(state.get("keyword") or ""),
                       placeholder="检索词"),
                 _btn("带进上一轮依据", "/ui/wb/carry", "#wbOut", method="post",
-                     extra={"hx-include": "closest .wb-panel"}),
+                     extra={"hx-include": "closest .wb-panel"}, primary=True),
                 cls="wb-row"),
             Div(_tick("read_body", "抓正文", state.get("read_body")),
                 _tick("check_citations", "核引文", state.get("check_citations")),
@@ -559,7 +565,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                 Label("排序", cls="wb-label"), _sel("order", CASE_ORDERS, state.get("order")),
                 _tick("shui5", "含税屋", state.get("shui5")), cls="wb-row"),
             _btn("检索类案", "/ui/wb/cases", "#wbOut", method="post",
-                 extra={"hx-include": "closest .wb-panel"}),
+                 extra={"hx-include": "closest .wb-panel"}, primary=True),
         ]
     elif pane == "law":
         fields = [
@@ -611,7 +617,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                 P("给了起日止日就不看它（「近 N 天」）；填了具体日期两支都不生效。",
                   cls="calc-note"), cls="wb-row"),
             _btn("取报纸", "/ui/wb/paper", "#wbOut", method="post",
-                 extra={"hx-include": "closest .wb-panel"}),
+                 extra={"hx-include": "closest .wb-panel"}, primary=True),
         ]
     elif pane == "tools":
         tool = state.get("tool") or "ledger"
@@ -640,7 +646,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
                 cls="wb-row"),
             Textarea(esc(body), name="body", rows="12", id="wbToolBody"),
             Div(_btn("运行", "/ui/wb/tool", "#wbOut", method="post",
-                     extra={"hx-include": "closest .wb-panel"}),
+                     extra={"hx-include": "closest .wb-panel"}, primary=True),
                 _btn("问询→内控链跑", "/ui/wb/chain", "#wbOut", method="post",
                      extra={"hx-include": "closest .wb-panel"}),
                 cls="wb-row"),
@@ -659,7 +665,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
             Div(Label("模板", cls="wb-label"),
                 _sel("key", pairs, state.get("key") or ""),
                 _btn("看正文", "/ui/wb/template", "#wbOut", method="post",
-                     extra={"hx-include": "closest .wb-panel"}), cls="wb-row"),
+                     extra={"hx-include": "closest .wb-panel"}, primary=True), cls="wb-row"),
         ]
         missing = [str(x) for x in (template_missing or [])]
         if missing:

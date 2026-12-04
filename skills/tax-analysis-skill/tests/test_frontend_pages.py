@@ -111,6 +111,24 @@ class TestResultsErrorIsAnHtmlFragment(unittest.TestCase):
         self.assertNotIn("换更短的关键词试试", r.text,
                          "请求被拒时给「换个词」的建议，等于让人去修一个没坏的东西")
 
+    def test_fetch_failed_is_not_reported_as_zero_hits_either(self):
+        """取数失败（_fetch_failed）时也不许印「没有检索到」——同样「没查」读成「没货」。
+
+        取数失败走 `_fetch_failed` 键，不是 `_error`：超时、断连、非 200、不是 JSON。
+        这档走到空态时要把原因显出来，同时闭嘴「没有检索到／换更短的关键词」——
+        否则读者会把「服务器没取回来」读成「库里没有这条」。
+        """
+        html = ui.render(ui.results_fragment({
+            "keyword": "增值税",
+            "result": {"_fetch_failed": "HTTP 500"}},
+        ))
+        self.assertIn("HTTP 500", html,
+                      "服务端原话（取数失败原因）没进片段")
+        self.assertNotIn("没有检索到", html,
+                         "取数失败却印「没有检索到」：把服务故障读成空命中")
+        self.assertNotIn("换更短的关键词试试", html,
+                         "取数失败时给「换个词」的建议，等于让人去修一个没坏的东西")
+
     def test_the_guide_route_has_the_same_shape(self):
         r = self.client.get("/ui/guide/search", params={"keyword": "增值税",
                                                        "step": "user_type"})

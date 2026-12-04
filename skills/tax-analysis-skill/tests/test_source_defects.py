@@ -622,21 +622,30 @@ class TestFrontendShowsDegradedNote(unittest.TestCase):
         取数失败（_fetch_failed）更是服务侧故障。都渲染成"未找到相关政策"就
         等于页面替用户说了"库里没有这份文件"——用户会换个词重搜，而真相是
         要么稍后再试、要么把维度放宽。分流顺序按"越靠近真相越先看"，取数失败
-        排最前，不能和其余三种共用未找到那一句。
+        排最前，**取数失败时不得再印「没有检索到／换更短的关键词"**，否则就把
+        「服务器没取回来」读成「库里没有这条」。
         """
-        html = UI.render(UI.results_fragment({
+        # 取数失败优先：只显示失败原因，不印「没有检索到」
+        html_fail = UI.render(UI.results_fragment({
             "keyword": "增值税",
-            "result": {"_fetch_failed": "这一趟没取回来",
-                       "_filter_note": "维度拼窄了",
+            "result": {"_fetch_failed": "这一趟没取回来"},
+        }))
+        self.assertIn("这一趟没取回来", html_fail, "取数失败原因没进片段")
+        self.assertNotIn("没有检索到", html_fail,
+                         "取数失败不得再印「没有检索到」：把服务故障读成空命中")
+        self.assertNotIn("换更短的关键词试试", html_fail,
+                         "取数失败时给「换个词」的建议，等于让人去修一个没坏的东西")
+
+        # 其余三种成因仍逐字透出（正常空命中走尾巴，保留「没有检索到」是对的）
+        html_rest = UI.render(UI.results_fragment({
+            "keyword": "增值税",
+            "result": {"_filter_note": "维度拼窄了",
                        "_empty_reason": "接口没给清单"},
         }))
-        # 取数失败排在"未找到"之前
-        fail_at = html.index("这一趟没取回来")
-        miss_at = html.index("没有检索到")
-        self.assertLess(fail_at, miss_at, "取数失败被并进了未找到分支")
-        # 其余三种成因仍逐字透出
-        for word in ("维度拼窄了", "接口没给清单"):
-            self.assertIn(word, html, word)
+        self.assertIn("维度拼窄了", html_rest, "维度拼窄说明没进片段")
+        self.assertIn("接口没给清单", html_rest, "接口没给清单说明没进片段")
+        self.assertIn("没有检索到", html_rest,
+                      "正常空命中应保留「没有检索到」，不与取数失败混淆")
 
     def test_empty_state_shows_sourcing_and_coverage_notes(self):
         """零命中也要把收录范围、换源提示、境外口径讲清楚。

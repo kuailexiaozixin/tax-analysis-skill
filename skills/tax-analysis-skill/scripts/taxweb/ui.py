@@ -783,10 +783,11 @@ def _empty_state(data, result, dropped=0, had_items=False):
     # 区别。原先这条只长在有卡片的分支里，Zero 命中会把全部说明一起吞掉。
     for line in meta_rows(data, result):
         head.append(P(line, cls="meta-note"))
-    if result.get("_error"):
+    if result.get("_error") or result.get("_fetch_failed"):
         # 面板那一侧的「读者的输入不对」走 200＋片段（htmx 不交换 4xx），话术
         # 由服务端交回，这里只负责把它显出来，不改一个字。
-        head.append(P("⚠️ " + esc(result["_error"]), cls="meta-note"))
+        _err = result.get("_error") or result.get("_fetch_failed") or ""
+        head.append(P("⚠️ " + esc(_err), cls="meta-note"))
         # 这一档检索**根本没发出去**（`_error` 只由 `/ui/results` 与
         # `/ui/guide/search` 两条拒发路径写入；真取数失败走 `_fetch_failed`
         # ／`engine_error` 另两枚键）。所以后面那两句「没有检索到」「换更短的

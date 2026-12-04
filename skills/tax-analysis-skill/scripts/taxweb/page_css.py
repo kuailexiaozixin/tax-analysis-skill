@@ -1171,7 +1171,14 @@ CSS_ITEMS = [
         ("d", '', 'padding', '4px 6px'),
         ("d", '', 'border-bottom', '1px solid var(--g50)'),
         ("d", '', 'vertical-align', 'top'),
-        ("r", '', 'word-break:break-all', None),
+        ("r", '', 'word-break:normal', None),
+    ]),
+    ("b", '\n', 'table.calc-steps th:last-child,table.calc-steps td:last-child', [
+        ("d", '', 'white-space', 'nowrap'),
+        ("d", '', 'text-align', 'right'),
+    ]),
+    ("b", '\n', 'table.calc-steps td:nth-child(3)', [
+        ("d", '', 'word-break', 'break-word'),
     ]),
     ("b", '\n', 'table.calc-tiers', [
         ("d", '', 'width', '100%'),

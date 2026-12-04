@@ -129,7 +129,9 @@ def open_window(host, port, title, debug=False):
     """开窗。返回 True 表示正常进过事件循环并退出；异常向上抛。"""
     import webview
 
-    url = "http://%s:%d/" % (host, port)
+    # ?v= 是给 WebView2 的缓存之门：同 URL 的页面它可能整页缓存，
+    # 改完界面重开还看到旧页面时，最容易误判成「改了没生效」。
+    url = "http://%s:%d/?v=%d" % (host, port, int(time.time()))
     # 单一 Controller 原则：壳不桥 js_api——页面走的是自己的 /api/*，
     # 再挂一个桥等于给同一件事开第二条路（两边会漂移）。
     webview.create_window(title, url, width=1440, height=960)

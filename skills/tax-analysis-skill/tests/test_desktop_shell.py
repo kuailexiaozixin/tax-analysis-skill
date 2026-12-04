@@ -151,8 +151,10 @@ class TestShellPointAtTheRightThing(unittest.TestCase):
     def test_create_window_passes_an_http_url(self):
         # 开窗传的是变量 url：钉「url 这个变量的来源是 http 格式串」
         text = self._src()
-        self.assertIn('url = "http://%s:%d/"', text,
-                      "create_window 的 url 变量必须由 http 格式串拼出")
+        self.assertIn('url = "http://%s:%d/?v=%d"', text,
+                      "create_window 的 url 变量必须由带缓存门的 http 格式串拼出")
+        self.assertIn("int(time.time())", text,
+                      "?v= 必须每次启动都变，否则 WebView2 复用旧文档")
         tree = ast.parse(text)
         for n in ast.walk(tree):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \

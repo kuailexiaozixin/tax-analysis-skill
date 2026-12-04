@@ -1551,6 +1551,32 @@ class TestNoStaleCache(unittest.TestCase):
         self.assertIn("no-store", r.headers.get("cache-control", ""),
                       "样式没带 no-store，改完 CSS 界面上还是老样子")
 
+    def test_the_footer_shows_which_build_this_window_is_running(self):
+        # 用户窗外表看是旧的、我们这边看是对的：先让窗口自己报出构建号，
+        # 才分得清「没生效」和「还开着一个旧窗口」。
+        from taxweb import ui as UI
+        body = client().get("/").text
+        self.assertIn("构建 " + UI.build_id(), body,
+                      "页脚没印构建号，旧窗口与没生效分不清")
+
+    def test_the_shell_asks_for_a_fresh_document_on_every_launch(self):
+        src = (ROOT / "scripts" / "taxweb" / "shell.py").read_text(encoding="utf-8")
+        self.assertIn("?v=%d", src,
+                      "桌壳开窗没带 ?v=，WebView2 会整页复用旧文档")
+        self.assertIn("int(time.time())", src,
+                      "?v= 必须是每次启动都变的值")
+
+    def test_expanding_the_tax_row_replaces_the_row_instead_of_nesting_it(self):
+        # innerHTML + 交回一个自带 #uiQuick 容器的片段 = 套在旧容器里的一层，
+        # 六列网格被压成 40px 宽的格子，字就竖起来了（真机踩过）。
+        from taxweb import ui as UI
+        page = client().get("/").text
+        self.assertIn('hx-swap="outerHTML"', page,
+                      "展开按钮必须是 outerHTML，否则片段会套进原容器")
+        frag = client().get("/ui/quick?all=1").text
+        self.assertEqual(frag.count('class="quick-tax"'), 1,
+                         "展开片段自己就是容器，交回两层容器就会套娃")
+
 
 TESTS = [
     ("源码纯 Python", TestSourceIsPurePython),

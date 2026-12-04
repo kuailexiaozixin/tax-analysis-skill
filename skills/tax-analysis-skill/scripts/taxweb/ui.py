@@ -233,6 +233,15 @@ def css_href():
         emit_css().encode("utf-8")).hexdigest()[:10]
 
 
+def build_id():
+    """页脚那串构建号：样式指纹。
+
+    改完界面「还是老样子」时，先比对窗口里这串与当前代码这串——不一样就是
+    还开着一个旧窗口，而不是改动没生效。
+    """
+    return css_href().rsplit("=", 1)[-1]
+
+
 def page_html(quick=()):
     return "<!DOCTYPE html>\n" + to_xml(_page_doc(quick))
 
@@ -306,8 +315,8 @@ def _page_doc(quick=()):
                 Div(_start_hint(), cls="results-area", id="uiResults"),
                 _panel_slots(),
                 Div(cls="results-area", id="uiModal"),
-                Div(P("%d 路数据源 · 搜索结果仅供参考，以官方发布为准。"
-                      % len(SOURCES), cls="page-footer")),
+                Div(P("%d 路数据源 · 搜索结果仅供参考，以官方发布为准 · 构建 %s"
+                      % (len(SOURCES), build_id()), cls="page-footer")),
                 cls="body-padded",
                 # 指示器挂在 main 上：查询框、搜索按钮、税种方块、示例词、页码按钮
                 # 都是从它下面发起的，htmx 沿祖先找最近一枚，面板里的按钮有自己的
@@ -493,11 +502,11 @@ def quick_tax_row(items, shown=QUICK_TAX_SHOWN, expanded=False):
     if rest > 0:
         cells.append(Button("展开其余 %d 项" % rest, type="button", cls="quick-more",
                             **{"hx-get": "/ui/quick?all=1", "hx-target": "#uiQuick",
-                               "hx-swap": "innerHTML"}))
+                               "hx-swap": "outerHTML"}))
     elif expanded:
         cells.append(Button("收起", type="button", cls="quick-more",
                             **{"hx-get": "/ui/quick", "hx-target": "#uiQuick",
-                               "hx-swap": "innerHTML"}))
+                               "hx-swap": "outerHTML"}))
     return Div(*cells, cls="quick-tax", id="uiQuick")
 
 #: 筛选栏的六枚控件。取值域与后端 `_search_core` 读的键一致，默认值就是旧页面的默认值。

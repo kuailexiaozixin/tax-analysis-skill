@@ -71,6 +71,32 @@ class TestOldPageIsGone(unittest.TestCase):
                              f"{rel} 还在：旧页整套退役没走完，改了新页也不会有人看它")
 
 
+class TestResultsErrorIsAnHtmlFragment(unittest.TestCase):
+    """`POST /ui/results` 筛选写错那一档必须交回 HTML 片段，不是 JSON 4xx。
+
+    `#uiResults` 是 htmx 的交换目标，默认 `responseHandling` 不交换 4xx 响应——
+    回一枚 JSON 400 等于让画面冻住。`ui_guide_search` 早已把错误折进片段（200），
+    主结果面板这一支要同一口径。
+    """
+
+    def setUp(self):
+        self.client = create_app().test_client()
+
+    def test_bad_source_returns_html_not_json(self):
+        r = self.client.post("/ui/results", data={"keyword": "x", "source": "bogus"})
+        self.assertEqual(r.status_code, 200,
+                         "筛选写错被 4xx 拦住了：htmx 默认不交换 4xx，画面冻住")
+        ctype = r.headers.get("content-type", "")
+        self.assertIn("text/html", ctype,
+                      "错误档交回的不是 HTML 片段，htmx 拿 JSON 没法交换进 #uiResults")
+        self.assertIn("bogus", r.text, "服务端原话没进片段")
+
+    def test_good_source_still_returns_a_fragment(self):
+        r = self.client.post("/ui/results", data={"keyword": "增值税", "source": "npc"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")

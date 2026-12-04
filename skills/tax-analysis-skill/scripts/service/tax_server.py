@@ -1514,7 +1514,14 @@ def ui_results():
     out = _search_core(data)
     body, status = out if isinstance(out, tuple) else (out, 200)
     if status != 200:
-        return body, status
+        # 读者从主结果面板发起、筛选值写错这一档：交回 HTML 片段，别让 JSON 4xx
+        # 进 `#uiResults` 这个 htmx 交换目标（默认 responseHandling 不交换 4xx，
+        # 画面会冻住）。与 `ui_guide_search` 同一口径——原话进片段，状态码 200。
+        err = body.get("error") if isinstance(body, dict) else str(body)
+        return HTMLResponse(
+            ui.render(ui.results_fragment(
+                {"keyword": keyword, "result": {"_error": err}})),
+            media_type="text/html; charset=utf-8")
     return HTMLResponse(ui.render(ui.results_fragment(body)),
                         media_type="text/html; charset=utf-8")
 

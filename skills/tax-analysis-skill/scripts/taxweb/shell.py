@@ -101,6 +101,19 @@ def probe(host, port, timeout=1.0):
         return None
 
 
+def server_is_current(payload, want=None):
+    """端口上那台服务跑的是不是本构建。
+
+    只看 /api/health 的 `build`：旧版本没这枚键，一律算「不是本构建」。
+    否则「重开窗口」会连到上一版进程，界面看起来像改动没生效——这正是
+    2026-12-04 那次「还是这个样子」的成因。
+    """
+    if not isinstance(payload, dict):
+        return False
+    from taxweb.page_css import fingerprint
+    return payload.get("build") == (want or fingerprint())
+
+
 def start_server(app, host, port):
     """uvicorn 进 daemon 线程；返回 Server 对象供收尾关停。"""
     import uvicorn
@@ -152,13 +165,19 @@ def run(host=None, port=None, window=True, debug=False, quiet=False):
 
     tax_service.configure(str(_ROOT))
 
-    if probe(host, want) is not None:
-        # 已经有一台在跑：直接开窗口指过去，不再起第二个服务进程。
+    running = probe(host, want)
+    if running is not None and server_is_current(running):
+        # 已经有一台本构建在跑：直接开窗口指过去，不再起第二个服务进程。
         chosen = want
         server = None
         if not quiet:
-            print("[INFO] 复用已在跑的服务 %s" % health_url(host, want))
+            print("[INFO] 复用已在跑的服务 %s（构建 %s）"
+                  % (health_url(host, want), running.get("build")))
     else:
+        if running is not None and not quiet:
+            print("[WARN] %s 上是一台旧构建（%s），不复用；另起一台"
+                  % (health_url(host, want),
+                     running.get("build") or "无 build 键"))
         chosen = pick_port(host, want)
         server, _thread = start_server(create_app(), host, chosen)
         if not wait_ready(host, chosen):

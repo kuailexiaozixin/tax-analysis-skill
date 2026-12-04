@@ -99,6 +99,30 @@ class TestReadinessProbe(unittest.TestCase):
                       "探它等于没探")
 
 
+class TestReuseOnlyTheSameBuild(unittest.TestCase):
+    """端口上那台是不是本构建：不是就别复用，否则重开窗口还是旧页面。"""
+
+    def test_a_server_without_a_build_key_is_not_reused(self):
+        # 3.66.5 之前的服务没有 build 键：它的页面可能整片过时。
+        self.assertFalse(sh.server_is_current({"status": "ok"}))
+        self.assertFalse(sh.server_is_current(None))
+
+    def test_a_different_build_is_not_reused(self):
+        self.assertFalse(sh.server_is_current(
+            {"status": "ok", "build": "0000000000"}, want="d43fee86f8"))
+
+    def test_the_same_build_is_reused(self):
+        self.assertTrue(sh.server_is_current(
+            {"status": "ok", "build": "d43fee86f8"}, want="d43fee86f8"))
+
+    def test_run_prefers_a_new_server_when_the_one_running_is_stale(self):
+        text = (SCRIPTS / "taxweb" / "shell.py").read_text(encoding="utf-8")
+        self.assertIn("server_is_current(running)", text,
+                      "run() 没有按构建号判断能否复用旧服务")
+        self.assertIn("另起一台", text,
+                      "旧构建占着端口时要明说另起，而不是静默复用")
+
+
 class TestServerThreadIsDaemon(unittest.TestCase):
     def test_thread_is_daemon_and_stops(self):
         from taxweb.app import create_app

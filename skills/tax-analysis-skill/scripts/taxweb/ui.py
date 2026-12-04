@@ -33,7 +33,6 @@
 `tax_server`，不该为一次页面请求付 fasthtml 的导入成本——所以这一层只被
 `tax_server` 的 `/ui*` 路由函数在调用时导入。
 """
-import hashlib
 import json
 import re
 from pathlib import Path
@@ -228,9 +227,8 @@ def css_href():
     还是旧的——这类「改了没生效」最难查。指纹取 `emit_css()` 的 SHA-1 前 10 位，
     内容不变 URL 不变（缓存照旧命中），内容一变 URL 就变。
     """
-    from taxweb.page_css import emit_css
-    return "/ui.css?v=" + hashlib.sha1(
-        emit_css().encode("utf-8")).hexdigest()[:10]
+    from taxweb.page_css import fingerprint
+    return "/ui.css?v=" + fingerprint()
 
 
 def build_id():
@@ -239,7 +237,8 @@ def build_id():
     改完界面「还是老样子」时，先比对窗口里这串与当前代码这串——不一样就是
     还开着一个旧窗口，而不是改动没生效。
     """
-    return css_href().rsplit("=", 1)[-1]
+    from taxweb.page_css import fingerprint
+    return fingerprint()
 
 
 def page_html(quick=()):

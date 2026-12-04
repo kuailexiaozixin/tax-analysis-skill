@@ -1508,4 +1508,14 @@ def emit_css(items=None):
     return "".join(out)
 
 
-__all__ = ["CSS_ITEMS", "emit_css"]
+def fingerprint():
+    """样式表的构建指纹。
+
+    `/ui.css?v=`、页脚「构建 …」与桌壳判断「端口上那台是不是本构建」共用这一个值，
+    三处各算一份就会漂。
+    """
+    import hashlib
+    return hashlib.sha1(emit_css().encode("utf-8")).hexdigest()[:10]
+
+
+__all__ = ["CSS_ITEMS", "emit_css", "fingerprint"]

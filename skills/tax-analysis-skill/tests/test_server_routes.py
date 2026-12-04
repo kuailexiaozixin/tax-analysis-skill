@@ -161,6 +161,10 @@ class TestStaticRoutes(_RouteCase):
         self.assertEqual("ok", body["status"])
         self.assertFalse(body["paid_llm"]["enabled"])
         self.assertEqual("闸门没开", body["paid_llm"]["explanation"])
+        # 桌壳靠这枚键判断「端口上那台是不是本构建」：缺了它会去复用旧进程。
+        from taxweb.page_css import fingerprint
+        self.assertEqual(fingerprint(), body.get("build"),
+                         "健康检查没报 build，桌壳会复用旧构建")
 
     def test_health_reports_gate_open(self):
         with mock.patch.object(tax_server.tax_llm, "channel",

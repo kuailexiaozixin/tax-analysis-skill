@@ -1441,7 +1441,11 @@ def api_health():
     说明放在这里；否则只能等用户点下去、拿到 503 才知道功能没开。
     """
     cmd, why = tax_llm.channel()
-    return as_json({"status": "ok", "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+    # build 是给桌壳判断「这个端口上跑的到底是不是本构建」用的：旧版本没有这枚键，
+    # 那也算「不是本构建」，壳会另起一台，而不是把旧页面当新页面开出来。
+    from taxweb.page_css import fingerprint
+    return as_json({"status": "ok", "build": fingerprint(),
+                    "time": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "paid_llm": {"enabled": bool(cmd), "explanation": why}})
 
 

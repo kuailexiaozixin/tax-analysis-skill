@@ -599,6 +599,12 @@ FastHTML 重写把结构搬过来了，但有一批控件只在源码里存在�
 - 改法：两处 `hx-swap` 改 `outerHTML`；页脚加「构建 样式指纹」；桌壳 `open_window()` 的 URL 加 `?v=启动时间戳`（WebView2 会整页复用同 URL 文档）。缓存头仍是 3.66.3 起的 `no-store`，三者互补：头管单次请求、`?v=` 管整页复用、构建号管「这是哪一份」。
 - 判据：`tests/test_frontend_ui.py::TestNoStaleCache` 三枚，加上 `tests/test_desktop_shell.py` 的 URL 形状。
 
+### 3.66.6：桌壳只复用「同一构建」的服务
+
+- 现象：改完界面、重开窗口还是旧页面。壳的 `run()` 探到 5080 上有人答 `/api/health` 就直接开窗指过去——那台可能是上一版进程，页脚构建号只是印出来，没人拿它做判断。
+- 改法：`/api/health` 增报 `build`（`taxweb.page_css.fingerprint()`，与 `/ui.css?v=`、页脚同一枚）；壳用 `server_is_current()` 比对，缺 `build`（旧版本）或不相等都不复用，另起一台并打印原因。
+- 判据：`tests/test_desktop_shell.py::TestReuseOnlyTheSameBuild` 四枚；`tests/test_server_routes.py` 的健康检查断言 `build == fingerprint()`。
+
 ## 第四步：合规约束不变
 
 走网页路径**不豁免**任何顶层约束：仍须先分析再检索、仍须完成层级下挖与六源聚合、

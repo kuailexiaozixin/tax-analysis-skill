@@ -1454,6 +1454,11 @@ def api_health():
 # 一律在函数体里延迟 import，理由与 `/` 那枚路由相同：命令行与 MCP 两端都 import
 # 本模块，不该为一次页面请求付 fasthtml 的导入成本。
 
+# WebView2 按 URL 缓存本地页与 CSS；改完样式这边还是老样子，是这一层最难查的
+# 故障。本地装配页的内容随进程里的模块走，没有「几分钟内不会变」的理由。
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
 @app.get("/ui")
 def ui_page():
     from fastapi.responses import HTMLResponse
@@ -1461,7 +1466,8 @@ def ui_page():
 
     quick, _status = _run(api_quick_tax_types)
     return HTMLResponse(ui.page_html(quick or []),
-                        media_type="text/html; charset=utf-8")
+                        media_type="text/html; charset=utf-8",
+                        headers=_NO_STORE)
 
 
 @app.get("/ui/quick")
@@ -1477,14 +1483,16 @@ def ui_quick(all: str = ""):
     quick, _status = _run(api_quick_tax_types)
     return HTMLResponse(ui.render(ui.quick_tax_row(quick or [],
                                                    expanded=bool(all))),
-                        media_type="text/html; charset=utf-8")
+                        media_type="text/html; charset=utf-8",
+                        headers=_NO_STORE)
 
 
 @app.get("/ui.css")
 def ui_css():
     from fastapi.responses import Response
     from taxweb import ui
-    return Response(ui.css_text(), media_type="text/css; charset=utf-8")
+    return Response(ui.css_text(), media_type="text/css; charset=utf-8",
+                    headers=_NO_STORE)
 
 
 @app.post("/ui/results")

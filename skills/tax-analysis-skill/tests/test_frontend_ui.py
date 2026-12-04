@@ -1532,6 +1532,26 @@ class TestCasesPaperFidelity(unittest.TestCase):
                       "不出报那三天得先写在页上，否则读者以为查的是空结果")
 
 
+class TestNoStaleCache(unittest.TestCase):
+    """改完样式、桌面上还是老样子——WebView2 会按 URL 缓存本地页与 CSS。
+
+    这枚把「页面与样式必须 no-store」钉在响应头上：本地装配页的内容随进程里的
+    模块走，不存在「几分钟内不会变」的理由；留着缓存只会让改版看起来没生效。
+    """
+
+    def test_the_page_states_it_must_not_be_cached(self):
+        r = client().get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("no-store", r.headers.get("cache-control", ""),
+                      "首页没带 no-store，WebView2 会拿旧 HTML")
+
+    def test_the_stylesheet_states_it_must_not_be_cached(self):
+        r = client().get("/ui.css")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("no-store", r.headers.get("cache-control", ""),
+                      "样式没带 no-store，改完 CSS 界面上还是老样子")
+
+
 TESTS = [
     ("源码纯 Python", TestSourceIsPurePython),
     ("页面装配", TestUiPage),

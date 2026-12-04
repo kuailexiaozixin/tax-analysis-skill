@@ -271,6 +271,17 @@ def _panel_btn(label, route, target):
                   **{"hx-get": route, "hx-target": target, "hx-swap": "innerHTML"})
 
 
+def _hero_mark():
+    """页首那枚标记：一本卷起角的文书，用 CSS 边框与三条横线画出来。
+
+    这一层有一条硬规矩——模块里不出现标记字面（`tests/test_frontend_ui.py::
+    TestSourceIsPurePython`），图形也只能交给样式表：`.hero-mark` 是空元素，
+    三条正文线与折角由 `::before` / `::after` 给。好处是颜色跟 `currentColor`
+    走、窄屏改尺寸只动 CSS；代价是它不能画曲线。
+    """
+    return Div(cls="hero-mark", **{"aria-hidden": "true"})
+
+
 def _page_doc(quick=()):
     return Html(
         Head(
@@ -282,8 +293,8 @@ def _page_doc(quick=()):
         ),
         Body(
             Main(
-                Div(Div(Div(P("税务分析技能"), cls="hero-logo"),
-                        P("规则的起点", cls="hero-title"),
+                Div(Div(Div(_hero_mark(), cls="hero-logo"),
+                        H1("规则的起点", cls="hero-title"),
                         _search_form(),
                         quick_tax_row(quick),
                         P("实时检索 %d 路数据源：%s · 时效与日期在筛选栏里收窄"
@@ -295,8 +306,8 @@ def _page_doc(quick=()):
                 Div(_start_hint(), cls="results-area", id="uiResults"),
                 _panel_slots(),
                 Div(cls="results-area", id="uiModal"),
-                Div(P("%d 路数据源" % len(SOURCES), cls="page-footer"),
-                    cls="results-area"),
+                Div(P("%d 路数据源 · 搜索结果仅供参考，以官方发布为准。"
+                      % len(SOURCES), cls="page-footer")),
                 cls="body-padded",
                 # 指示器挂在 main 上：查询框、搜索按钮、税种方块、示例词、页码按钮
                 # 都是从它下面发起的，htmx 沿祖先找最近一枚，面板里的按钮有自己的
@@ -320,7 +331,8 @@ def _pending_slot(pid="uiPending"):
     import，所以各留一份三行的件，而不是让装配层反向依赖面板层）。它必须待在交换目标
     **之外**：放进 `#uiResults` 里会在第一批结果回来时被换掉，之后再也没有指示器可指。
     """
-    return Div("正在取数，请稍候……", cls="wb-loading htmx-indicator pending-line", id=pid)
+    return Div(Span(cls="loading-spinner"), "正在取数，请稍候……",
+               cls="wb-loading htmx-indicator pending-line", id=pid)
 
 
 def _start_hint():
@@ -466,12 +478,12 @@ def quick_tax_row(items, shown=QUICK_TAX_SHOWN, expanded=False):
     tiles = [t for t in (items or []) if isinstance(t, dict)]
     if not tiles:
         return Div(P("税种清单未取到，请刷新重试", cls="hero-subtitle"),
-                   cls="choice-grid", id="uiQuick")
+                   cls="quick-tax", id="uiQuick")
     head = tiles if expanded else tiles[:shown]
     cells = []
     for t in head:
         word = t.get("keyword") or t.get("label") or ""
-        cells.append(Button(esc(t.get("label") or word), type="button", cls="choice",
+        cells.append(Button(esc(t.get("label") or word), type="button",
                             **{"hx-post": "/ui/results", "hx-target": RESULT_TARGET,
                                "hx-include": "#uiQuery, #uiFilters",
                                "hx-vals": json.dumps({"keyword": word},
@@ -486,7 +498,7 @@ def quick_tax_row(items, shown=QUICK_TAX_SHOWN, expanded=False):
         cells.append(Button("收起", type="button", cls="quick-more",
                             **{"hx-get": "/ui/quick", "hx-target": "#uiQuick",
                                "hx-swap": "innerHTML"}))
-    return Div(*cells, cls="choice-grid", id="uiQuick")
+    return Div(*cells, cls="quick-tax", id="uiQuick")
 
 #: 筛选栏的六枚控件。取值域与后端 `_search_core` 读的键一致，默认值就是旧页面的默认值。
 #: 「匹配」那一栏发的是 `exact`（勾选框），不是旧页 DOM 里的 `name="type"`——后端没有
@@ -530,19 +542,27 @@ def source_label(item):
     return Span(text, cls="source-label " + (info["cls"] if info else "src-anysearch"))
 
 
-def result_card(item):
+def result_card(item, index=None):
     """一枚结果卡。标题、来源、时效、日期都在卡面上，右边一枚「原文」按钮开弹窗。
 
     文号与效力等级也照旧页印在卡面上：法规库与 fgk 的条目给的是录入项文本
     （`document_number`／`effect_level`），只显示标题与来源，读者就分不出
     「一份国家税务总局公告」与「一篇转述文章」。条目带来的 `_reliability_note`
     同样要落到一句看得见的提醒，不能只缩成一个角标（见 `tax_evidence._caveats`）。
+
+    `index` 是这一轮里的序号（从 1 起）。旧页把 `#N` 印在标题前、来源小签紧随，
+    读者一眼能把「第几条」说给对面的人听；不给序号时（单卡自测）这一枚不出现。
     """
     title = esc(item.get("title"))
     url = safe_href(item.get("url"))
     date = esc(item.get("date") or item.get("publish_date"))
     src = (item.get("_source") or "").strip()
-    bits = [source_label(item), status_badge(item)]
+    head = []
+    if index:
+        head.append(Span("#%d" % index, cls="result-index"))
+    head.append(source_label(item))
+    head.append(Span(title, cls="title"))
+    bits = [status_badge(item)]
     doc_no = esc(item.get("document_number"))
     eff = esc(item.get("effect_level"))
     if doc_no:
@@ -560,7 +580,7 @@ def result_card(item):
         tail.append(A("原页面 ↗", href=url, target="_blank", rel="noopener",
                       cls="rel-note"))
     return Div(
-        Div(Span(title, cls="title"), card_modal_button(item), cls="card-head"),
+        Div(*head, card_modal_button(item), cls="card-head"),
         Div(*bits, cls="meta"),
         Div(*tail, cls="rel-note") if tail else Span(""),
         cls="result-card",
@@ -631,7 +651,7 @@ def results_fragment(data):
     kept, dropped = junk_kept(items)
     if not kept:
         return _empty_state(data, result, dropped=len(dropped), had_items=bool(items))
-    cards = [result_card(it) for it in kept]
+    cards = [result_card(it, index=i + 1) for i, it in enumerate(kept)]
     return Div(_meta_bar(data, result, dropped=len(dropped), counted=len(items)),
                Div(*cards, cls="results-area"),
                Div(*_page_controls(data, result), id="uiResultsEnd"))

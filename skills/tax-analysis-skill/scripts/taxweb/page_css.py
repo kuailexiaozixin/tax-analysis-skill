@@ -66,8 +66,20 @@ CSS_ITEMS = [
         ("d", '', 'margin-bottom', '20px'),
         ("r", '', 'display:inline-block', None),
     ]),
-    ("b", '\n', '.hero-logo svg', [
-        ("r", '', 'display:block', None),
+    ("b", '\n', '.hero-mark', [
+        ("d", '', 'display', 'block'),
+        ("d", '', 'width', '30px'),
+        ("d", '', 'height', '38px'),
+        ("d", '', 'border', '1.5px solid currentColor'),
+        ("d", '', 'border-radius', '2px'),
+        ("d", '', 'position', 'relative'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.hero-mark::before', [
+        ("r", '', 'content:"";position:absolute;left:7px;right:7px;top:10px;height:1px;background:currentColor;box-shadow:0 6px 0 currentColor,0 12px 0 currentColor', None),
+    ]),
+    ("b", '\n', '.hero-mark::after', [
+        ("r", '', 'content:"";position:absolute;top:0;right:0;width:10px;height:10px;border-left:1.5px solid currentColor;border-bottom:1.5px solid currentColor;background:var(--white)', None),
     ]),
     ("r", '\n', '/* 眉题一行小字：以前这里与 hero-title 同句，屏上重复两遍 */', None),
     ("b", '\n', '.hero-logo p', [
@@ -77,9 +89,8 @@ CSS_ITEMS = [
         ("d", '', 'text-transform', 'uppercase'),
         ("w", '\n', None, None),
     ]),
-    ("b", '\n', '.hero.compact .hero-logo svg', [
-        ("d", '', 'width', '28px'),
-        ("r", '', 'height:28px', None),
+    ("b", '\n', '.hero.compact .hero-mark', [
+        ("r", '', 'width:24px;height:31px', None),
     ]),
     ("b", '\n', '.hero.compact .hero-logo', [
         ("r", '', 'margin-bottom:10px', None),
@@ -88,6 +99,8 @@ CSS_ITEMS = [
         ("d", '\n  ', 'font-size', 'clamp(28px,4.5vw,50px)'),
         ("d", '\n  ', 'font-weight', '700'),
         ("d", '\n  ', 'letter-spacing', '8px'),
+        ("d", '', 'line-height', '1.15'),
+        ("d", '', 'margin-top', '0'),
         ("d", '\n  ', 'color', 'var(--black)'),
         ("d", '\n  ', 'margin-bottom', '28px'),
         ("d", '\n  ', 'transition', 'font-size .5s ease,margin .5s ease,letter-spacing .5s ease'),
@@ -164,6 +177,10 @@ CSS_ITEMS = [
         ("d", '\n  ', 'grid-template-columns', 'repeat(6,1fr)'),
         ("d", '\n  ', 'gap', '6px'),
         ("d", '\n  ', 'margin-top', '18px'),
+        ("d", '\n  ', 'width', '100%'),
+        ("d", '\n  ', 'max-width', '520px'),
+        ("r", '', 'margin-left:auto;margin-right:auto', None),
+        ("d", '\n  ', 'box-sizing', 'border-box'),
         ("d", '\n  ', 'transition', 'opacity .3s'),
         ("w", '\n', None, None),
     ]),
@@ -191,8 +208,13 @@ CSS_ITEMS = [
     ]),
     ("r", '\n', '/* 展开／收起这一枚不是税种按钮，做成虚线框、字重压回常规，免得读的人把它\n   当成词表里的又一个专题点下去（点了它只会把剩下的清单铺开）。 */', None),
     ("b", '\n', '.quick-tax button.quick-more', [
-        ("d", '\n  ', 'border-style', 'dashed'),
+        ("d", '\n  ', 'grid-column', '1 / -1'),
+        ("d", '\n  ', 'justify-self', 'center'),
+        ("d", '\n  ', 'border-style', 'none'),
+        ("d", '\n  ', 'background', 'transparent'),
         ("d", '\n  ', 'font-weight', '500'),
+        ("d", '\n  ', 'font-size', '12px'),
+        ("d", '\n  ', 'white-space', 'nowrap'),
         ("d", '\n  ', 'color', 'var(--g500)'),
         ("w", '\n', None, None),
     ]),
@@ -567,6 +589,63 @@ CSS_ITEMS = [
         ("b", '', 'to', [
             ("r", '', 'transform:rotate(360deg)', None),
         ]),
+    ]),
+    ("b", '\n', '.pending-line .loading-spinner', [
+        ("d", '\n  ', 'width', '13px'),
+        ("d", '', 'height', '13px'),
+        ("d", '', 'border-width', '2px'),
+        ("d", '', 'display', 'inline-block'),
+        ("d", '', 'vertical-align', '-2px'),
+        ("d", '', 'margin', '0 7px 0 0'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.result-index', [
+        ("d", '\n  ', 'font-size', '11px'),
+        ("d", '', 'color', 'var(--g400)'),
+        ("d", '', 'margin-right', '2px'),
+        ("d", '', 'flex-shrink', '0'),
+        ("d", '', 'font-variant-numeric', 'tabular-nums'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.card-head .source-label', [
+        ("d", '\n  ', 'flex-shrink', '0'),
+        ("d", '', 'white-space', 'nowrap'),
+        ("d", '', 'padding-top', '2px'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.toggle-row .pg-btn', [
+        ("d", '\n  ', 'border', '0'),
+        ("d", '', 'background', 'none'),
+        ("d", '', 'padding', '0'),
+        ("d", '', 'color', 'var(--g400)'),
+        ("d", '', 'font-size', '12.5px'),
+        ("d", '', 'letter-spacing', '.5px'),
+        ("d", '', 'font-family', 'inherit'),
+        ("d", '', 'cursor', 'pointer'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.toggle-row .pg-btn:hover', [
+        ("r", '', 'color:var(--black)', None),
+    ]),
+    ("r", '\n', '/* 一律有结果就收紧页首：用 :has 让 CSS 自己判，不需要脚本加类。\n   参考页靠 JS 加 .hero.compact；这一层没有脚本，选择器等价。 */', None),
+    ("b", '\n', 'body:has(#uiResults .result-card) .hero', [
+        ("r", '', 'padding:36px 20px 16px', None),
+    ]),
+    ("b", '\n', 'body:has(#uiResults .result-card) .hero-title', [
+        ("d", '', 'font-size', '20px'),
+        ("r", '', 'letter-spacing:4px;margin-bottom:14px', None),
+    ]),
+    ("b", '\n', 'body:has(#uiResults .result-card) .hero-subtitle', [
+        ("r", '', 'display:none', None),
+    ]),
+    ("b", '\n', 'body:has(#uiResults .result-card) .hero-logo', [
+        ("r", '', 'margin-bottom:10px', None),
+    ]),
+    ("b", '\n', 'body:has(#uiResults .result-card) .hero-mark', [
+        ("r", '', 'width:24px;height:31px', None),
+    ]),
+    ("b", '\n', 'body:has(#uiResults .result-card) .quick-tax', [
+        ("r", '', 'margin-top:10px', None),
     ]),
     ("r", '\n\n', '/* ── Modal ── */', None),
     ("b", '\n', '.modal-overlay', [

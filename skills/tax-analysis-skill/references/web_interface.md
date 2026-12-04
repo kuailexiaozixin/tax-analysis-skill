@@ -548,6 +548,34 @@ FastHTML 重写把结构搬过来了，但有一批控件只在源码里存在�
 `test_server_routes`＋`test_desktop_shell` 共 254 passed；另有真机实拍（首页／
 筛选展开／三块抽屉／检索等待／原文弹窗）。
 
+### 3.66.3：markup 回到样式表已有的类（对齐参考仓库）
+
+`page_css.py` 本来就是参考页 `huang-doudou567/tax-policy-search` 样式的结构化
+等价表（`.hero` 100px、`.quick-tax` 六列、`.hero.compact`、`.result-card .title`
+都在），差距在 markup 没接上。这一版接上，且不加一行脚本：
+
+- **页首标记**：`.hero-mark` 是一个空 `Div`，三条正文线与折角由 `::before` /
+  `::after` 画（`border`＋`box-shadow`＋`currentColor`）。不写 SVG 字面——这一层
+  有「模块里零标记字面」的尺（`TestSourceIsPurePython`），图形只能交给样式表。
+- **税种网格**：容器与空态都用 `.quick-tax`，按钮不再带 `choice`；六列、与检索框
+  同为 520px 宽，「展开其余 N 项」是网格外整行居中的文本链（点它只铺开清单，不是
+  又一个税种），窄屏由 `@media(max-width:800px)` 收成三列。
+- **结果卡标题行**：`#序号`（`.result-index`）＋来源小签（`source_label`）＋标题，
+  「原文」仍是右侧 `card-open`。序号让读者能把「第几条」说给对面的人听。
+- **紧凑页首**：`body:has(#uiResults .result-card) .hero` 等六条选择器收紧页首
+  （参考页靠 JS 加 `.hero.compact`，这一层没有脚本，`:has` 是等价写法）。
+- **等待态**：`#uiPending` 里加 13px `.loading-spinner`，与「正在取数」同排。
+- **页脚**：收成一句「N 路数据源 · 搜索结果仅供参考，以官方发布为准」——不手写
+  站点清单（`test_footer_is_one_line_not_a_hand_listed_set` 钉这一点）。
+- **不吃旧缓存**：首页与样式的响应头都带 `no-store`，样式地址再带一份内容指纹。
+  WebView2 按 URL 做磁盘缓存，改完样式桌面上还是老样子是这一层最难查的故障；
+  页面内容随进程里的模块走，没有「几分钟内不会变」的理由。判据是
+  `TestNoStaleCache` 两枚（摘掉响应头即红）。
+
+**没钉住的是「像不像参考页」**：自动化只钉「类在样式表里存在」与「markup 用到了
+这些类」，观感差异仍要人看截图。取舍上宁可少一处装饰，也不引图片／图标字体／
+第二枚脚本——页面资源必须全部同源（3.66.2 的六条理由不变）。
+
 ## 第四步：合规约束不变
 
 走网页路径**不豁免**任何顶层约束：仍须先分析再检索、仍须完成层级下挖与六源聚合、

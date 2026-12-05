@@ -172,9 +172,10 @@ CSS_ITEMS = [
         ("r", '', 'display:none', None),
     ]),
     ("r", '\n\n', '/* ── Quick Tax (text links) ── */', None),
+    ("r", '\n', '/* 列数不写死：minmax(100px,1fr) 按容器宽自动排布——写死 6 列时每格约\n   81px，装不下城镇土地使用税（7 字）会竖成一列字（真机踩过）。下限取 100px：\n   7 字×13px≈91px 加边框内边距才不挤；容器放不下 5 列时自动少排一列而非压窄。 */', None),
     ("b", '\n', '.quick-tax', [
         ("d", '\n  ', 'display', 'grid'),
-        ("d", '\n  ', 'grid-template-columns', 'repeat(6,1fr)'),
+        ("d", '\n  ', 'grid-template-columns', 'repeat(auto-fit,minmax(100px,1fr))'),
         ("d", '\n  ', 'gap', '6px'),
         ("d", '\n  ', 'margin-top', '18px'),
         ("d", '\n  ', 'width', '100%'),
@@ -199,6 +200,7 @@ CSS_ITEMS = [
         ("d", '\n  ', 'border-radius', '6px'),
         ("d", '\n  ', 'transition', 'all .12s'),
         ("d", '\n  ', 'text-align', 'center'),
+        ("d", '\n  ', 'white-space', 'nowrap'),
         ("w", '\n', None, None),
     ]),
     ("b", '\n', '.quick-tax button:hover', [
@@ -1449,7 +1451,6 @@ CSS_ITEMS = [
             ("r", '', 'font-size:13px', None),
         ]),
         ("b", '\n  ', '.quick-tax', [
-            ("d", '', 'grid-template-columns', 'repeat(3,1fr)'),
             ("r", '', 'gap:4px', None),
         ]),
         ("b", '\n  ', '.quick-tax button', [

@@ -1585,6 +1585,55 @@ class TestNoStaleCache(unittest.TestCase):
         self.assertEqual(frag.count('class="quick-tax"'), 1,
                          "展开片段自己就是容器，交回两层容器就会套娃")
 
+    def test_quick_tax_labels_never_wrap_into_one_char_columns(self):
+        """最长的一枚税种标签上了屏必须是一行横排，不许竖成一列字。
+
+        真机截图里每枚方块只剩约一个汉字宽，标签逐字竖排——`repeat(6,1fr)`
+        在 `max-width:520px` 时每格约 81px，装不下最长标签（城镇土地使用税，
+        7 字、13px 约 91px），CJK 无空格任意断行就竖起来了。判据是算术：按
+        `.quick-tax` 每一条带列规则（主档＋响应式档）实测格宽，都必须装得下
+        词表前 QUICK_TAX_SHOWN 枚里最长的那枚；同时按钮不许断行（nowrap）。
+        """
+        import re
+        from taxweb.page_css import emit_css
+        css = emit_css()
+        btn = re.search(r"(?m)^\.quick-tax button\s*\{([^}]*)\}", css)
+        self.assertIsNotNone(btn, "找不到 .quick-tax button 规则")
+        self.assertIn("white-space:nowrap", btn.group(1),
+                      ".quick-tax button 必须 nowrap，否则格子不够宽时整词竖排")
+        fsize = re.search(r"font-size\s*:\s*(\d+)px", btn.group(1))
+        px = int(fsize.group(1)) if fsize else 13
+        # 词表里真会上了屏的标签（前 QUICK_TAX_SHOWN 枚）里最长的那枚
+        from tax_search import TAX_TYPE_KEYWORDS
+        from taxweb import ui as UI
+        longest = max((list(TAX_TYPE_KEYWORDS)[:UI.QUICK_TAX_SHOWN]), key=len)
+        need = len(longest) * px
+        # .quick-tax 的每一条带列规则（主档＋响应式档）都要装得下它
+        blocks = re.findall(r"(?m)^\s*\.quick-tax\s*\{([^}]*)\}", css)
+        grids = [b for b in blocks if "grid-template-columns" in b]
+        self.assertTrue(grids, ".quick-tax 没给列规则，算不出格宽也说不准会不会竖排")
+        widths = [520, 360]   # 主档按 max-width:520px 容器算；响应式档按 360px 窄屏算
+        for i, block in enumerate(grids):
+            width = widths[i] if i < len(widths) else widths[-1]
+            mop = re.search(r"max-width\s*:\s*(\d+)px", block)
+            if mop and i == 0:
+                width = int(mop.group(1))
+            gapm = re.search(r"gap\s*:\s*(\d+)px", block)
+            gap = int(gapm.group(1)) if gapm else 0
+            auto = re.search(r"repeat\(auto-fit,\s*minmax\((\d+)px", block)
+            fixed = re.search(r"repeat\((\d+),", block)
+            if auto:
+                # auto-fit 按 minmax 下限排布：格宽至少是这个下限
+                cell = int(auto.group(1))
+            else:
+                self.assertIsNotNone(fixed, ".quick-tax 列规则没认出来：%s" % block[:60])
+                ncols = int(fixed.group(1))
+                cell = (width - (ncols - 1) * gap) / ncols
+            self.assertGreaterEqual(
+                cell, need,
+                "第 %d 档 %.0fpx 的格子装不下 %s（%d 字 × %dpx ≈ %dpx），标签会被竖排"
+                % (i + 1, cell, longest, len(longest), px, need))
+
 
 TESTS = [
     ("源码纯 Python", TestSourceIsPurePython),
@@ -1601,6 +1650,9 @@ TESTS = [
     ("三块面板", TestPanels),
     ("旧页三件随行能力", TestCarriedAbilities),
     ("注入自检", TestMutation),
+    # TestNoStaleCache 原先不在这份清单里：类在文件尾、两枚方法（展开套娃、
+    # 标签竖排）实际从不运行——"不在清单里"等于"不会跑"，等于没钉。
+    ("不留旧页", TestNoStaleCache),
 ]
 
 

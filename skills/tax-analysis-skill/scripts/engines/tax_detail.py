@@ -144,6 +144,11 @@ def fetch_detail(bbbs_id: str) -> dict:
     # tax_http.npc_business_error 那一份，不在此另写。
     tax_http.require_npc_ok(data)
     detail = data.get("data", data)
+    # 接口业务成功（code=200）但 data 里没有 title（该 id 不在库里）：交回空壳 dict，
+    # 不抛异常——调用方按空 title 判「这份法规不存在」是对的。但接口**业务失败**
+    # （code=500）已在 require_npc_ok 抛了异常，不会走到这里；所以本函数的空壳档
+    # 只可能是「该 id 真不在库里」，读法不会把「没连上」读成「法规不存在」（3.66.33
+    # 量过判据：require_npc_ok 抛异常档与空壳档互斥，消费面读空 title 不会误读成因）。
     oss = detail.get("ossFile") or {}
 
     result = {
@@ -471,6 +476,9 @@ def preview_law(bbbs_id: str) -> dict:
         "date_note": lineage["date_note"],
     }
     if body_error:
+        # _body_error 是「正文没取到」的原因（下载/解析 docx 失败），与 fetch_detail
+        # 的接口业务失败（require_npc_ok 异常）不同层：前者是「清单取回了、正文没取到」，
+        # 后者是「接口没连上」。两层各自写各自的说明，不混读（3.66.32 量过判据）。
         out["_body_error"] = body_error
     return out
 

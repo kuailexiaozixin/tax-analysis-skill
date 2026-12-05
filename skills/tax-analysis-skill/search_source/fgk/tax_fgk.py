@@ -797,6 +797,11 @@ def _scan_list(keyword: str, size: int, max_pages: int,
         # 有条目，而消费方（tax_answer._fgk_lookup_row）见到 _fetch_failed 会把整轮
         # 读成"什么都没有"。一条都没取到时 _fetch_failed 原样留着，绝不清零——
         # "取数失败"与"0 条命中"必须在返回值上分得开（红线⑦）。
+        # 3.66.22：_error 与 _fetch_failed 同屏是**有意的**（契约
+        # `tax_http.is_fetch_failure` 取失败侧，`_fetch_failed` 才是失败标记；
+        # `_error` 是更具体的人话原话，读者看得出是「清单路挂了、已按标识直
+        # 达取回 N 条」而非「库里没有」）。两枚键同屏时判据仍读失败侧，
+        # 人话读 `_error`——与 `ui._empty_state`（3.66.19）两枚都印同口径。
         if detail_ids_from_text(keyword):
             direct, direct_attempts, direct_failed = _direct_entries(keyword)
             attempts.extend(direct_attempts)

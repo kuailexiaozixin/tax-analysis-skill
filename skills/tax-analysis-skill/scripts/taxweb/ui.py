@@ -743,8 +743,15 @@ def meta_rows(data, result):
 def _meta_bar(data, result, dropped=0, counted=0):
     tags = [Span("🎯 " + esc(data.get("intent_label") or "未归类"),
                  cls="tag tag-intent"),
-            Span("📂 " + esc(data.get("keyword") or ""), cls="tag tag-source"),
-            Span("📋 共 %s 条" % esc(result_total(result)), cls="tag tag-count")]
+            Span("📂 " + esc(data.get("keyword") or ""), cls="tag tag-source")]
+    total = result_total(result)
+    if total is None:
+        # 3.66.19：两枚计数字都缺（某路交回了结果却没带 total）时，不读成「共 0 条」
+        # ——那会把「接口没给数」读成「库里 0 条」，读者据此改词而这一趟其实发出去
+        # 过、命中可能不为 0。
+        tags.append(Span("📋 命中数没取到（接口没给 total）", cls="tag tag-count"))
+    else:
+        tags.append(Span("📋 共 %s 条" % esc(total), cls="tag tag-count"))
     if result.get("_from_cache"):
         tags.append(Span("· 这一趟是六小时内的缓存", cls="tag tag-time"))
     if dropped:
@@ -796,10 +803,19 @@ def _empty_state(data, result, dropped=0, had_items=False):
         return Div(Div(*head, cls="empty-state"), id="uiResultsBody")
     # 「维度拼窄了」与「接口没给清单」是两件事，`or` 会把后一个吃掉：旧的
     # 合并读写成只显示筛窄了，读者据此再换词也换不回没给清单那一档。
+    # 这两枚与 `_zero_hit` 档同屏——合法零命中（站点明确说没有／筛完确实没有）
+    # 时「没有检索到／换更短关键词」是对的必须放行，但说明键必须**先行**印出
+    # （在 `head` 里、在空态尾巴之前），读者才分得出「筛窄了」与「库里没有」
+    # （3.66.18；原先这两枚键只在有卡片的分支里露，Zero 命中会被吞）。
     for key in ("_filter_note", "_empty_reason"):
         why = result.get(key)
         if why:
             head.append(P(esc(why), cls="meta-note"))
+    # `_zero_hit`＝站点明确说没有、或按词筛完确实没有（`tax_http.is_legal_empty`
+    # 判据）。这一档与 `_fetch_failed` 相反：检索**发出去了**，答案就是 0 条，
+    # 所以「没有检索到／换更短关键词」这两句在此处是**对的**，必须放行；但
+    # `_filter_note`／`_empty_reason` 那两枚说明键在零命中档**必须先行印出**，
+    # 读者才知道 0 条是「筛窄了」还是「库里没有」，两档不能混（3.66.18）。
     if dropped and had_items:
         head.append(P("取回的 %d 条全被无关标题词表剔掉了——换更具体的关键词，"
                       "或看上面那行剔除说明。" % dropped, cls="meta-note"))

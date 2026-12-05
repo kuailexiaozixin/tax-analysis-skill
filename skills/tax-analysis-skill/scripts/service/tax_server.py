@@ -534,6 +534,9 @@ def fetch_article_body(url: str) -> dict:
         elif "ctaxnews" in host:
             # 中国税网在总局档之前：www.ctaxnews.com.cn 会被下面的 www. 通配
             # 吃进总局档，而 fgk 解析器对报纸正文页恒空（3.66.17 补档）。
+            # 再往下那枚「ctaxnews.net.cn」的版面页（tax_paper 的 PAPER_BASE）
+            # 含「ctaxnews」字串、同样落进本档——版面页不是 enpcontent 正文页，
+            # fetch_ctax 恒空，恒空由 _error 那档透传（3.66.18 补档说明）。
             gotc = tax_ctax.fetch_ctax(url)
             title = gotc.get("title", "")
             text = gotc.get("content") or ""

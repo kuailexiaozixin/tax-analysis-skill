@@ -996,6 +996,33 @@ class TestResultNotes(unittest.TestCase):
                              "_empty_reason": "接口给了命中数、这一页没给清单"})
         self.assertIn("这一页没给清单", reason)
 
+    def test_zero_hit_with_a_filter_note_shows_the_narrowing_first(self):
+        # 3.66.18：_zero_hit 档检索**发出去了**、答案就是 0 条，「没有检索到／换更
+        # 短关键词」是对的必须放行；但 _filter_note 那枚说明键必须**先行**印出，
+        # 读者才知道这 0 条是「筛窄了」还是「库里没有」。两档不能互相吃掉。
+        html = self._post({"results": [], "total": 0, "_zero_hit": True,
+                           "_filter_note": "叠加收窄维度后 0 条"})
+        self.assertIn("叠加收窄维度后 0 条", html)
+        self.assertIn("没有检索到", html, "合法零命中这一句必须放行")
+        self.assertIn("换更短的关键词试试", html)
+        self.assertLess(html.index("叠加收窄维度后 0 条"),
+                        html.index("没有检索到"), "filter 说明必须先于空态尾巴")
+
+    def test_bare_zero_hit_keeps_the_empty_tail(self):
+        # 裸零命中（无 _filter_note / _empty_reason）：空态尾巴两句照常出现。
+        html = self._post({"results": [], "total": 0, "_zero_hit": True})
+        self.assertIn("没有检索到", html)
+        self.assertIn("换更短的关键词试试", html)
+        self.assertNotIn("叠加收窄维度后 0 条", html)
+
+    def test_fetch_failed_still_suppresses_the_empty_tail(self):
+        # 回归钉（3.66.9）：_fetch_failed 是「取数失败」，不是「库里没有」，
+        # 空态尾巴两句必须闭嘴。
+        html = self._post({"results": [], "total": 0, "_fetch_failed": "HTTP 500"})
+        self.assertIn("HTTP 500", html)
+        self.assertNotIn("没有检索到", html)
+        self.assertNotIn("换更短的关键词试试", html)
+
 
 class TestAggregatedItemsKey(unittest.TestCase):
     """聚合交回的是 `items`，单源交回的是 `results`——原先只读后者。
@@ -1024,6 +1051,24 @@ class TestAggregatedItemsKey(unittest.TestCase):
                                              "total_items": 42}}))
         self.assertIn("42", html)
         self.assertNotIn("共 None", html)
+
+    def test_a_missing_count_is_not_read_as_zero(self):
+        # 3.66.19：聚合层把 total 换成 `total_items`（上面那枚已证交回 `items`），
+        # 单源那枚键叫 `total`；两枚都缺（如某路交回了结果却没带计数）时，旧的
+        # 合并读写成「共 0 条」——把「接口没给数」读成「库里 0 条」。
+        # 3.66.19 补记：真机量过，缺计数的档位**只有「接口给了结果却漏给 total」
+        # 这一种**（chinatax 缺 total 时会带 `_error`，走 `_empty_state` 的
+        # `_error` 早返回档，根本到不了有卡片分支）；所以这一支只该咬计数行、
+        # 不该吞正文。
+        from taxweb import ui
+
+        html = ui.render(ui.results_fragment(
+            {"keyword": "增值税", "result": {"items": [NPC_ITEM]}}))
+        self.assertNotIn("共 0 条", html)
+        self.assertIn("命中数没取到", html)
+        # 卡片照常显出——这条缺陷只该咬计数行，不该吞正文
+        self.assertIn("中华人民共和国增值税法", html)
+        self.assertNotIn("0 条", html, "缺计数不许读成「共 0 条」")
 
 
 class TestJunkTitles(unittest.TestCase):

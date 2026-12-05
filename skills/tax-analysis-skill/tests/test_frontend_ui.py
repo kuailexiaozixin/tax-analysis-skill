@@ -60,6 +60,8 @@ for _n in ("core", "engines", "service"):
 
 import tax_fgk  # noqa: E402
 import tax_server  # noqa: E402
+import tax_shui5  # noqa: E402
+import tax_wechat  # noqa: E402
 from taxweb.app import create_app  # noqa: E402
 from taxweb.ui import MODULE_SOURCE  # noqa: E402
 from taxweb.ui_panels import MODULE_SOURCE as PANELS_SOURCE  # noqa: E402
@@ -281,6 +283,51 @@ class TestModalByKind(unittest.TestCase):
                 "title": "示例公告"}).text
         self.assertIn("正文容器为空", html, "下层成因被吞成了统一句")
         self.assertNotIn("没有可显示的正文", html)
+
+    def test_article_modal_reads_the_shui5_text_error_tuple(self):
+        # 税屋/公众号两档同式 (正文, 错误串)（2026-12-05 四档复现全错位）：
+        # 服务层按 (title, text) 解开时成功正文被填进 title 槽、text 恒空。
+        with mock.patch.object(tax_shui5, "read_article",
+                               return_value=("title: 税屋示例\n正文第一段。", "")):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "shui5",
+                "url": "https://www.shui5.cn/article/c7/125031.html",
+                "title": "进项税额抵扣实务十问"}).text
+        self.assertIn("正文第一段", html, "(正文, 错误串) 的正文没显出来")
+        self.assertNotIn("没有可显示的正文", html)
+
+    def test_article_modal_reads_the_shui5_error_as_an_error(self):
+        # 失败档原因串被当 (title, text) 读时会被当作正文渲染成「取回自 shui5」。
+        with mock.patch.object(tax_shui5, "read_article",
+                               return_value=("", "直连失败(上游 403)；Jina HTTP 403")):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "shui5",
+                "url": "https://www.shui5.cn/article/c7/125031.html",
+                "title": "进项税额抵扣实务十问"}).text
+        self.assertIn("正文没取到", html)
+        self.assertIn("Jina HTTP 403", html)
+        self.assertNotIn("取回自 www.shui5.cn", html)
+
+    def test_article_modal_reads_the_wechat_text_error_tuple(self):
+        with mock.patch.object(tax_wechat, "read_article",
+                               return_value=("公众号正文第一段。", "")):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "wechat",
+                "url": "http://mp.weixin.qq.com/s?__biz=x",
+                "title": "公众号示例"}).text
+        self.assertIn("公众号正文第一段", html)
+        self.assertNotIn("没有可显示的正文", html)
+
+    def test_article_modal_reads_the_wechat_error_as_an_error(self):
+        with mock.patch.object(tax_wechat, "read_article",
+                               return_value=("", "不是 mp.weixin.qq.com 文章直链")):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "wechat",
+                "url": "http://mp.weixin.qq.com/s?__biz=x",
+                "title": "公众号示例"}).text
+        self.assertIn("正文没取到", html)
+        self.assertIn("不是 mp.weixin.qq.com", html)
+        self.assertNotIn("取回自 mp.weixin.qq.com", html)
 
     def test_article_modal_uses_server_side_body_fetch(self):
         with mock.patch.object(tax_server, "fetch_article_body",

@@ -527,7 +527,7 @@ def fetch_article_body(url: str) -> dict:
     got_error = ""
     try:
         if "shui5" in host:
-            title, text = tax_shui5.read_article(url)
+            text, got_error = tax_shui5.read_article(url)
         elif "chinatax" in host or "fgk" in host or host.startswith("www."):
             got = tax_fgk.fetch_fgk_body(url)
             title = got.get("title", "")
@@ -537,10 +537,13 @@ def fetch_article_body(url: str) -> dict:
             text = got.get("content") or ""
             got_error = got.get("_error", "") or ""
         else:
-            title, text = tax_wechat.read_article(url)
+            text, got_error = tax_wechat.read_article(url)
     except Exception as exc:
         return {"ok": False, "error": tax_http.short_reason(exc)}
     text = (text or "").strip()
+    # 税屋/公众号两档 read_article 的真形是 (正文, 错误串)（两侧同式），
+    # 按 (title, text) 解开会把成功正文填进 title、失败原因当正文渲染
+    # （2026-12-05 复现四档全错位，本轮改按 (text, got_error) 读）。
     if not text:
         return {"ok": False,
                 "error": (got_error or "").strip()

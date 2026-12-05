@@ -519,20 +519,33 @@ def fetch_article_body(url: str) -> dict:
     if not is_http_url(url):
         return {"ok": False, "error": "条目没给可访问的原文地址"}
     host = (url.split("/")[2] if url.count("/") >= 3 else "").lower()
+    title = ""
+    text = ""
+    # 下层给的失败成因（HTTP 码／动态壳／正文容器为空／视频图片型）要在空文时
+    # 透传，别统一吞成「没有可显示的正文」——把「站点结构变了」读成「没正文」
+    # 是另一层误读（2026-12-05 截图同批）。
+    got_error = ""
     try:
         if "shui5" in host:
             title, text = tax_shui5.read_article(url)
         elif "chinatax" in host or "fgk" in host or host.startswith("www."):
             got = tax_fgk.fetch_fgk_body(url)
             title = got.get("title", "")
-            text = got.get("body") or got.get("text") or ""
+            # 正文在 content 键（tax_fgk.fetch_fgk_body 的契约）；读错成
+            # body/text 两键会让弹窗「原文」对全部总局条目都印「没取到」
+            # （2026-12-05 真机截图：财政部 税务总局公告2026年第15号）。
+            text = got.get("content") or ""
+            got_error = got.get("_error", "") or ""
         else:
             title, text = tax_wechat.read_article(url)
     except Exception as exc:
         return {"ok": False, "error": tax_http.short_reason(exc)}
     text = (text or "").strip()
     if not text:
-        return {"ok": False, "error": "文章页取回了但没有可显示的正文", "title": title}
+        return {"ok": False,
+                "error": (got_error or "").strip()
+                or "文章页取回了但没有可显示的正文",
+                "title": title}
     return {"ok": True, "title": title, "text": text, "note": "正文取回自 " + host}
 
 
@@ -1510,7 +1523,8 @@ def ui_results():
         # 响应，画面纹丝不动。交回一段中文提示（不是接口层的 `keyword required`
         # ——那句是给脚本看的），状态码 200。`/api/search` 那一侧仍回 400。
         return HTMLResponse(ui.render(ui.empty_keyword_fragment()),
-                            media_type="text/html; charset=utf-8")
+                            media_type="text/html; charset=utf-8",
+                            headers=_NO_STORE)
     out = _search_core(data)
     body, status = out if isinstance(out, tuple) else (out, 200)
     if status != 200:
@@ -1521,9 +1535,10 @@ def ui_results():
         return HTMLResponse(
             ui.render(ui.results_fragment(
                 {"keyword": keyword, "result": {"_error": err}})),
-            media_type="text/html; charset=utf-8")
+            media_type="text/html; charset=utf-8", headers=_NO_STORE)
     return HTMLResponse(ui.render(ui.results_fragment(body)),
-                        media_type="text/html; charset=utf-8")
+                        media_type="text/html; charset=utf-8",
+                        headers=_NO_STORE)
 
 
 @app.get("/ui/modal")
@@ -1572,7 +1587,8 @@ def ui_modal_interp(kind: str = "npc", id: str = "", url: str = "",
         return as_json({"error": "title 不能为空"}), 400
     return HTMLResponse(ui.render(ui.modal_fragment(
         kind, ident=id, url=url, title=title, source=source, tab="interp",
-        province=province.strip())), media_type="text/html; charset=utf-8")
+        province=province.strip())), media_type="text/html; charset=utf-8",
+        headers=_NO_STORE)
 
 
 @app.get("/ui/modal/web")
@@ -1585,7 +1601,8 @@ def ui_modal_web(kind: str = "npc", id: str = "", url: str = "",
         return as_json({"error": "title 不能为空"}), 400
     return HTMLResponse(ui.render(ui.modal_fragment(
         kind, ident=id, url=url, title=title, source=source, tab="web",
-        province=province.strip())), media_type="text/html; charset=utf-8")
+        province=province.strip())), media_type="text/html; charset=utf-8",
+        headers=_NO_STORE)
 
 
 @app.get("/ui/modal/ai")
@@ -1601,7 +1618,7 @@ def ui_modal_ai(id: str = "", title: str = "", question: str = ""):
         return as_json({"error": "NPC 条目要带 id"}), 400
     return HTMLResponse(ui.render(ui.modal_fragment(
         "npc", ident=id, title=title, tab="ai", question=question)),
-        media_type="text/html; charset=utf-8")
+        media_type="text/html; charset=utf-8", headers=_NO_STORE)
 
 
 @app.post("/ui/modal/ai")
@@ -1622,7 +1639,8 @@ def ui_modal_ai_run(id: str = "", title: str = "", question: str = ""):
                     or "生成失败")
     return HTMLResponse(ui.render(ui.modal_fragment(
         "npc", ident=id, title=title, tab="ai", question=question,
-        ai_text=text, ai_error=error)), media_type="text/html; charset=utf-8")
+        ai_text=text, ai_error=error)), media_type="text/html; charset=utf-8",
+        headers=_NO_STORE)
 
 
 def _ui_payload():

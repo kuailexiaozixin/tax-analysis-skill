@@ -58,6 +58,7 @@ for _n in ("core", "engines", "service"):
     if _p.is_dir() and str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import tax_fgk  # noqa: E402
 import tax_server  # noqa: E402
 from taxweb.app import create_app  # noqa: E402
 from taxweb.ui import MODULE_SOURCE  # noqa: E402
@@ -252,6 +253,34 @@ class TestModalByKind(unittest.TestCase):
         self.assertIn("AI 解读", html)
         self.assertIn("相关网页", html)
         self.assertIn("第一条", html)
+
+    def test_article_modal_reads_the_content_key_the_fetcher_returns(self):
+        # 契约键错的那一层桩照不出（2026-12-05 真机截图：「原文」只印
+        # 「正文没取到：文章页取回了但没有可显示的正文」，标题是财政部 税务总局
+        # 公告2026年第15号）：tax_fgk.fetch_fgk_body 把正文放在 content 键，
+        # tax_server 读的是 body/text 两键，恒空。
+        with mock.patch.object(tax_fgk, "fetch_fgk_body", return_value={
+                "title": "示例公告", "content": "第一条 正文甲。\n第二条 正文乙。",
+                "body_status": "ok"}):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "chinatax",
+                "url": "https://fgk.chinatax.gov.cn/zcfgk/c100009/c5329999/content.html",
+                "title": "示例公告"}).text
+        self.assertIn("正文甲", html, "content 键的正文没显出来：取数契约键读错了")
+        self.assertNotIn("没有可显示的正文", html)
+
+    def test_article_modal_surfaces_the_underlying_empty_reason(self):
+        # 下层给成因（正文容器为空）时弹窗要把原话透出来，不要吞成统一句：
+        # 「站点改版了」与「这一篇没正文」对读者的动作是两回事。
+        with mock.patch.object(tax_fgk, "fetch_fgk_body", return_value={
+                "title": "示例公告", "body_status": "empty",
+                "_error": "正文容器为空"}):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "chinatax",
+                "url": "https://fgk.chinatax.gov.cn/zcfgk/c100009/c5329999/content.html",
+                "title": "示例公告"}).text
+        self.assertIn("正文容器为空", html, "下层成因被吞成了统一句")
+        self.assertNotIn("没有可显示的正文", html)
 
     def test_article_modal_uses_server_side_body_fetch(self):
         with mock.patch.object(tax_server, "fetch_article_body",
@@ -1558,6 +1587,24 @@ class TestNoStaleCache(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("no-store", r.headers.get("cache-control", ""),
                       "样式没带 no-store，改完 CSS 界面上还是老样子")
+
+    def test_the_results_fragments_state_they_must_not_be_cached(self):
+        # ui_results 三档（空关键词、错误、正常结果）与 modal 的 interp/web/ai
+        # 四档此前都没带 no-store（3.66.15 补）：WebView2 按 URL 缓本地页的病，
+        # 每一档 HTML 出口都算同一面，逐档断言不留死角。
+        r = client().post("/ui/results", data={"keyword": ""})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("no-store", r.headers.get("cache-control", ""),
+                      "/ui/results 空关键词档没带 no-store")
+        r = client().post("/ui/results",
+                          data={"keyword": "增值税", "source": "bogus"})
+        self.assertIn("no-store", r.headers.get("cache-control", ""),
+                      "/ui/results 错误档没带 no-store")
+        for path in ("/ui/modal/interp", "/ui/modal/web", "/ui/modal/ai"):
+            r = client().get(path, params={"id": "x", "title": "增值税法"})
+            self.assertEqual(r.status_code, 200, path)
+            self.assertIn("no-store", r.headers.get("cache-control", ""),
+                          "%s 没带 no-store" % path)
 
     def test_the_panel_fragments_state_they_must_not_be_cached(self):
         # 三块面板同走 _panel_html；此前只有整页与 /ui.css 带 no-store，

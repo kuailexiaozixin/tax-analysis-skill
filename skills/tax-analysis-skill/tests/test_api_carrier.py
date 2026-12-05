@@ -184,8 +184,9 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
         ("/ui/calc", ("POST",)),
         ("/ui/panel/close", ("GET",)),
         ("/ui/wb", ("GET",)),
-        ("/ui/wb/example", ("GET",)),
-        ("/ui/wb/blank-intake", ("GET",)),
+        # 3.66.11：`/ui/wb/example` 与 `/ui/wb/blank-intake` 二枚孤儿 JSON 路由已撤——
+        # 页面从不调它（示例正交由 `panels.example_body()` 服务端渲进面板），空白摄入
+        # 表格走 `/api/intake/blank`，二者再入路由表只会让「45 枚」虚高两枚。
         ("/ui/wb/{step}", ("POST",)),
     }
 

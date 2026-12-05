@@ -1828,20 +1828,20 @@ def ui_wb():
         template_missing=listing.get("missing") or []))
 
 
-@app.get("/ui/wb/example")
-def ui_wb_example(tool: str = ""):
-    from taxweb import ui_panels as panels
+# @app.get("/ui/wb/example")
+# def ui_wb_example(tool: str = ""):
+#     from taxweb import ui_panels as panels
+#
+#     if tool not in _WB_TOOLS:
+#         return as_json({"error": "工具只认 %s，收到的是 %r"
+#                         % ("、".join(sorted(_WB_TOOLS)), tool)}), 400
+#     return as_json({"tool": tool, "body": panels.example_body(tool)})
 
-    if tool not in _WB_TOOLS:
-        return as_json({"error": "工具只认 %s，收到的是 %r"
-                        % ("、".join(sorted(_WB_TOOLS)), tool)}), 400
-    return as_json({"tool": tool, "body": panels.example_body(tool)})
 
-
-@app.get("/ui/wb/blank-intake")
-def ui_wb_blank_intake():
-    body, status = _run(api_intake_blank)
-    return as_json(body), status
+# @app.get("/ui/wb/blank-intake")
+# def ui_wb_blank_intake():
+#     body, status = _run(api_intake_blank)
+#     return as_json(body), status
 
 
 @app.post("/ui/wb/{step}")

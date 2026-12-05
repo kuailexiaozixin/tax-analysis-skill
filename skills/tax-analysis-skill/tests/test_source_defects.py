@@ -503,15 +503,18 @@ class TestPartialRoundLoss(unittest.TestCase):
         self.assertEqual({"税屋"}, {i["source"] for i in items},
                          "微信那枚没有地址，不该混进结果里")
 
-    def test_practice_lane_whole_source_failure_outranks_partial(self):
-        """整路失败与逐枚失败同时存在时，先说整路：那句已经足够严重。"""
+    def test_practice_lane_whole_source_failure_and_partial_are_both_reported(self):
+        """3.66.25：整路失败（`_error`）与逐枚失败（`_partial_error`）同时存在时，
+        两枚原话都要在场（`; ` 分隔），不再让顶层失败那条吞掉 partial 那笔账。
+        旧判据（3.66.25 前）「两枚不该并列——顶层失败那条说了算」已被推翻：
+        读者要的是「整轮没取到」＋「逐枚没取全」两笔账，缺一笔就静默降级。"""
         d = {"total": 0, "results": [], "_error": "WAF 挑战未通过",
              "_partial_error": "清单取回 2 条，但 2/2 篇正文一篇都没取到"}
         with mock.patch.object(REL, "search_shui5", return_value=d), \
              mock.patch.object(REL, "search_wechat", return_value={"total": 0, "results": []}):
             _items, note = REL.search_practice_sources("增值税", n=3)
-        self.assertIn("WAF", note, note)
-        self.assertNotIn("一篇都没取到", note, "两枚不该并列——顶层失败那条说了算")
+        self.assertIn("WAF 挑战未通过", note, note)
+        self.assertIn("一篇都没取到", note, "3.66.25：partial 那笔账不许被 elif 吞掉")
 
     def test_aggregator_files_it_as_a_gap_not_an_error(self):
         """聚合层：这一档进 gaps（带 partial 标记），不进 errors（那话术是"没取到内容"）。"""

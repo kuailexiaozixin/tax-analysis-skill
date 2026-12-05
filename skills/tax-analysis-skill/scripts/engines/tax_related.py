@@ -127,9 +127,12 @@ def search_practice_sources(query: str, n: int = 3) -> tuple[list, str]:
     for name, data in [("税屋", search_shui5(query, size=n)),
                        ("微信公众号", search_wechat(query, size=n))]:
         data = data or {}
+        # 3.66.25：`_fetch_failed` 与 `_partial_error` 两枚说明**同屏并存**（站内断供
+        # ＋ 半截正文），各自说各自的——旧写法 `elif` 让取数失败档吞掉 partial 那笔
+        # 「逐枚没取全」账，与 3.66.23 的 `tax_answer` 同型。
         if H.is_fetch_failure(data):
             notes.append(f"{name}：{data.get('_error') or '取数失败'}")
-        elif data.get("_partial_error"):
+        if data.get("_partial_error"):
             # 逐枚失败只在顶层才有机会说话：下面那道 `if not href` 会把微信没还原出
             # 地址的条目整条丢掉（不计数），税屋的空正文条目则带着空 snippet 原样交出。
             # 两种形状在返回值里都看不出来，2026-11-24 探针 .tmp-inspect/partial_loss_surfaces.py

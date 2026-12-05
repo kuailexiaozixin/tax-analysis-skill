@@ -930,6 +930,23 @@ class TestWebRelatedRoute(_RouteCase):
         self.assertIn("税屋被 WAF 拦", err)
         self.assertIn("公众号被拦", err)
 
+    def test_fetch_failed_and_partial_are_both_reported(self):
+        """3.66.25：`_fetch_failed` 与 `_partial_error` 两枚说明同屏并存（站内断供
+        ＋ 半截正文），`elif` 吞掉后一枚的旧写法要抓出来——两枚原话都得在场。"""
+        p1, p2, p3, p4 = self._practice_only(
+            {"results": [], "total": 0, "_error": "WAF 挑战未通过",
+             "_fetch_failed": True,
+             "_partial_error": "清单取回 3 条，但 1/3 篇正文一篇都没取到"},
+            {"results": [], "total": 0},
+            web_n=0)
+        with p1, p2, p3, p4:
+            body = self.client.get("/api/web-related/abc123").json()
+        err = body.get("engine_error", "")
+        self.assertIn("WAF 挑战未通过", err,
+                      "取数失败那枚原话必须在场（_error 人话）")
+        self.assertIn("1/3 篇正文一篇都没取到", err,
+                      "partial 那枚说明不许被 elif 吞掉（3.66.25）")
+
     def test_genuine_zero_practice_is_not_called_a_block(self):
         """两源都成功返回空（没有 _error）：这是"确实没有"，不许写进 engine_error。
 

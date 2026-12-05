@@ -73,6 +73,9 @@ def pick_port(host=DEFAULT_HOST, want=DEFAULT_PORT, tries=20):
 
     注意取的是「能 bind 上」的端口；若 5080 已被本机另一台 tax 服务占着，
     调用方应先探 /api/health 决定复用还是新起（`run()` 里做了这一步）。
+
+    `want=0` 是「让 OS 分配」：bind(0) 成功后要回读 getsockname() 的真实端口，
+    不能把 0 交回去——调用方拿它拼 health_url/开窗 URL 会指到不存在的端口。
     """
     for offset in range(tries):
         port = want + offset
@@ -82,7 +85,7 @@ def pick_port(host=DEFAULT_HOST, want=DEFAULT_PORT, tries=20):
                 probe.bind((host, port))
             except OSError:
                 continue
-        return port
+            return probe.getsockname()[1] if port == 0 else port
     raise OSError("在 %d-%d 之间找不到可用端口" % (want, want + tries - 1))
 
 

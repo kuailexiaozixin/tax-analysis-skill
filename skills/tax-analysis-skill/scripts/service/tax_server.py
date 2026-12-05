@@ -1547,7 +1547,7 @@ def ui_modal(kind: str = "", id: str = "", url: str = "", title: str = "",
     return HTMLResponse(ui.render(ui.modal_fragment(
         kind, ident=id, url=url, title=title, source=source, tab=tab,
         province=province, question=question)),
-        media_type="text/html; charset=utf-8")
+        media_type="text/html; charset=utf-8", headers=_NO_STORE)
 
 
 @app.get("/ui/blank")
@@ -1558,7 +1558,8 @@ def ui_blank():
     from fasthtml.common import Div
     from taxweb.ui import render
     return HTMLResponse(render(Div(id="uiModal")),
-                        media_type="text/html; charset=utf-8")
+                        media_type="text/html; charset=utf-8",
+                        headers=_NO_STORE)
 
 
 @app.get("/ui/modal/interp")
@@ -1668,8 +1669,11 @@ def _panel_html(fragment, status: int = 200):
     from fastapi.responses import HTMLResponse
     from taxweb import ui_panels as panels
 
+    # 三块面板同走 _NO_STORE（2026-12-05 补）：整页与 /ui.css 上有，面板片段此前
+    # 没有——同一个 WebView2 按 URL 缓存本地页的病，片段这面同样会命中。
     return HTMLResponse(panels.render(fragment), status_code=status,
-                        media_type="text/html; charset=utf-8")
+                        media_type="text/html; charset=utf-8",
+                        headers=_NO_STORE)
 
 
 def _panel_error(text, step: str = ""):

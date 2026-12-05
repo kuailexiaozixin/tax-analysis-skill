@@ -81,6 +81,13 @@ class TestResolvePort(unittest.TestCase):
         self.assertEqual(0, resolve_port(0, 5080),
                          "port=0 是让 OS 分配端口的有意值，不该被 or 吃掉")
 
+    def test_pick_port_zero_reads_back_the_os_assigned_port(self):
+        # want=0 认的是「让 OS 分配」：pick_port 直接回 0 会让调用方拼出
+        # http://127.0.0.1:0/... 指到不存在的端口（3.66.14 前的真行为）。
+        got = sh.pick_port("127.0.0.1", 0, tries=1)
+        self.assertGreater(got, 0, "pick_port(0) 把 0 交回去，health_url 会拼出 :0")
+        self.assertLessEqual(got, 65535)
+
     def test_legit_port_still_passes(self):
         from taxweb.app import resolve_port
         self.assertEqual(5081, resolve_port(5081, 5080))

@@ -1559,6 +1559,14 @@ class TestNoStaleCache(unittest.TestCase):
         self.assertIn("no-store", r.headers.get("cache-control", ""),
                       "样式没带 no-store，改完 CSS 界面上还是老样子")
 
+    def test_the_panel_fragments_state_they_must_not_be_cached(self):
+        # 三块面板同走 _panel_html；此前只有整页与 /ui.css 带 no-store，
+        # 面板片段返回的 HTML 会被 WebView2 按 URL 缓存（同病另一面，3.66.14 补）。
+        r = client().get("/ui/wb")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("no-store", r.headers.get("cache-control", ""),
+                      "面板片段没带 no-store，WebView2 会拿旧片段")
+
     def test_the_footer_shows_which_build_this_window_is_running(self):
         # 用户窗外表看是旧的、我们这边看是对的：先让窗口自己报出构建号，
         # 才分得清「没生效」和「还开着一个旧窗口」。

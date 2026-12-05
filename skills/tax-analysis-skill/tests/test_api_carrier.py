@@ -304,6 +304,18 @@ class TestBodyParsing(unittest.TestCase):
         self.assertEqual(400, r.status_code)
         self.assertIn("对象", r.json()["error"])
 
+    def test_oversized_body_is_413_json_with_the_same_error_envelope(self):
+        # 超限的拒体必须走统一信封 {"error": "…"}：413 是中间件这一层唯一
+        # 不经路由的拒绝档，裸 Response(413) 会回「空正文、无 content-type」，
+        # 与本层「错误正文的键一律 error」的契约（webapi.WEB_ERROR）不一致。
+        from taxweb.webapi import WebContextMiddleware
+        big = "x" * (WebContextMiddleware.MAX_BODY + 1)
+        r = client().post("/api/classify", content=big,
+                          headers={"content-type": "application/json"})
+        self.assertEqual(413, r.status_code)
+        self.assertIn("application/json", r.headers.get("content-type", ""))
+        self.assertIn("上限", r.json()["error"])
+
 
 class TestCarrierIsGoneFromTheRuntime(unittest.TestCase):
     """载体只有一台：scripts/ 与 search_source/ 连「flask」这个字都不许再出现。

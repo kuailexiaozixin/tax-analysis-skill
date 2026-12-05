@@ -75,11 +75,22 @@ def bind_host():
     return (os.getenv("TAX_BIND", "127.0.0.1").strip() or "127.0.0.1")
 
 
-def bind_port(default=5080):
+def resolve_port(want=None, default=5080):
+    """端口口径一枚（2026-12-05，由 app.serve 与 shell.run 共用）：
+
+    - `want` 给了就用它，包括 0——0 是「让 OS 分配」的有意值，别被 `or` 吃掉。
+    - `want` 是 None：读 TAX_PORT，读不出或写坏了回落 `default`，不炸在启动处。
+    """
+    if want is not None:
+        return int(want)
     try:
         return int(os.getenv("TAX_PORT", default))
     except (TypeError, ValueError):
         return default
+
+
+def bind_port(default=5080):
+    return resolve_port(None, default)
 
 
 def serve(source=None, host=None, port=None, *, app=None):

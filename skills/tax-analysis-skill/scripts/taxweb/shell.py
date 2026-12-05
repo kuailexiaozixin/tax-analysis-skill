@@ -161,7 +161,10 @@ def run(host=None, port=None, window=True, debug=False, quiet=False):
         print("[WARN] 桌面壳只在回环上有意义；%s 视为有意对外，改用 --no-window "
               "跑该地址" % host)
         host = DEFAULT_HOST
-    want = port or int(os.environ.get("TAX_PORT") or DEFAULT_PORT)
+    # 端口口径与 app 共用一枚 resolve_port：TAX_PORT 写坏了回落默认而不是炸在
+    # 启动处；port=0 是「让 OS 分配」的有意值，不能被 or 吃掉（2026-12-05 修）。
+    from taxweb.app import resolve_port
+    want = resolve_port(port, DEFAULT_PORT)
 
     tax_service.configure(str(_ROOT))
 

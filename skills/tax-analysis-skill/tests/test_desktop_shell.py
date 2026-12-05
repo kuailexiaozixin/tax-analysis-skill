@@ -56,6 +56,36 @@ class TestLoopbackRule(unittest.TestCase):
         self.assertFalse(sh.is_loopback(""), "空 host 不算回环，交给回落逻辑")
 
 
+class TestResolvePort(unittest.TestCase):
+    """端口口径一枚：TAX_PORT 写坏了回落默认，port=0 不被 or 吃掉。"""
+
+    def test_illegal_env_port_falls_back_instead_of_crashing(self):
+        from taxweb.app import resolve_port
+        import os
+        old = os.environ.get("TAX_PORT")
+        try:
+            os.environ["TAX_PORT"] = "abc"
+            self.assertEqual(5080, resolve_port(None, 5080))
+            os.environ["TAX_PORT"] = ""
+            self.assertEqual(5080, resolve_port(None, 5080))
+            os.environ["TAX_PORT"] = "5099"
+            self.assertEqual(5099, resolve_port(None, 5080))
+        finally:
+            if old is None:
+                os.environ.pop("TAX_PORT", None)
+            else:
+                os.environ["TAX_PORT"] = old
+
+    def test_zero_is_an_explicit_choice(self):
+        from taxweb.app import resolve_port
+        self.assertEqual(0, resolve_port(0, 5080),
+                         "port=0 是让 OS 分配端口的有意值，不该被 or 吃掉")
+
+    def test_legit_port_still_passes(self):
+        from taxweb.app import resolve_port
+        self.assertEqual(5081, resolve_port(5081, 5080))
+
+
 class TestPortPicking(unittest.TestCase):
     def test_busy_port_is_skipped(self):
         base = free_port()
@@ -197,6 +227,7 @@ class TestGateRunsThisFile(unittest.TestCase):
 
 TESTS = [
     ("回环判据", TestLoopbackRule),
+    ("端口口径", TestResolvePort),
     ("端口顺延", TestPortPicking),
     ("就绪探测", TestReadinessProbe),
     ("服务线程与关停", TestServerThreadIsDaemon),

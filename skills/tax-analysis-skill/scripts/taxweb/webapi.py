@@ -381,9 +381,9 @@ class WebContextMiddleware:
         req = StarRequest(scope, receive=receive)
         body = await req.body()
         if len(body) > self.MAX_BODY:
-            from starlette.responses import Response
-
-            await Response(status_code=413)(scope, receive, send)
+            await JSONResponse(
+                {WEB_ERROR: "请求体超过上限（%d 字节）" % self.MAX_BODY},
+                status_code=413)(scope, receive, send)
             return
         view = _View(req, body)
         token = _current.set(view)

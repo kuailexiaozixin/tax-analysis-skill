@@ -1023,6 +1023,22 @@ class TestResultNotes(unittest.TestCase):
         self.assertNotIn("没有检索到", html)
         self.assertNotIn("换更短的关键词试试", html)
 
+    def test_both_keys_present_shows_the_specific_error_first(self):
+        # 3.66.19：`_error` 与 `_fetch_failed` 同屏时（`tax_http.is_fetch_failure`
+        # 契约取失败侧，但 `_error` 那枚是更具体的原话），更具体的 `_error` 必须先印。
+        html = self._post({"results": [], "total": 0,
+                           "_error": "source 只认 npc／chinatax／fgk／aggregated",
+                           "_fetch_failed": "HTTP 500"})
+        self.assertIn("source 只认", html, "_error 的具体原话必须在场")
+        self.assertIn("HTTP 500", html, "_fetch_failed 原话也必须透出")
+        # 两枚原话都在场（`_fetch_failed` 会先在 meta_rows 里印一次、再在早返回档
+        # 的 `⚠️` 行里印一次，故只断「都在」不断 DOM 顺序）
+        self.assertIn("⚠️ source 只认", html)
+        self.assertIn("⚠️ HTTP 500", html)
+        # 两键同屏＝失败侧，空态尾巴必须闭嘴
+        self.assertNotIn("没有检索到", html)
+        self.assertNotIn("换更短的关键词试试", html)
+
 
 class TestAggregatedItemsKey(unittest.TestCase):
     """聚合交回的是 `items`，单源交回的是 `results`——原先只读后者。

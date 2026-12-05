@@ -793,8 +793,16 @@ def _empty_state(data, result, dropped=0, had_items=False):
     if result.get("_error") or result.get("_fetch_failed"):
         # 面板那一侧的「读者的输入不对」走 200＋片段（htmx 不交换 4xx），话术
         # 由服务端交回，这里只负责把它显出来，不改一个字。
-        _err = result.get("_error") or result.get("_fetch_failed") or ""
-        head.append(P("⚠️ " + esc(_err), cls="meta-note"))
+        # 3.66.19：两枚键**同时**在场时（`tax_http.is_fetch_failure` 契约说取失败
+        # 那一侧——`_zero_hit` 短路成 False，`_fetch_failed` 才是失败侧），两枚
+        # 原话都要印、`_error`（请求被拒／校验）在前、`_fetch_failed`（取数失败）
+        # 在后，读者才看得出两笔账；只有一枚时就只印那一枚。
+        _err = result.get("_error") or ""
+        _ff = result.get("_fetch_failed") or ""
+        if _err:
+            head.append(P("⚠️ " + esc(_err), cls="meta-note"))
+        if _ff and _ff != _err:
+            head.append(P("⚠️ " + esc(_ff), cls="meta-note"))
         # 这一档检索**根本没发出去**（`_error` 只由 `/ui/results` 与
         # `/ui/guide/search` 两条拒发路径写入；真取数失败走 `_fetch_failed`
         # ／`engine_error` 另两枚键）。所以后面那两句「没有检索到」「换更短的

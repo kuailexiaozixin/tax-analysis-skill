@@ -1557,6 +1557,16 @@ def ui_results():
                         headers=_NO_STORE)
 
 
+
+
+def _modal_error(message):
+    """弹窗缺参档的统一出口：200 + 弹窗外壳片段（htmx 不交换 4xx，见 ui.py）。"""
+    from fastapi.responses import HTMLResponse
+    from taxweb import ui
+    return HTMLResponse(ui.render(ui.modal_error_fragment(message)),
+                         media_type="text/html; charset=utf-8", headers=_NO_STORE)
+
+
 @app.get("/ui/modal")
 def ui_modal(kind: str = "", id: str = "", url: str = "", title: str = "",
              source: str = "", tab: str = "law", province: str = "",
@@ -1570,11 +1580,11 @@ def ui_modal(kind: str = "", id: str = "", url: str = "", title: str = "",
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if kind not in ("npc", "article"):
-        return as_json({"error": "kind 只认 npc 或 article，收到的是 %r" % kind}), 400
+        return _modal_error("kind 只认 npc 或 article，收到的是 %r" % kind)
     if kind == "npc" and not id.strip():
-        return as_json({"error": "NPC 条目要带 id"}), 400
+        return _modal_error("NPC 条目要带 id")
     if kind == "article" and not (url.strip() or title.strip()):
-        return as_json({"error": "这一档要带 url 或 title"}), 400
+        return _modal_error("这一档要带 url 或 title")
     return HTMLResponse(ui.render(ui.modal_fragment(
         kind, ident=id, url=url, title=title, source=source, tab=tab,
         province=province, question=question)),
@@ -1600,7 +1610,7 @@ def ui_modal_interp(kind: str = "npc", id: str = "", url: str = "",
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if not title.strip():
-        return as_json({"error": "title 不能为空"}), 400
+        return _modal_error("title 不能为空")
     return HTMLResponse(ui.render(ui.modal_fragment(
         kind, ident=id, url=url, title=title, source=source, tab="interp",
         province=province.strip())), media_type="text/html; charset=utf-8",
@@ -1614,7 +1624,7 @@ def ui_modal_web(kind: str = "npc", id: str = "", url: str = "",
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if not title.strip():
-        return as_json({"error": "title 不能为空"}), 400
+        return _modal_error("title 不能为空")
     return HTMLResponse(ui.render(ui.modal_fragment(
         kind, ident=id, url=url, title=title, source=source, tab="web",
         province=province.strip())), media_type="text/html; charset=utf-8",

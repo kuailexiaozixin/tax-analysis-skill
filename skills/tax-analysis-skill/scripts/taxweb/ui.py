@@ -876,6 +876,18 @@ def modal_fragment(kind, ident="", url="", title="", source="", tab="law",
                cls="modal-overlay")
 
 
+def modal_error_fragment(message):
+    """弹窗缺参档：交回一张弹窗外壳 + 一句服务端原话，状态码 200。
+
+    `/ui/modal` 与两枚标签页路由（`/ui/modal/interp|web`）都是 htmx 交换目标（标签条与「原文」按钮的 `hx-get`、省份下拉的 `hx-get`），htmx 默认不交换 4xx，
+    缺参这一档若回 JSON 400，弹窗不更新、冻屏。与 3.66.8 主结果面板同口径——原话进片段、
+    状态码 200，`/api/*` 一侧照旧。id 用与兄弟页同一枚弹窗卡 id，整张卡被换掉的位置不变。
+    """
+    return Div(Div(Div(Strong("弹窗打不开"),
+                        P(esc(message), cls="meta-note"),
+                        cls="modal-body", id=MODAL_BODY_ID),
+                    cls="modal", id=MODAL_CARD_ID),
+                cls="modal-overlay")
 def _npc_body(server, ident, title):
     parts = []
     try:

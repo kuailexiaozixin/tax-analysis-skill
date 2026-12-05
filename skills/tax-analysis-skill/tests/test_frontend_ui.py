@@ -387,9 +387,17 @@ class TestModalByKind(unittest.TestCase):
         fb.assert_not_called()
         self.assertNotIn('href="javascript', html)
 
-    def test_missing_arguments_are_400(self):
+    def test_missing_arguments_are_html_not_400(self):
+        """3.66.39：缺参档交回 200 HTML 片段（弹窗外壳 + 服务端原话），不再是 JSON 400。
+
+        `/ui/modal` 与两枚标签页路由都是 htmx 交换目标，htmx 默认不交换 4xx，
+        缺参回 400 等于弹窗冻屏。与 3.66.8 主结果面板同口径。
+        """
         r = client().get("/ui/modal", params={"kind": "npc"})
-        self.assertEqual(400, r.status_code)
+        self.assertEqual(200, r.status_code,
+                         "缺参档 4xx 冻屏：htmx 不交换 4xx")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("NPC 条目要带 id", r.text, "服务端原话没进片段")
 
     def test_interpretations_tab_by_title(self):  # 见 TestModalTabs：标签页判据
         with mock.patch.object(tax_server, "search_interpretations",

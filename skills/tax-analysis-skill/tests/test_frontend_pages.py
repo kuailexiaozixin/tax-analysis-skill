@@ -148,6 +148,48 @@ class TestResultsErrorIsAnHtmlFragment(unittest.TestCase):
         self.assertIn("没有这一步", r.text, "服务端原话没进片段")
 
 
+class TestModalErrorIsAnHtmlFragment(unittest.TestCase):
+    """3.66.39 缺陷三：`/ui/modal` 与两枚标签页路由的缺参档交回 HTML 片段，不是 JSON 4xx。
+
+    弹窗骨架（`GET /ui/modal`，标签条与「原文」按钮的 `hx-get` 目标）与官方解读／相关
+    网页两页（`GET /ui/modal/interp|web`，标签条与省份下拉的 `hx-get` 目标）都是 htmx
+    交换目标——缺参这一档若回 JSON 400，弹窗不更新、冻屏。与 3.66.8 主结果面板同口径：
+    原话进片段、状态码 200。`/ui/modal/ai` GET 的缺 id 400 保留——AI 标签对 article 档
+    不渲按钮（`ui.py` 的 `_tab_bar` 里那枚写死成说明 Span），唯一 hx 目标走合法参数。
+    """
+
+    def setUp(self):
+        self.client = create_app().test_client()
+
+    def test_bad_kind_is_html_not_json(self):
+        r = self.client.get("/ui/modal", params={"kind": "bogus"})
+        self.assertEqual(r.status_code, 200, "缺参档 4xx 冻屏：htmx 不交换 4xx")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("kind 只认", r.text, "服务端原话没进片段")
+
+    def test_npc_without_id_is_html_not_json(self):
+        r = self.client.get("/ui/modal", params={"kind": "npc"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("NPC 条目要带 id", r.text)
+
+    def test_article_without_url_or_title_is_html_not_json(self):
+        r = self.client.get("/ui/modal", params={"kind": "article", "source": "chinatax"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("要带 url 或 title", r.text)
+
+    def test_interp_missing_title_is_html_not_json(self):
+        r = self.client.get("/ui/modal/interp",
+                            params={"kind": "npc", "id": "1", "source": "npc"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("title 不能为空", r.text)
+
+    def test_web_missing_title_is_html_not_json(self):
+        r = self.client.get("/ui/modal/web",
+                            params={"kind": "article", "source": "chinatax"})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("title 不能为空", r.text)
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")

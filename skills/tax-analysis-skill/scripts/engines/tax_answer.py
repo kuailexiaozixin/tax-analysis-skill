@@ -746,6 +746,8 @@ def _doc_number_in_library(term: str, want: str = "", lookup=None) -> tuple:
     # "连不上库、补一轮"。这里的 `_empty_reason` 说的是"清单没给全"，那一轮确实不能
     # 用来判存在性，所以它算失败。两条判据不同是分层不同：检索层判"这一轮要不要计入
     # 底稿"，本层判"能不能据此说库里没有这份文件"。改它之前先读那两枚钉。
+    # 3.66.37 量过判据：L749 走本层自有判据（`_fetch_failed` 或 `_empty_reason`），
+    # 与 L538 走契约判据 `H.is_fetch_failure` 是有意分层——两枚判据不同是分层不同。
     if r.get("_fetch_failed") or r.get("_empty_reason"):
         return None, r.get("_error") or "取数失败", None
     rows = r.get("results") or []

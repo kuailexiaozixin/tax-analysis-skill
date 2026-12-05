@@ -1945,8 +1945,11 @@ def ui_wb_step(step: str):
         body, status = _run(api_analysis_template, {}, None, key)
         return _panel_html(panels.wb_result_fragment("template", body))
     if step not in _WB_STEPS:
-        return as_json({"error": "没有这一步：%s" % step,
-                        "可选": sorted(_WB_STEPS)}), 400
+        # 读者在步骤输入框里敲错步骤名会撞到这一档（不是手打 URL 的口子）⇒
+        # 200 把原话渲进结果区，与 law- 分支「法规页要带条目号」同口径（3.66.20）。
+        return _panel_html(panels.wb_result_fragment(
+            step, {"error": "没有这一步：%s（可选：%s）"
+                   % (step, "、".join(sorted(_WB_STEPS)))}))
     handler = _WB_STEPS[step]
     if step.startswith("law-"):
         law_id = str(form.get("law_id") or "").strip()

@@ -685,9 +685,12 @@ class TestPanels(unittest.TestCase):
             self.assertNotIn("<script", html, pane)
 
     def test_workbench_result_words_come_from_the_service_layer(self):
-        # 面板自己不改写错误话术：认不出的步骤名与留空的条目号都交回原话
+        # 面板自己不改写错误话术：认不出的步骤名与留空的条目号都交回原话。
+        # 3.66.20：步骤名写错改走 200＋HTML 片段（htmx 不交换 4xx），与 law- 分支
+        # 「法规页要带条目号」同口径——读者在步骤输入框里敲错是填得出的形状。
         r = client().post("/ui/wb/nope", data={})
-        self.assertEqual(400, r.status_code)
+        self.assertEqual(200, r.status_code)
+        self.assertIn("text/html", r.headers.get("content-type", ""))
         self.assertIn("没有这一步", r.text)
         self.assertIn("可选", r.text)
         r2 = client().post("/ui/wb/law-info", data={})

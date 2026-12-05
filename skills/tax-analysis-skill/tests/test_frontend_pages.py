@@ -135,6 +135,18 @@ class TestResultsErrorIsAnHtmlFragment(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("text/html", r.headers.get("content-type", ""))
 
+    def test_wb_step_typo_returns_html_not_json(self):
+        """3.66.20：`/ui/wb/{step}` 的读者敲错步骤名（如 `bogus`）不能回 JSON 400——
+        这是读者在步骤输入框里填出来的形状，不是手打 URL 的口子。旧写法
+        `as_json({"error": …}), 400` 会让 htmx 不交换、画面冻住；与 law- 分支
+        「法规页要带条目号」同口径：200 把原话渲进面板。
+        """
+        r = self.client.post("/ui/wb/bogus", data={"keyword": "增值税"})
+        self.assertEqual(r.status_code, 200,
+                         "步骤名写错被 4xx 拦住：htmx 不交换 4xx，面板冻住")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("没有这一步", r.text, "服务端原话没进片段")
+
 
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):

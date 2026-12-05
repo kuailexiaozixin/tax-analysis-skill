@@ -209,6 +209,8 @@ def _build_gaps(sources: list, errors: dict, source_summary: dict,
         if src in (partial or {}):
             # 两枚可以并存（站内断供 + 半截正文），所以这里不能接在 elif 后面：
             # 整体失败那一条说过以后，逐枚没取全这件事就没地方说了。
+            # 3.66.34 量过判据：errors 与 partial 两枚独立判据（不接 elif），
+            # 同型静默降级（「清单取回了、逐枚没取全」读成「整轮没取到」）已被注释钉死。
             gaps.append({
                 "source": src,
                 "label": f"{SOURCE_LABELS.get(src, src)}（清单取到、逐枚没取全）",

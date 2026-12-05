@@ -1096,6 +1096,9 @@ def compose(plan: dict) -> dict:
     照常进答案，只是它给的是口径怎么执行，不给"依据"这两个字。
     """
     ev = plan.get("evidence", [])
+    # 3.66.34 量过判据：compose 走检索底稿（ev＝plan["evidence"]，由 gather 写入），
+    # 不直接调 fetch_detail。接口没连上读成库里没有的同型静默降级已由 compose 自己判读——
+    # cited_state 四档（L1131-1160）逐档判读，channel-failed 档明写「按 ⑦ 不能把没连上写成没有」。
     cited = [e for e in ev if e.get("_cited_target")]
     target = cited[0] if cited else None
     cited_note = ""

@@ -44,6 +44,7 @@ import tax_analyze
 import tax_answer
 import tax_calc
 import tax_cases
+import tax_ctax
 import tax_control
 import tax_coverage
 import tax_http
@@ -512,7 +513,9 @@ def fetch_article_body(url: str) -> dict:
     要正文只能回命令行——那是 2026-12-01 用户点名的缺口（m49953）。这一枚把
     「拿一篇非 NPC 文章的正文」收到服务层，各源仍用自己的节流与解析：
     fgk → `tax_fgk.fetch_fgk_body`；税屋 → `tax_shui5.read_article`；
-    公众号 → `tax_wechat.read_article`；总局文章页没有独立取正文件，
+    公众号 → `tax_wechat.read_article`；中国税网 → `tax_ctax.fetch_ctax`
+    （2026-12-05 补：此前的 `www.` 通配把 www.ctaxnews.com.cn 吃进总局档，
+    用法规库解析器读报纸正文页，恒空）；总局文章页没有独立取正文件，
     走 fgk 那一路的 search5 详情口径（同一站点同一套节流）。
     取不到就回 `{ok: False, error: …}`，由调用方按「给直链」呈现，不抛到路由外。
     """
@@ -528,6 +531,13 @@ def fetch_article_body(url: str) -> dict:
     try:
         if "shui5" in host:
             text, got_error = tax_shui5.read_article(url)
+        elif "ctaxnews" in host:
+            # 中国税网在总局档之前：www.ctaxnews.com.cn 会被下面的 www. 通配
+            # 吃进总局档，而 fgk 解析器对报纸正文页恒空（3.66.17 补档）。
+            gotc = tax_ctax.fetch_ctax(url)
+            title = gotc.get("title", "")
+            text = gotc.get("content") or ""
+            got_error = gotc.get("_error", "") or ""
         elif "chinatax" in host or "fgk" in host or host.startswith("www."):
             got = tax_fgk.fetch_fgk_body(url)
             title = got.get("title", "")

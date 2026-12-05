@@ -58,6 +58,7 @@ for _n in ("core", "engines", "service"):
     if _p.is_dir() and str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
+import tax_ctax  # noqa: E402
 import tax_fgk  # noqa: E402
 import tax_server  # noqa: E402
 import tax_shui5  # noqa: E402
@@ -328,6 +329,31 @@ class TestModalByKind(unittest.TestCase):
         self.assertIn("正文没取到", html)
         self.assertIn("不是 mp.weixin.qq.com", html)
         self.assertNotIn("取回自 mp.weixin.qq.com", html)
+
+    def test_article_modal_routes_ctaxnews_to_its_own_fetcher(self):
+        # 3.66.17：www.ctaxnews.com.cn 会被总局档 www. 通配吃掉，用 fgk 解析
+        # 器读报纸正文页恒空；ctax 档必须排在总局档之前。桩打在
+        # tax_ctax.fetch_ctax 的真形（content 键）上。
+        with mock.patch.object(tax_ctax, "fetch_ctax", return_value={
+                "title": "示例税网稿", "content": "税网正文第一段。"}):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "ctax",
+                "url": "https://www.ctaxnews.com.cn/policy/2026-11/05/content_1124876.html",
+                "title": "示例税网稿"}).text
+        self.assertIn("税网正文第一段", html, "ctaxnews 档没有走 tax_ctax.fetch_ctax")
+        self.assertNotIn("没有可显示的正文", html)
+
+    def test_article_modal_surfaces_ctax_fetch_error(self):
+        with mock.patch.object(tax_ctax, "fetch_ctax", return_value={
+                "title": "示例税网稿",
+                "_error": "没有取到 enpcontent 正文标记"}):
+            html = client().get("/ui/modal", params={
+                "kind": "article", "source": "ctax",
+                "url": "https://www.ctaxnews.com.cn/policy/2026-11/05/content_1124876.html",
+                "title": "示例税网稿"}).text
+        self.assertIn("正文没取到", html)
+        self.assertIn("enpcontent", html, "下层 _error 成因被吞成了统一句")
+        self.assertNotIn("没有可显示的正文", html)
 
     def test_article_modal_uses_server_side_body_fetch(self):
         with mock.patch.object(tax_server, "fetch_article_body",

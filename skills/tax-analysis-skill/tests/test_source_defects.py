@@ -562,11 +562,18 @@ class TestPartialRoundLoss(unittest.TestCase):
         self.assertEqual(2, len(rows), "并进 err 会把已取回的两条一起作废")
         self.assertEqual("", err)
         self.assertIn("一篇都没取到", partial)
+        # 3.66.23：失败档 `_partial_error` 不再让位——两枚同屏交回，读者看得出
+        # 「清单取回了、逐枚正文没取全」而非「整轮没取到」。旧写法第三枚让位
+        # 把「逐枚没取全」那笔账吞掉（与 3.66.19 的 `_error`/`_fetch_failed` 同屏
+        # 只印一枚同型）。
         failed = {"results": [], "_error": "WAF 挑战未通过",
                   "_partial_error": "清单取回 3 条，但 3/3 篇正文一篇都没取到"}
         rows, err, partial = ANS._rows_and_error(failed)
-        self.assertEqual(([], "WAF 挑战未通过", ""), (rows, err, partial),
-                         "整路失败时第三枚让位：那一句已经涵盖了这一轮不可用")
+        self.assertEqual(([], "WAF 挑战未通过",
+                          "清单取回 3 条，但 3/3 篇正文一篇都没取到"),
+                         (rows, err, partial),
+                         "失败档两枚都交回：err 取 _error 人话、partial 取 "
+                         "_partial_error，各自独立（3.66.23）")
         empty = {"total": 0, "results": [], "_partial_error": "站点给了 0 条"}
         self.assertEqual(([], "", ""), ANS._rows_and_error(empty),
                          "没有条目时逐枚说明没有落点，不该冒出话来")

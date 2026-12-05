@@ -316,10 +316,21 @@ def _rows_and_error(r: dict) -> tuple[list, str, str]:
     一条假「取数失败」，接着按失败去补查、越补越空。源侧统一打 `_zero_hit`／
     `_fetch_failed` 两枚键之后，这里认键不认文本；没打键的信封仍按「有 `_error`
     就是失败」兜底——多报一次失败看得见，少报一次是静默。
+    3.66.23：`_fetch_failed` 与 `_partial_error` 同屏时（3.62.12 的断供那一支：
+    清单取回了、逐枚正文没取全，`tax_fgk` 把 `first_error` 提到 `_error` 同时补
+    `_fetch_failed`、`_partial_error` 照写），**两枚都交出去**——失败说明取
+    `_error`（人话原话），部分说明取 `_partial_error`，各自进 `errors`／
+    `partial_notes` 两条独立通道（`gather` L1006/L1014 的 `elif` 链保证两条通道
+    都落地），旧写法把部分塞进失败那一支的 `or` 里、读者只看到「整轮没取到」
+    而丢了「逐枚没取全」那一笔账（与 3.66.19 的 `_error`/`_fetch_failed` 同屏
+    只印一枚同型）。
     """
     rows = r.get("results", [])
     if H.is_fetch_failure(r):
-        return [], (r.get("_error") or "取数失败"), ""
+        # 两枚都交：失败说明（`_error` 人话原话）与部分说明（`_partial_error`）
+        # 各自独立，读者看得出「清单取回了、逐枚正文没取全」而非「整轮没取到」。
+        return [], (r.get("_error") or "取数失败"), \
+               (r.get("_partial_error") or "")
     return rows, "", (r.get("_partial_error") or "" if rows else "")
 
 
@@ -1011,8 +1022,12 @@ def gather(question: str, at: str = "", read_body: bool = True,
                 errors.append(f"第{rnd['round']}轮 {src} 取数失败：{err}"
                               f"（本轮目标：{rnd['goal']}）")
                 failed_this_round.append(src)
-            elif partial:
-                # 第三种形状单列一支，绝不并进上面那条 elif：`errors` 的消费方
+            # 3.66.23：partial 与 err **两枚都交出去**（`_rows_and_error` 失败档
+            # 现把 `_partial_error` 与 `_error` 同屏交回）——旧写法 `elif partial`
+            # 只进 partial_notes、把「逐枚没取全」那笔账吞掉。两枚独立：失败进
+            # errors、部分进 partial_notes，各占一条。
+            if partial:
+                # 第三种形状单列一支：`errors` 的消费方
                 # （compose 的 fetch_note、CLI 的【取数失败】）说的是"取数失败"，
                 # 而这一档**条目取回来了、只是逐枚正文或地址没取全**。混进那一支
                 # 就是把"看全了"说成"没取到"（方向与红线⑦相反，同样是假话）；

@@ -394,6 +394,9 @@ def collect(topic: str, elements=(), mode: str = "exhaustive",
             res = fetch(q["word"], page=page_n, file_only=False,
                         order=order, column=CASE_COLUMN)
             if is_fetch_failure(res):
+                # 3.66.27：失败档只读 `_error` 人话——`_partial_error`（逐枚正文没
+                # 取全）在整路失败档不会出现（契约 3.62.26：`_fetch_failed` 与
+                # `_partial_error` 互斥，同屏取失败侧），所以这里不用读它。
                 failures.append({"word": q["word"], "page": page_n,
                                  "error": res.get("_error") or "取数失败"})
                 break

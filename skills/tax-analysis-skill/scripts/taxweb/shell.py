@@ -107,11 +107,17 @@ def probe(host, port, timeout=1.0):
 def server_is_current(payload, want=None):
     """端口上那台服务跑的是不是本构建。
 
-    只看 /api/health 的 `build`：旧版本没这枚键，一律算「不是本构建」。
-    否则「重开窗口」会连到上一版进程，界面看起来像改动没生效——这正是
-    2026-12-04 那次「还是这个样子」的成因。
+    两枚都要看：先看 `/api/health` 的 `status`——不是 "ok" 的载荷不算就绪
+    （哪怕 build 对得上）。`/api/health` 的 `status` 恒为 "ok" 是健康自述，
+    它真报错时整条路由就是 500 而不是 status 别的词——所以这枚闸的作用是
+    把「挂着本构建的身价、实际却不在就绪状态」的载荷挡掉（比如别人伪造的
+    health JSON 恰好带对 build、或上层网关拼的假载荷），而不是把错误来源
+    当数字签名。旧版本没 `build` 键，一律算「不是本构建」，那次「改了还是
+    老样子」正是它在连。
     """
     if not isinstance(payload, dict):
+        return False
+    if payload.get("status") != "ok":
         return False
     from taxweb.page_css import fingerprint
     return payload.get("build") == (want or fingerprint())

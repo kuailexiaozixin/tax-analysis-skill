@@ -153,6 +153,16 @@ class TestReuseOnlyTheSameBuild(unittest.TestCase):
         self.assertTrue(sh.server_is_current(
             {"status": "ok", "build": "d43fee86f8"}, want="d43fee86f8"))
 
+    def test_a_non_ok_status_is_not_reused_even_when_build_matches(self):
+        # 3.66.56 status 闸：build 对得上、status 不是 "ok" ⇒ 不是就绪。
+        # 这是 audit-core-path 那条排队项——载荷自述不是就绪状态，不能因此
+        # 就把窗口指过去（哪怕它伪造了对得上的 build）。
+        self.assertFalse(sh.server_is_current(
+            {"status": "error", "build": "d43fee86f8"}, want="d43fee86f8"))
+        self.assertFalse(sh.server_is_current(
+            {"build": "d43fee86f8"}, want="d43fee86f8"),
+            "没有 status 的载荷同样不算就绪")
+
     def test_run_prefers_a_new_server_when_the_one_running_is_stale(self):
         text = (SCRIPTS / "taxweb" / "shell.py").read_text(encoding="utf-8")
         self.assertIn("server_is_current(running)", text,

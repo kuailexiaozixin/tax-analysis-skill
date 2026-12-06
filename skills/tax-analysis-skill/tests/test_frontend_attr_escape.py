@@ -85,7 +85,9 @@ class TestNoJsStringInsideHtmlAttributes(unittest.TestCase):
 
     def test_the_page_uses_the_vendored_cdn_not_local_static(self):
         scripts = re.findall(r"<script[^>]*>", self.page)
-        self.assertEqual(['<script src="%s">' % ui.HTMX_SRC], scripts)
+        # 3.66.44（m70253）：恰两枚——HTMX CDN 一枚＋拦 _blank 的裸 <script> 一枚。
+        self.assertEqual(['<script src="%s">' % ui.HTMX_SRC, "<script>"], scripts)
+        self.assertIn("open_in_app", self.page)
         self.assertNotIn("/static/htmx.min.js", self.page)
 
 

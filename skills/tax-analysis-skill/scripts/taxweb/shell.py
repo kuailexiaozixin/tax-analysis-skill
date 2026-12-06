@@ -141,6 +141,27 @@ def wait_ready(host, port, timeout=READY_TIMEOUT_S):
     return False
 
 
+class _LinkBridge:
+    """页面与壳之间的唯一桥：只开新窗这一件事（3.66.44 起的破例）。
+
+    页面里的原文链接一律 `target="_blank"`，在 WebView2 里的默认行为取决于
+    `OPEN_EXTERNAL_LINKS_IN_BROWSER`：True 就交给系统浏览器、False 就在同一个
+    窗口里整窗替换，都不是「在应用里开一页新的」。所以这一条桥只干窗口这件
+    页面自己干不了的事：点原文 ⇒ 壳层新开一窗（`create_window`），原窗不动。
+    仍走 `safe_href` 的口径——只认 http/https，别的（含 schemes.md 里点拦的
+    javascript: 等）返回 False，不建窗。只挂这一枚方法、返回布尔值，不往
+    页面暴露文件、进程或本机数据。
+    """
+
+    def open_in_app(self, url):
+        u = str(url or "")
+        if not (u.startswith("https://") or u.startswith("http://")):
+            return False
+        import webview
+        win = webview.create_window("原文 " + u[:40], u)
+        return win is not None
+
+
 def open_window(host, port, title, debug=False):
     """开窗。返回 True 表示正常进过事件循环并退出；异常向上抛。"""
     import webview
@@ -148,9 +169,14 @@ def open_window(host, port, title, debug=False):
     # ?v= 是给 WebView2 的缓存之门：同 URL 的页面它可能整页缓存，
     # 改完界面重开还看到旧页面时，最容易误判成「改了没生效」。
     url = "http://%s:%d/?v=%d" % (host, port, int(time.time()))
-    # 单一 Controller 原则：壳不桥 js_api——页面走的是自己的 /api/*，
-    # 再挂一个桥等于给同一件事开第二条路（两边会漂移）。
-    webview.create_window(title, url, width=1440, height=960)
+    # 链接在应用内开：_blank 一律不许跳系统浏览器（pywebview 默认 True，落 True
+    # 时 edgechromium 对 _blank 走 `webbrowser.open`）。此项必须在 create_window
+    # 之前设——它是模块级设置、开窗时逐窗读下；放后面开的第一窗仍拾到默认值。
+    # False 只把「交给系统浏览器」堵死，_blank 本身由页面脚本接住改走 js_api
+    # 桥 `_LinkBridge.open_in_app` 新开一窗（ui.py `_page_doc` 尾部那段脚本）。
+    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+    webview.create_window(title, url, width=1440, height=960,
+                          js_api=_LinkBridge())
     webview.start(debug=debug)
     return True
 

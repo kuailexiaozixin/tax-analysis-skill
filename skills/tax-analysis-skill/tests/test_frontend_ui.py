@@ -116,11 +116,19 @@ class TestSourceIsPurePython(unittest.TestCase):
 
     def test_no_inline_event_handlers_or_script_urls(self):
         src = MODULE_SOURCE + PANELS_SOURCE
+        # 3.66.44 破例（m70253）：ui.py 尾部那一段 Script(...) 是唯一手写脚本
+        # （拦 _blank、转壳新开窗）。扫之前先剥掉它，余下部分仍是零脚本面；
+        # 剥不掉＝白名单失效＝立刻红。
+        stripped = re.sub(r'Script\("""[\s\S]*?"""\)', "", src)
+        self.assertIn("open_in_app", src,
+                      "剥离段不在了：拦 _blank 的脚本被删，链接又跳系统浏览器")
+        self.assertNotIn("addEventListener", stripped,
+                         "JS 函数体没被剥干净，白名单形同虚设")
         for pat, why in ((r"\bon(?:click|change|input|keydown)\s*=", "内联事件属性"),
                          (r"javascript\s*:", "伪协议"),
                          (r"\bfunction\s*\(", "JS 函数体"),
                          (r"\bdocument\.", "DOM 访问")):
-            self.assertIsNone(re.search(pat, src), "模块里出现了%s" % why)
+            self.assertIsNone(re.search(pat, stripped), "模块（剥白名单后）里出现了%s" % why)
 
     def test_style_comes_from_the_table_not_a_literal(self):
         # 样式必须是现拼的那张表：字节数与 page_css 一致，且源码里没有裸声明行。
@@ -149,19 +157,23 @@ class TestUiPage(unittest.TestCase):
         self.assertIn('hx-target="#uiResults"', body)
         self.assertIn('href="/ui.css?v=', body)   # 带内容指纹，真升级后不吃旧缓存
 
-    def test_only_script_is_the_pinned_htmx(self):
-        # 3.64.12 按用户令 m55829 换成官方 CDN：页面仍只有一枚 <script>，但那枚必须
-        # 是钉了版本号的 htmx，不许是 `@latest`／不许是本地路由——判据取常量本身。
+    def test_only_scripts_are_the_pinned_htmx_and_the_link_interceptor(self):
+        # 3.64.12 按用户令 m55829 换成官方 CDN：htmx 那枚必须钉死版本号。
+        # 3.66.44 (m70253) 加第二枚白名单：拦 _blank 的内联脚本——页面里只许
+        # 这两枚、多一枚就红。拦击那枚的内容由 TestShellOpensInApp 钉。
         body = client().get("/ui").text
         from taxweb import ui
 
         scripts = re.findall(r"<script[^>]*>", body)
-        self.assertEqual(1, len(scripts), "页面里 <script> 应只剩框架注入的那一枚")
-        self.assertIn("htmx.org@2.0.7", scripts[0])
-        self.assertIn(ui.HTMX_SRC, scripts[0])
-        self.assertNotIn("/static/", scripts[0])
-        self.assertNotIn("@latest", scripts[0])
-        self.assertNotIn("function ", body.split("</link>")[-1][:200])
+        self.assertEqual(2, len(scripts),
+                         "页面 <script> 只许 htmx 与拦 _blank 脚本两枚")
+        joined = "\n".join(scripts)
+        self.assertIn("htmx.org@2.0.7", joined)
+        self.assertIn(ui.HTMX_SRC, joined)
+        self.assertNotIn("/static/", joined)
+        self.assertNotIn("@latest", joined)
+        self.assertIn("open_in_app", body,
+                      "第二枚脚本不在：_blank 又跳系统浏览器了")
 
     def test_the_page_says_scripts_are_required(self):
         # 换 CDN 后被质疑的那一档：脚本取不到时不许静默。`Noscript` 只在禁用脚本时

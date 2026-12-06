@@ -51,12 +51,16 @@ class TestRootServesTheNewPage(unittest.TestCase):
                        'id="uiQuick"'):
             self.assertIn(marker, self.root, marker)
 
-    def test_the_only_script_is_the_official_htmx_cdn(self):
+    def test_the_page_scripts_are_htmx_plus_the_blank_link_interceptor(self):
         import re
         scripts = re.findall(r"<script[^>]*>", self.root)
-        self.assertEqual(['<script src="%s">' % ui.HTMX_SRC], scripts,
-                         "页面只许有一枚脚本且必须走 CDN；多一枚或内联一枚就等于"
-                         "把逻辑搬回页面")
+        # 3.66.44 破例（m70253）：页面脚本恰两枚——HTMX CDN 一枚＋拦 _blank 的裸
+        # <script> 一枚（转壳 _LinkBridge 新开窗）。裸脚本只许这一枚、且正文必须是它：
+        # 多一枚裸脚本就等于把逻辑搬回页面，少了这枚就等于链接又跳系统浏览器。
+        self.assertEqual(['<script src="%s">' % ui.HTMX_SRC, "<script>"], scripts,
+                         "页面只许两枚脚本：HTMX 必须走 CDN，裸脚本只许拦 _blank 那一枚")
+        self.assertIn("open_in_app", self.root,
+                      "裸 <script> 不在场：原文链接点下去又跳系统默认浏览器")
         self.assertNotIn("/static/htmx.min.js", self.root,
                          "vendor 本地件已按用户令删除，CDN 之外不再留第二份")
 

@@ -6,8 +6,9 @@
 `getElementById('searchInput')` 为真、关窗后进程 2.2 秒内干净退出。这里
 钉的是那次的判据里可以离线复现的部分。
 
-不测的东西：WebView2 存在性（属环境，不该由代码尺判）、js_api（壳故意不挂桥，
-`test_shell_has_no_js_bridge` 只钉「不挂」这一条）。
+不测的东西：WebView2 存在性（属环境，不该由代码尺判）、真多窗弹出（属真机，
+测不出）、以及桥方法的真跑（属 GUI 线程）。js_api 这一面由 3.66.44 起钉在
+`TestShellOpensInApp`：只许 _LinkBridge 这一条、只许 http(s)。
 """
 
 import ast
@@ -198,16 +199,36 @@ class TestShellPointAtTheRightThing(unittest.TestCase):
                 lit = [ast.unparse(a) for a in list(n.args) + [k.value for k in n.keywords]]
                 self.assertFalse(any("file:" in x for x in lit), lit)
 
-    def test_shell_has_no_js_bridge(self):
-        # 页面已经有 /api/*，再挂 js_api 就是同一件事的第二条路。
-        # 注：shell.py 的注释里出现"js_api"这个词是在解释为什么不挂，
-        # 所以钉的是真传参 `js_api=`，不是字面存在。
+    def test_shell_has_only_the_link_bridge(self):
+        # 3.66.44 破例订正：壳只许挂 _LinkBridge 这条桥。页面走 /api/* 不变，
+        # 桥只干「开新窗」这一件页面自己干不了的事；除它之外不得有第二条。
+        # 钉得出三件：①create_window 的 js_api 实参是 _LinkBridge() 本身；
+        # ②桥类只有 open_in_app 一个方法；③不碰 file/open/subprocess 这些口子。
         tree = ast.parse(self._src())
+        calls = [n for n in ast.walk(tree)
+                 if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                 and n.func.attr == "create_window"]
+        # 两处：主窗（带缓存门 url）＋桥内新窗。主窗必须挂 _LinkBridge 桥。
+        self.assertEqual(2, len(calls), "开窗恰两处：主窗＋桥内新窗")
+        bridged = [c for c in calls if any(k.arg == "js_api" for k in c.keywords)]
+        self.assertEqual(1, len(bridged), "主窗没挂桥，原文链接又跳回系统浏览器")
+        kw = {k.arg: k.value for k in bridged[0].keywords}
+        self.assertIsInstance(kw["js_api"], ast.Call)
+        self.assertEqual("_LinkBridge",
+                         getattr(kw["js_api"].func, "id", None),
+                         "js_api 必须是 _LinkBridge()，不许是任意对象")
         for n in ast.walk(tree):
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
-                    and n.func.attr == "create_window":
-                self.assertNotIn("js_api", [k.arg for k in n.keywords],
-                                 "开窗传了 js_api，页面就多了第二条通路")
+            if isinstance(n, ast.ClassDef) and n.name == "_LinkBridge":
+                methods = [x.name for x in n.body
+                           if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                self.assertEqual(["open_in_app"], methods,
+                                 "桥的方法只许 open_in_app 一个，页面能力不许膨胀")
+                for sub in ast.walk(n):
+                    if isinstance(sub, ast.Name) and sub.id in ("open", "eval"):
+                        self.fail("桥里出现了 %s，桥不许碰文件/求值" % sub.id)
+                break
+        else:
+            self.fail("找不到 _LinkBridge 类")
 
     def test_create_window_passes_an_http_url(self):
         # 开窗传的是变量 url：钉「url 这个变量的来源是 http 格式串」
@@ -217,12 +238,68 @@ class TestShellPointAtTheRightThing(unittest.TestCase):
         self.assertIn("int(time.time())", text,
                       "?v= 必须每次启动都变，否则 WebView2 复用旧文档")
         tree = ast.parse(text)
+        seen_url_var = False
         for n in ast.walk(tree):
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
                     and n.func.attr == "create_window":
                 args = [ast.unparse(a) for a in n.args]
-                self.assertTrue(any("url" in a for a in args),
-                                "create_window 没把 url 传进去：%s" % args)
+                # 主窗传变量 url；桥内新窗传 u（参数名清洗后的本地变量）。
+                if any(a.strip() == "url" for a in args):
+                    seen_url_var = True
+        self.assertTrue(seen_url_var,
+                        "主窗 create_window 没把变量 url 传进去")
+
+
+class TestShellOpensInApp(unittest.TestCase):
+    """3.66.44 m70253：点链接在应用内开新页面，不跳系统浏览器、不整窗替换。
+
+    三件套：①settings 的 False 在 create_window 之前设；②桥只认 http(s)；
+    ③页面脚本与桥两头对齐（拦 _blank、调 open_in_app）。真新窗弹出只能真机
+    验（GUI 线程），这里钉可离线复现的判据。
+    """
+
+    def _src(self):
+        return (SCRIPTS / "taxweb" / "shell.py").read_text(encoding="utf-8")
+
+    def test_link_bridge_exists_and_rejects_non_http(self):
+        # 桥要能直接 import 出来跑（不起窗）：http 建、javascript: 拒。
+        import taxweb.shell as sh
+        bridge = sh._LinkBridge()
+        seen = []
+        orig = None
+        import webview as _wv
+        orig = _wv.create_window
+        _wv.create_window = lambda title, url, *a, **k: seen.append((title, url)) or object()
+        try:
+            self.assertTrue(bridge.open_in_app("https://example.com/a"))
+            self.assertFalse(bridge.open_in_app("javascript:alert(1)"))
+            self.assertFalse(bridge.open_in_app("file:///C:/x"))
+            self.assertFalse(bridge.open_in_app(""))
+        finally:
+            _wv.create_window = orig
+        self.assertEqual(1, len(seen), "非法 URL 不许建窗，合法的恰好建一窗")
+        self.assertEqual("https://example.com/a", seen[0][1])
+
+    def test_settings_false_set_before_create_window(self):
+        text = self._src()
+        i_set = text.find('webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False')
+        i_win = text.find("webview.create_window(title, url")
+        self.assertGreaterEqual(i_set, 0, "没设 OPEN_EXTERNAL_LINKS_IN_BROWSER=False")
+        self.assertLess(i_set, i_win,
+                        "settings 必须在 create_window 之前设，否则第一窗拾到默认值")
+
+    def test_page_html_carries_the_blank_link_interceptor(self):
+        from taxweb import ui
+        html = ui.page_html()
+        self.assertIn('a[target="_blank"]', html, "页面没带拦 _blank 的脚本")
+        self.assertIn("open_in_app", html, "脚本没调壳桥 open_in_app")
+
+    def test_blank_links_stay_in_the_html(self):
+        # 语义保留：六枚原文链接仍是 target="_blank"，拦的那段在页上接住它。
+        # 无壳直开浏览器时也没有矛盾——pywebview 不在场，脚本不接管。
+        for mod in ("ui.py", "ui_panels.py"):
+            src = (SCRIPTS / "taxweb" / mod).read_text(encoding="utf-8")
+            self.assertIn('target="_blank"', src, "%s 里的原文链接丢了 _blank" % mod)
 
 
 class TestGateRunsThisFile(unittest.TestCase):
@@ -239,6 +316,7 @@ TESTS = [
     ("就绪探测", TestReadinessProbe),
     ("服务线程与关停", TestServerThreadIsDaemon),
     ("壳指向的东西", TestShellPointAtTheRightThing),
+    ("应用内开新窗", TestShellOpensInApp),
     ("门禁登记", TestGateRunsThisFile),
 ]
 

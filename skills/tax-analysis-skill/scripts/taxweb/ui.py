@@ -29,6 +29,15 @@
   抓不到回直链；其余网页源同样给直链，官方解读与相关网页按**标题**查，不要求 ID。
   取数函数一律不在客户端跑。
 
+- **一处破例：页面末尾一段拦 _blank 的小脚本（3.66.44 m70253）**。「零手写脚本」
+  本是三条口径之一：窗口里点原文链接，_blank 默认交系统浏览器（或整窗替换），
+  都不是「应用内开新页面」。新窗只能由壳层 `webview.create_window` 建，页面与
+  壳层之间没有别的通道——所以这一段脚本是唯一通道：捕获阶段拦 `_blank`，见
+  到的只有 `window.pywebview.api.open_in_app`（壳的 `_LinkBridge`）时才接管，
+  无壳浏览器直开页面时该对象不存在、行为不变。破例的边界由
+  `tests/test_frontend_ui.py` 的两条静态尺钉死（只许这一段、且必须含
+  `open_in_app`），不是开一个「随便写脚本」的口子。
+
 页面装配延迟 import 的理由与 `ui_panels.py` 同：命令行与 MCP 两端都 import
 `tax_server`，不该为一次页面请求付 fasthtml 的导入成本——所以这一层只被
 `tax_server` 的 `/ui*` 路由函数在调用时导入。
@@ -324,6 +333,24 @@ def _page_doc(quick=()):
                 **{"hx-indicator": "#uiPending"},
             ),
             Script(src=HTMX_SRC),
+            # 拦 _blank（3.66.44 m70253）：原文链接在壳里要应用内开新窗，
+            # 不跳系统浏览器。仅当壳桥在场（window.pywebview.api.open_in_app）
+            # 才接管，捕获阶段先拦、无壳浏览器直开页面行为不变（走默认 _blank）。
+            # 这段是页面里唯一的手写脚本——口径破例的理由与边界钉在
+            # tests/test_frontend_ui.py 的 TestShellOpensInApp 与 ⑦source_defects。
+            Script("""
+document.addEventListener("click", function (e) {
+  var a = e.target && e.target.closest ? e.target.closest('a[target="_blank"]') : null;
+  if (!a) return;
+  var u = a.href;
+  if (!u) return;
+  var api = window.pywebview && window.pywebview.api;
+  if (api && api.open_in_app) {
+    e.preventDefault();
+    api.open_in_app(u);
+  }
+}, true);
+"""),
             Noscript(P("这一页的检索、筛选与弹窗都要靠浏览器的脚本运转。"
                        "请在浏览器设置里允许执行脚本后刷新。", cls="hero-subtitle")),
         ),

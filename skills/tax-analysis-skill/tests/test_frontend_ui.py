@@ -260,8 +260,8 @@ class TestModalByKind(unittest.TestCase):
                                return_value=["第一条 为了……", "第二条 ……"]), \
              mock.patch.object(tax_server, "fetch_detail", return_value={
                  "title": "中华人民共和国增值税法", "status": "现行有效",
-                 "publish": "2024-12-01", "effective": "2026-01-01",
-                 "authority": "全国人民代表大会", "doc_no": ""}):
+                 "publish_date": "2024-12-25", "effective_date": "2026-01-01",
+                 "issuing_authority": "全国人民代表大会常务委员会"}):
             html = client().get("/ui/modal", params={"kind": "npc", "id": "AAA111",
                                                      "title": "增值税法"}).text
         self.assertIn("原文", html)
@@ -269,6 +269,16 @@ class TestModalByKind(unittest.TestCase):
         self.assertIn("AI 解读", html)
         self.assertIn("相关网页", html)
         self.assertIn("第一条", html)
+        # 元数据三栏必须渲染真实值：桩走 tax_detail.fetch_detail 的真键集
+        # （publish_date/effective_date/issuing_authority），ui 若读错键名
+        # （publish/effective/authority）这一组断言会红。
+        self.assertIn("公布", html)
+        self.assertIn("2024-12-25", html, "公布日期没进片段：detail 键名读错")
+        self.assertIn("施行", html)
+        self.assertIn("2026-01-01", html, "施行日期没进片段：detail 键名读错")
+        self.assertIn("发文机关", html)
+        self.assertIn("全国人民代表大会常务委员会", html, "发文机关没进片段：detail 键名读错")
+        self.assertIn("现行有效", html)
 
     def test_article_modal_reads_the_content_key_the_fetcher_returns(self):
         # 契约键错的那一层桩照不出（2026-12-05 真机截图：「原文」只印

@@ -989,8 +989,8 @@ def _npc_body(server, ident, title):
     if detail.get("_error"):
         parts.append(P("获取条目信息失败：%s" % detail["_error"], cls="meta-note"))
     rows = [("标题", detail.get("title") or title), ("时效", detail.get("status")),
-            ("公布", detail.get("publish")), ("施行", detail.get("effective")),
-            ("发文机关", detail.get("authority")), ("文号", detail.get("doc_no"))]
+            ("公布", detail.get("publish_date")), ("施行", detail.get("effective_date")),
+            ("发文机关", detail.get("issuing_authority"))]
     parts.append(Div(*[Div(Span(k, cls="tag"), Span(esc(v)), cls="id-row")
                        for k, v in rows if v], cls="meta"))
     try:

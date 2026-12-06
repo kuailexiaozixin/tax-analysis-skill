@@ -154,8 +154,10 @@ class TestModalErrorIsAnHtmlFragment(unittest.TestCase):
     弹窗骨架（`GET /ui/modal`，标签条与「原文」按钮的 `hx-get` 目标）与官方解读／相关
     网页两页（`GET /ui/modal/interp|web`，标签条与省份下拉的 `hx-get` 目标）都是 htmx
     交换目标——缺参这一档若回 JSON 400，弹窗不更新、冻屏。与 3.66.8 主结果面板同口径：
-    原话进片段、状态码 200。`/ui/modal/ai` GET 的缺 id 400 保留——AI 标签对 article 档
-    不渲按钮（`ui.py` 的 `_tab_bar` 里那枚写死成说明 Span），唯一 hx 目标走合法参数。
+    原话进片段、状态码 200。`/ui/modal/ai` **GET** 的缺 id 400 保留——AI 标签对 article 档
+    不渲按钮（`ui.py` 的 `_tab_bar` 里那枚写死成说明 Span），唯一 hx 目标走合法参数；
+    **POST** `/ui/modal/ai`（AI 页真生成按钮的 `hx-post` 目标）缺 id 这一档 3.66.40 起
+    同样改 200 HTML 片段（那枚按钮就是生成按钮，缺 id 冻屏与其它三枚同型）。
     """
 
     def setUp(self):
@@ -188,6 +190,13 @@ class TestModalErrorIsAnHtmlFragment(unittest.TestCase):
                             params={"kind": "article", "source": "chinatax"})
         self.assertEqual(r.status_code, 200)
         self.assertIn("title 不能为空", r.text)
+
+    def test_post_ai_missing_id_is_html_not_json(self):
+        """3.66.40：POST 生成按钮的目标是 `#uiModalCard`（hx-post），缺 id 冻屏同型。"""
+        r = self.client.post("/ui/modal/ai", data={"question": "问一句"})
+        self.assertEqual(r.status_code, 200, "POST 缺 id 4xx 冻屏：生成按钮的 hx-post 目标")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("NPC 条目要带 id", r.text, "服务端原话没进片段")
 
 
 class TestGateRunsThisFile(unittest.TestCase):

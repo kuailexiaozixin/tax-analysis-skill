@@ -1653,7 +1653,7 @@ def ui_modal_ai_run(id: str = "", title: str = "", question: str = ""):
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if not id.strip():
-        return as_json({"error": "NPC 条目要带 id"}), 400
+        return _modal_error("NPC 条目要带 id")
     body, status = _run(api_ai_interpret, {}, {"keyword": question}, id)
     text = ""
     error = ""

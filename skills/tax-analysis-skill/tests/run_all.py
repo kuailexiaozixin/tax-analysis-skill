@@ -192,7 +192,7 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_api_carrier.py")]),
     ("桌面壳用例（回环判据/端口顺延/就绪探测/daemon 线程与关停/壳指向 127.0.0.1 页面/不挂 js_api）",
      [PY, str(TESTS_DIR / "test_desktop_shell.py")]),
-    ("页面装配用例（FastHTML 渲染与 index.html 逐字节相同/锚计数/缺锚即报错/路由交付这份）",
+    ("页面装配用例（FastHTML 渲染与 index.html 逐字节相同/锚计数/缺锚即报错/路由交付这份/去重合并数与 NPC 总数口径说明披露）",
      [PY, str(TESTS_DIR / "test_frontend_pages.py")]),
     ("CSS 数据表还原用例（emit_css 与页面 <style> 逐字节相同/表体零裸 CSS 行/发货路径走表/摘一条声明必红）",
      [PY, str(TESTS_DIR / "test_frontend_assembly.py")]),

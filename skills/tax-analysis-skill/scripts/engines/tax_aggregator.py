@@ -506,6 +506,16 @@ def aggregate_search(keyword: str, *,
         # 缺了哪一层、什么后果、要不要拿别的源顶 → 由程序说，不靠读者推断
         "gaps": gaps,
         "degraded_note": _degraded_note(sources, gaps, source_summary),
+        # 3.66.58：NPC 精确检索加宽档的 total 说明。`search_tax` 在精确检索
+        # 带日期区间时把 total 按候选所在那一档报、主发那一档的数留 source_total、
+        # 两档各报什么写进 `_total_note`（tax_search.py:984）——但聚合层此前只读
+        # 条目、不读响应级的这枚说明，两档口径在聚合结果里失传。这里把 NPC 那
+        # 一路的 `_total_note` 与 `source_total` 收成 `npc_total_note`，界面元行与
+        # CLI 各消费一枚，不再让读者靠 total 与 source_total 两个数反推哪枚属于哪一档。
+        "npc_total_note": (
+            (results.get("npc") or {}).get("_total_note", "")
+            if "npc" in sources else ""
+        ),
         "searched_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }
     if use_date:

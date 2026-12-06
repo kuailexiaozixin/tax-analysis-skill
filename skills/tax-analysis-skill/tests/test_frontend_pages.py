@@ -358,6 +358,48 @@ class TestDedupDisclosure(unittest.TestCase):
                       "去重合并数没进元行，读者继续对不上「取回 X、共 Y」")
 
 
+class TestNpcTotalNoteDisclosure(unittest.TestCase):
+    """3.66.58：NPC 精确检索加宽档的 total 说明（_total_note）要接进聚合层与界面。
+
+    缺口：`search_tax` 在精确检索带日期区间时把 total 按候选所在那一档报、主发那一
+    档的数留 `source_total`、两档各报什么写进 `_total_note`（tax_search.py:984）——
+    但聚合层此前只读条目、不读响应级这枚说明，两档口径在聚合结果里失传。
+    """
+
+    def test_aggregator_carries_the_npc_total_note(self):
+        import tax_aggregator as AGG
+        from unittest import mock
+        note = "接口这一枚 total 随 pageSize 换值：主发 10 报 219、加宽档报 3108"
+        fake_npc = lambda *a, **k: {"results": [{"title": "增值税法", "url": "https://a/1"}],
+                                    "total": 3108,
+                                    "source_total": 219,
+                                    "_total_note": note,
+                                    "items": []}
+        with mock.patch.object(AGG, "search_tax", fake_npc):
+            r = AGG.aggregate_search("增值税法", size=5, sources=["npc"])
+        self.assertEqual(r.get("npc_total_note"), note,
+                         "聚合层没把 NPC 的 _total_note 收成 npc_total_note")
+
+    def test_results_fragment_shows_the_npc_total_note(self):
+        from taxweb import ui
+        data = {"keyword": "增值税法",
+                "result": {"keyword": "增值税法", "total_items": 1,
+                           "npc_total_note": "接口这一枚 total 随 pageSize 换值：主发 10 报 219、加宽档报 3108",
+                           "items": [{"title": "中华人民共和国增值税法",
+                                      "url": "https://example.invalid/1"}]}}
+        html = ui.render(ui.results_fragment(data))
+        self.assertIn("NPC 总数口径", html, "NPC 两档 total 说明没进元行，读者继续对不上")
+        self.assertIn("主发 10 报 219", html)
+
+    def test_no_npc_note_means_no_tag(self):
+        from taxweb import ui
+        data = {"keyword": "增值税",
+                "result": {"keyword": "增值税", "total_items": 1,
+                           "items": [{"title": "x", "url": "https://example.invalid/1"}]}}
+        html = ui.render(ui.results_fragment(data))
+        self.assertNotIn("NPC 总数口径", html)
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")

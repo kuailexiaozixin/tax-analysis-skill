@@ -858,6 +858,12 @@ def _meta_bar(data, result, dropped=0, counted=0):
     if _dd:
         tags.append(Span("标题近重复合并了 %d 条（阈值 0.7，按字符三元 Jaccard 判）" % _dd,
                          cls="tag tag-time"))
+    # 3.66.58：NPC 精确检索加宽档的 total 说明。聚合层把 NPC 那一路的 `_total_note`
+    # 收成 `npc_total_note`（tax_aggregator.py），元行照抄那枚原话——两档各报什么
+    # 由程序说，不靠读者拿 total 与 source_total 两个数反推哪枚属于哪一档。
+    _npc = result.get("npc_total_note") or ""
+    if _npc:
+        tags.append(Span("NPC 总数口径 " + _npc, cls="tag tag-time"))
     rows = [Div(*tags, cls="meta-bar")]
     for line in meta_rows(data, result):
         rows.append(Div(line, cls="meta-note"))

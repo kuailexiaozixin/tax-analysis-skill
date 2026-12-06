@@ -226,6 +226,62 @@ class TestSearchRoute(_RouteCase):
         self.assertEqual(200, r.status_code)
         m.assert_called_once()
 
+    def test_status_value_domain_gate(self):
+        """3.66.62：status 取值域闸（1/2/3/4），坏值 400 原话，不打源。
+
+        九档：99/0/-1/5.0/True/False/None/''/'abc'。
+        - 99/0/-1/5.0：整数域外，400「只认 1/2/3/4」。
+        - True/False：布尔是 int 子类，int(True)=1 在域内会被静默接住，
+          必须显式 isinstance 拦掉，400「收到的是布尔值」。
+        - None：走默认 3（data.get 的 fallback 语义），200。
+        - 'abc'：字符串非数字，int() 炸 ValueError，400。
+        - ''：空字符串，int('') 炸 ValueError，400。
+        合法值 '3'（表单来的字符串）与 3 各断 200。
+        """
+        for bad, expect in ((99, 400), (0, 400), (-1, 400), (5.0, 400),
+                             (True, 400), (False, 400), (None, 200),
+                             ("abc", 400), ("", 400)):
+            with self.subTest(status=bad):
+                if bad is None:
+                    with mock.patch.object(tax_server, "search_tax", return_value={}) as m:
+                        r = self._post({"keyword": "增值税"})
+                    self.assertEqual(200, r.status_code)
+                    m.assert_called_once()
+                elif isinstance(bad, str):
+                    with mock.patch.object(tax_server, "search_tax") as m:
+                        r = self._post({"keyword": "增值税", "status": bad})
+                    self.assertEqual(expect, r.status_code, f"status={bad!r}")
+                    if expect == 400:
+                        m.assert_not_called()
+                else:
+                    with mock.patch.object(tax_server, "search_tax") as m:
+                        r = self._post({"keyword": "增值税", "status": bad})
+                    self.assertEqual(expect, r.status_code, f"status={bad!r}")
+                    if expect == 400:
+                        self.assertIn("status", r.json()["error"])
+                        m.assert_not_called()
+        # 合法值各档 200
+        for good in (1, 2, 3, 4, "3"):
+            with self.subTest(status=good):
+                with mock.patch.object(tax_server, "search_tax", return_value={}) as m:
+                    r = self._post({"keyword": "增值税", "status": good})
+                self.assertEqual(200, r.status_code, f"status={good!r}")
+                m.assert_called_once()
+
+    def test_mutation_widening_the_status_domain_is_caught(self):
+        """3.66.62 变异自检：把 status 取值域加宽到 5，99 就会被放行。
+
+        判据不落盘：先把真源码里那枚闸的字面取出来，断两件事——
+        ① 原字面在场（防有人删掉那枚闸改成另一套写法而不改注释）；
+        ② 加宽字面不在场（防有人把 5 加进去而忘了同步这枚尺）。
+        真正的 99 放行行为由 test_status_value_domain_gate 的 subTest 覆盖，
+        这里只钉「闸的写法没漂移」。
+        """
+        src = (SCRIPTS_DIR / "service" / "tax_server.py").read_text(encoding="utf-8")
+        gate = "if status not in (1, 2, 3, 4):"
+        self.assertIn(gate, src, "status 取值域闸原字面不在（写法漂移了？）")
+        self.assertNotIn("(1, 2, 3, 4, 5)", src, "取值域被加宽到 5 而尺没跟着改")
+
     def test_mutation_widening_the_source_domain_is_caught(self):
         """上一条款是真的在读 SEARCH_SOURCES，不是碰巧回 400：把取值域加宽就放行。
 

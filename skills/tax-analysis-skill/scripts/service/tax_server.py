@@ -653,6 +653,19 @@ def _search_core(data):
     scope = data.get("scope", "title")
     search_type = 1 if data.get("exact") else 2
     status = data.get("status", 3)
+    # 3.66.62：status 取值域闸（1/2/3/4），与 source 白名单、size/page 取值域同型。
+    # 坏值（99、0、字符串、布尔）进 NPC 那一路会被接口静默过滤成 0 条或 500，
+    # 读者读成「库里没有」——在取数之前拦掉，回 400 原话。
+    _status_raw = data.get("status", 3)
+    if isinstance(_status_raw, bool):
+        # bool 是 int 的子类，True/False 会被 int() 接住变成 1/0——显式拦掉
+        return as_json({"error": "status 要的是 1/2/3/4，收到的是布尔值"}), 400
+    try:
+        status = int(_status_raw)
+    except (TypeError, ValueError):
+        return as_json({"error": "status 要的是 1/2/3/4，收到的是 %r" % (_status_raw,)}), 400
+    if status not in (1, 2, 3, 4):
+        return as_json({"error": "status 只认 1/2/3/4，收到的是 %r" % (_status_raw,)}), 400
     date_from = data.get("date_from")
     date_to = data.get("date_to")
     sort = data.get("sort", "relevance")

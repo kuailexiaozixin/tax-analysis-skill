@@ -11,8 +11,9 @@
 2. **页面不再读 `frontend/index.html`**：`GET /ui` 的文档由组件现拼，骨架里带
    `hx-post="/ui/results"` 与结果容器；页面里出现的那枚脚本只能是钉了版本号的
    htmx CDN 件（3.64.12 起，见 `test_only_script_is_the_pinned_htmx`），不许有
-   内联脚本，也不许再供仓内副本——那条 `/static/htmx.min.js` 路由与 46→45 枚
-   路由表的变化见 `test_the_asset_route_is_gone` 与 `test_api_carrier.py`。
+   内联脚本，也不许再供仓内副本——那条 `/static/htmx.min.js` 路由与 46→43 枚
+   路由表的变化见 `test_the_asset_route_is_gone` 与 `test_api_carrier.py`
+   （3.66.11 撤 `/ui/wb/example` 与 `/ui/wb/blank-intake` 两枚孤儿 JSON 路由后 45→43）。
 3. **弹窗按源三档，对所有条目开放**：结果片段里每一枚卡片都带一枚打开弹窗的
    按钮；NPC 条目 `kind=npc`，其余源 `kind=article`。旧页面那句「非 NPC 库条目，
    点开无弹窗」在这一层必须不存在。

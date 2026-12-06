@@ -295,6 +295,21 @@ class TestSearchRoute(_RouteCase):
         self.assertIn("if source not in SEARCH_SOURCES:", src,
             "门禁判据行 `if source not in SEARCH_SOURCES:` 不在 tax_server.py，门禁被删")
 
+    def test_mutation_source_gate_line_removed_is_caught(self):
+        """3.66.109：若门禁判据行 `if source not in SEARCH_SOURCES:` 被整行删掉
+        （常量还在、判据行没了），本例必须报红。
+        判据：SEARCH_SOURCES 常量在场时，判据行也必须在场——常量与判据行同生死。
+        若判据行被改成内联四枚 `if source not in ("npc","chinatax","fgk","aggregated")`，
+        本枚尺不红（3.66.108 source_defects 行已自陈未钉住这一档）。
+        """
+        src = (Path(__file__).resolve().parents[1] / "scripts" / "service" / "tax_server.py").read_text("utf-8")
+        m = re.search(r'^SEARCH_SOURCES\s*=\s*\([^)]*\)', src, re.M)
+        self.assertIsNotNone(m, "SEARCH_SOURCES 常量不在 tax_server.py，门禁被删")
+        gate = "if source not in SEARCH_SOURCES:"
+        self.assertIn(gate, src,
+            "常量在场但判据行 `if source not in SEARCH_SOURCES:` 不在场＝判据行被删或被改成内联四枚，"
+            "小写四枚会放行")
+
     def test_status_value_domain_gate(self):
         """3.66.62：status 取值域闸（1/2/3/4），坏值 400 原话，不打源。
 

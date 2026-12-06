@@ -619,6 +619,83 @@ FastHTML 重写把结构搬过来了，但有一批控件只在源码里存在�
 - 判据：`tests/test_frontend_ui.py::TestPanels::test_panel_actions_use_the_panel_button_class_not_the_modal_tab_class`
   渲出类案面板，断言主动作是 `class="wb-btn primary">检索类案`。
 
+### 3.66.8–3.66.10：`/ui/results` 错误档一律折进 200 HTML 片段（htmx 交换目标不冻屏）
+
+- 现象：`#uiResults` 是 htmx 交换目标，默认 responseHandling 不交换 4xx——`POST /ui/results`
+  筛选值写错回 JSON 400、或取数失败的空态被尾巴读成「没有检索到」，画面冻住。
+- 根因：`/ui/*` 片段路由的非 200 档原样 `return as_json({...}), 400`；`_fetch_failed` 键不在
+  `_empty_state` 的早返回判据里，掉进「没有检索到…换更短的关键词」尾巴。
+- 改法：非 200 档改 `HTMLResponse(ui.results_fragment({"keyword":k,"result":{"_error":err}}))`，
+  与 `ui_guide_search`（3.66.5 已立「读者做得出的动作一律 200＋原话进片段」）同式；
+  `_fetch_failed` 进 `_empty_state` 早返回判据。`/api/*` 一侧仍回 400 JSON 英文原话。
+- 判据：`tests/test_frontend_pages.py::TestResultsErrorIsAnHtmlFragment`（`_error` 与
+  `_fetch_failed` 两档都断 200+HTML、正文含原话、不含「没有检索到」/「换更短的关键词试试」）；
+  `tests/test_source_defects.py::TestFrontendShowsDegradedNote::test_empty_state_keeps_the_causes_apart`。
+
+### 3.66.43：`/ui/wb` 工具名写错档改 200 HTML 片段
+
+- 现象：`POST /ui/wb/{step}` 的 `tool` 分支写错工具名回 JSON 400，`#wbToolBody` 冻屏。
+- 改法：该支折 `_panel_html(panels.wb_result_fragment("tool", {"error":...}))` 200，
+  与 3.66.41 slot 写错档同口径（「读者填得出的形状一律 200 渲片段」）。
+- 判据：`tests/test_frontend_pages.py::TestWbPanelErrorsFoldToHtml`。
+
+### 3.66.44：点原文链接在应用内开新窗（不跳系统浏览器）
+
+- 现象：六枚原文链接 `target=_blank`；pywebview 默认 `OPEN_EXTERNAL_LINKS_IN_BROWSER=True`
+  时 edgechromium 对 _blank 走 `webbrowser.open`，点一条原文把人送出应用。
+- 改法：`shell.py` `open_window` 在 `create_window` 前设
+  `webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"]=False`；壳加唯一 js_api 桥
+  `_LinkBridge.open_in_app`（只认 http/https、新开一窗、返回布尔）；`ui.py` `_page_doc`
+  尾加捕获阶段拦 `_blank` 的脚本（`window.pywebview.api.open_in_app` 在场才接管，
+  无壳浏览器直开页面不受影响）。六枚 `target=_blank` 语义保留。
+- 判据：`tests/test_desktop_shell.py::TestShellOpensInApp`（桥只认 http、`settings=False`
+  排在 `create_window` 前、页面 HTML 带拦脚本、六枚 _blank 保留）＋
+  `TestShellPointAtTheRightThing.test_shell_has_only_the_link_bridge`。
+
+### 3.66.45：撤孤儿路由残留叙述对齐（45→43 枚）
+
+- 现象：3.66.11 撤 `GET /ui/wb/example` 与 `GET /ui/wb/blank-intake` 两条活路由后，
+  handler 注释残段、`test_api_carrier.py` 类 docstring 与断言（「45 枚路由」）、
+  `test_frontend_ui.py` L14、`references/web_interface.md` L453、`README.md` L146 仍写旧计数。
+- 改法：删 14 行注释残段；「45 枚」改「43 枚」（实测 `EXPECTED` 43 枚、18 条测试方法）；
+  「46→45」改「46→43」并补「3.66.11 撤两枚孤儿 JSON 路由后 45→43」。
+- 判据：`grep ui_wb_example|ui_wb_blank_intake` 零命中；`test_api_carrier` 11 passed。
+
+### 3.66.46：竖排坐实为旧程序读数（纯取证）
+
+- 现象：截图里税种方块竖成一列。3.66.46 坐实是 3.66.44 之前 `repeat(6,minmax(0,1fr))`
+  写死六列（「城镇土地使用税 7 字必竖成一列」那次踩过）的旧版读数，未重启壳即见旧 HTML。
+- 改法：无代码改动（`page_css.py` 早已 `repeat(auto-fit,minmax(100px,1fr))`＋`white-space:nowrap`）；
+  纯取证登记，下一候选＝整站冒烟真机复望。
+
+### 3.66.47：`/ui/wb` 两支非对象请求体折 200 HTML 片段
+
+- 现象：`POST /ui/wb/step`（`chain`）与 `POST /ui/wb/tool` 非对象请求体（body 非 JSON
+  或非 dict）原回 JSON 400，经 htmx 交换目标 `#wbStepBody`/`#wbToolBody` 不交换 4xx ⇒ 冻屏。
+  兄弟 `POST /ui/results`（3.66.8）与 `GET /ui/guide/search`（3.66.5）早已折 200 HTML，
+  唯 `/ui/wb` 两支漏了。
+- 改法：非对象档改 `return _panel_error(msg)`（200 HTML 片段、同 id 包壳），`/api/wb` 一侧
+  仍回 400 JSON 英文原话。
+- 判据：`tests/test_frontend_pages.py::TestWbPanelErrorsFoldToHtml` 三枚（`step` 非对象、
+  `tool` 非对象断 200+HTML；`/api/wb` 一侧断 400+JSON）。
+
+### 3.66.48：税种方块 auto-fit 竖排复望确认（纯取证）
+
+- 现象：同 3.66.46，本轮在新构建 `page_css.py` 上复望一遍坐实「现行 CSS 下不会复现」。
+- 改法：无代码改动；现读 `emit_css()` 全表 `writing-mode=0`、`repeat(6=0`、
+  `repeat(auto-fit,minmax(100px,1fr))=1`、`white-space:nowrap=6`；`.hero-inner` 限宽 560px。
+- 判据：`.tmp-inspect/audit648.css` 全表 grep；`source_defects` 3.66.48 行登记「没钉住＝
+  真机 WebView2 里新构建开窗实测」。
+
+### 3.66.49：`/ui/*` 15 枚路由错误档全表审计（纯取证）
+
+- 现象：3.66.47 登记里自陈「没钉住＝将来加新 `/ui/*` 路由会不会再回 JSON 4xx」。
+- 改法：`.tmp-inspect/audit649b.py` 按现行 `tax_server.py` 全表扫 15 枚 `/ui*` 路由，
+  逐枚抠 def 体判 HTMLResponse/_panel_error/_panel_html/_modal_error 与 as_json+4xx 两类出口。
+  实测 14 枚 200-HTML＋`/ui.css` 无错误出口（正常），**无 JSON-4xx 残留**。
+- 判据：`audit649b.py` 输出全表；`source_defects` 3.66.49 行登记「没钉住＝将来加新路由时
+  要照同口径」。
+
 ## 第四步：合规约束不变
 
 走网页路径**不豁免**任何顶层约束：仍须先分析再检索、仍须完成层级下挖与六源聚合、

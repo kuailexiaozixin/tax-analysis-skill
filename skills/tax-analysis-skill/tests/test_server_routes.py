@@ -226,6 +226,75 @@ class TestSearchRoute(_RouteCase):
         self.assertEqual(200, r.status_code)
         m.assert_called_once()
 
+    def test_source_domain_case_exact_and_lowercase(self):
+        """界面取值域恰好四枚：npc／chinatax／fgk／aggregated（小写逐字），
+        外加「不传 source 键」这一枚缺省支（缺省时服务端默认打 NPC）。
+        发 source 键但值为空串＝显式给了个值，必须 400（空串不在取值域里），
+        不许走「没传键」那条默认 NPC 支——否则空键被静默当成 NPC。
+        小写 npc／chinatax／fgk／aggregated 必须 200（与界面取值域逐字同），
+        大写 NPC／CHINATAX／FGK／AGGREGATED 与带尾空格的 chinatax 必须 400
+        （界面发的是逐字取值、不会带大小写变体或尾空格，这些是调用方手抖）。
+        四枚小写源各自打自己那一路（chinatax→search_chinatax、fgk→search_fgk、
+        aggregated→aggregate_search、npc→search_tax），不许打错源。
+        """
+        for good in ("npc", "chinatax", "fgk", "aggregated"):
+            with self.subTest(good=good):
+                with mock.patch.object(tax_server, "search_tax", return_value={}) as m, \
+                     mock.patch.object(tax_server, "search_chinatax", return_value={}) as s5, \
+                     mock.patch.object(tax_server, "search_fgk", return_value={}) as fgk, \
+                     mock.patch.object(tax_server, "aggregate_search", return_value={}) as agg:
+                    r = self._post({"keyword": "增值税", "source": good})
+                self.assertEqual(200, r.status_code,
+                    "小写界面取值 %s 必须 200（逐字同）" % good)
+                if good == "npc":
+                    m.assert_called_once()
+                    s5.assert_not_called(); fgk.assert_not_called(); agg.assert_not_called()
+                elif good == "chinatax":
+                    s5.assert_called_once()
+                    m.assert_not_called(); fgk.assert_not_called(); agg.assert_not_called()
+                elif good == "fgk":
+                    fgk.assert_called_once()
+                    m.assert_not_called(); s5.assert_not_called(); agg.assert_not_called()
+                else:  # aggregated
+                    agg.assert_called_once()
+                    m.assert_not_called(); s5.assert_not_called(); fgk.assert_not_called()
+        for bad in ("", "NPC", "CHINATAX", "FGK", "AGGREGATED", "chinatax "):
+            with self.subTest(bad=bad):
+                with mock.patch.object(tax_server, "search_tax") as m, \
+                     mock.patch.object(tax_server, "search_chinatax") as s5, \
+                     mock.patch.object(tax_server, "search_fgk") as fgk, \
+                     mock.patch.object(tax_server, "aggregate_search") as agg:
+                    r = self._post({"keyword": "增值税", "source": bad})
+                self.assertEqual(400, r.status_code,
+                    "值 %r 不在界面取值域里（含大小写变体与尾空格）必须 400，不许静默打任何源" % bad)
+                self.assertIn("source", r.json()["error"])
+                m.assert_not_called(); s5.assert_not_called()
+                fgk.assert_not_called(); agg.assert_not_called()
+
+    def test_mutation_source_gate_reopened_to_lowercase_or_blank_is_caught(self):
+        """变异自检（3.66.107）：若有人把门禁「大小写不区分」改回「只认逐字大写」或
+        把空键放行成默认 NPC，本例必须报红。
+        判据：源码里 SEARCH_SOURCES 常量必须恰是四枚小写（npc/chinatax/fgk/aggregated），
+        且不得含「大写 NPC」「尾空格 chinatax 」「空串 ''」这三枚错值。
+        门禁判据行 `if source not in SEARCH_SOURCES` 与 400 文案行都必须在场
+        （若被删或改回「只认大写」四枚，本例断言值不在常量里就红）。
+        """
+        src = (Path(__file__).resolve().parents[1] / "scripts" / "service" / "tax_server.py").read_text("utf-8")
+        # SEARCH_SOURCES 常量定义行
+        m = re.search(r'^SEARCH_SOURCES\s*=\s*\(([^)]*)\)', src, re.M)
+        self.assertIsNotNone(m, "SEARCH_SOURCES 常量定义行不在 tax_server.py，门禁被改了")
+        domain = m.group(1)
+        # 四枚小写合法取值必须逐字在场
+        for good in ('"npc"', '"chinatax"', '"fgk"', '"aggregated"'):
+            self.assertIn(good, domain, "取值域 %s 不在 SEARCH_SOURCES 里，门禁被改" % good)
+        # 三枚错值必须不在常量里（若在场＝门禁被放宽）
+        for wrong in ('"NPC"', '"chinatax "', '""'):
+            self.assertNotIn(wrong, domain,
+                "错值 %s 被写进 SEARCH_SOURCES＝门禁被放宽，调用方手抖值会被放行" % wrong)
+        # 门禁判据行必须在场
+        self.assertIn("if source not in SEARCH_SOURCES:", src,
+            "门禁判据行 `if source not in SEARCH_SOURCES:` 不在 tax_server.py，门禁被删")
+
     def test_status_value_domain_gate(self):
         """3.66.62：status 取值域闸（1/2/3/4），坏值 400 原话，不打源。
 

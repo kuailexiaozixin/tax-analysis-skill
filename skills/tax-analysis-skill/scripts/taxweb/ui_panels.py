@@ -755,6 +755,22 @@ def wb_result_fragment(kind, r):
                 parts.append(Div("%s：%s" % (key, esc("、".join(map(str, r[key])))),
                                  cls="calc-note"))
         return Div(*parts)
+    # 3.66.112：引擎产的「收窄到 0 条」「精确加宽」两枚成因句照抄进面板，
+    # 不在这层自己判读者填了什么——判据在引擎，面板只照抄。
+    # 三枚键：_filter_note（收窄到 0 条成因）、_aging_note（时效生效回执）、
+    # npc_total_note（NPC 精确加宽说明）。若引擎没给（键不在），这句就不印。
+    _notes = []
+    for _nkey in ("_filter_note", "_aging_note", "npc_total_note"):
+        if r.get(_nkey):
+            _notes.append(P("⚠️ " + esc(r[_nkey]), cls="wb-hint"))
+    if _notes:
+        return Div(*[Div(*_notes, cls="wb-notes")] + [
+            _wb_result_body(kind, r)])
+    return _wb_result_body(kind, r)
+
+
+def _wb_result_body(kind, r):
+    """wb_result_fragment 的正文分支（3.66.112 拆出，让成因句与正文同屏不重复）。"""
     if kind == "classify":
         t = r.get("type") or {}
         parts = [H4("① 判型"),

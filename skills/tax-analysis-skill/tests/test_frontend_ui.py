@@ -1879,6 +1879,57 @@ TESTS = [
 ]
 
 
+class TestWbNotes(unittest.TestCase):
+    """3.66.112：分析工作台面板把引擎产的「收窄到 0 条」「精确加宽」
+    两枚成因句照抄进面板，不在这层自己判读者填了什么。
+
+    三枚键：_filter_note（收窄到 0 条成因）、_aging_note（时效生效回执）、
+    npc_total_note（NPC 精确加宽说明）。若引擎没给（键不在），这句就不印。
+    """
+
+    def _call_wb_result(self, kind, r):
+        from taxweb import ui_panels
+        frag = ui_panels.wb_result_fragment(kind, r)
+        # fasthtml 的 Div 等组件在 render 前是 Python 对象，assertIn 要 str() 才比得上
+        return str(frag)
+
+    def test_filter_note_is_carried_into_panel(self):
+        """引擎产的 _filter_note 必须照抄进面板，不能丢。"""
+        frag = self._call_wb_result("tool", {
+            "_filter_note": "叠加收窄维度后命中 0 条",
+            "results": [{"title": "a"}]})
+        self.assertIn("叠加收窄维度后命中 0 条", frag)
+
+    def test_npc_total_note_is_carried_into_panel(self):
+        """引擎产的 npc_total_note 必须照抄进面板，不能丢。"""
+        frag = self._call_wb_result("tool", {
+            "npc_total_note": "精确检索 0 条，已加宽为模糊检索",
+            "results": [{"title": "a"}]})
+        self.assertIn("精确检索 0 条，已加宽为模糊检索", frag)
+
+    def test_aging_note_is_carried_into_panel(self):
+        """引擎产的 _aging_note 必须照抄进面板，不能丢。"""
+        frag = self._call_wb_result("tool", {
+            "_aging_note": "按「近一年」生效",
+            "results": [{"title": "a"}]})
+        self.assertIn("按「近一年」生效", frag)
+
+    def test_no_notes_no_note_div(self):
+        """引擎没给三枚键时，面板不印成因句（无 ⚠️ 前缀的 hint 行）。"""
+        frag = self._call_wb_result("tool", {
+            "results": [{"title": "a"}]})
+        self.assertNotIn("⚠️", frag)
+
+    def test_mutation_notes_not_carried_is_caught(self):
+        """源码字面断言：wb_result_fragment 里三枚键的照抄循环必须在场。
+        若被删，引擎产的成因句在面板里丢失。
+        """
+        src = (Path(__file__).resolve().parents[1] / "scripts" / "taxweb" / "ui_panels.py").read_text("utf-8")
+        # 三枚键必须在 _wb_result_body 之前的照抄循环里出现（循环体逐枚读 r.get(_nkey)）
+        self.assertIn("for _nkey in (\"_filter_note\", \"_aging_note\", \"npc_total_note\")", src,
+            "面板成因句照抄循环 `for _nkey in (...)` 不在 ui_panels.py，照抄循环被删")
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")
@@ -1888,9 +1939,10 @@ class TestGateRunsThisFile(unittest.TestCase):
 
 if __name__ == "__main__":
     ok = 0
-    for name, case in TESTS + [("门禁登记", TestGateRunsThisFile)]:
+    for name, case in TESTS + [("面板成因句照抄", TestWbNotes),
+                                ("门禁登记", TestGateRunsThisFile)]:
         r = unittest.TextTestRunner(verbosity=1).run(
             unittest.TestLoader().loadTestsFromTestCase(case))
         ok += r.wasSuccessful()
-    print("结果：%d/%d 组通过" % (ok, len(TESTS) + 1))
-    sys.exit(0 if ok == len(TESTS) + 1 else 1)
+    print("结果：%d/%d 组通过" % (ok, len(TESTS) + 2))
+    sys.exit(0 if ok == len(TESTS) + 2 else 1)

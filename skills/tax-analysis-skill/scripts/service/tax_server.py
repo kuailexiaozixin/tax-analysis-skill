@@ -1853,11 +1853,12 @@ def ui_calc_run_panel():
 def ui_panel_close(slot: str = ""):
     # 关面板＝把那只槽位换回空容器。折叠态不留在浏览器里，也就不必在样式里维护一枚
     # 类的开合——片段每次都是整段替换。
-    from fasthtml.common import Div
+    from fasthtml.common import Div, P
 
     if slot not in ("guideSlot", "calcSlot", "wbSlot"):
-        return as_json({"error": "slot 只认 guideSlot、calcSlot、wbSlot，"
-                                 "收到的是 %r" % slot}), 400
+        return _panel_html(
+            Div(P("slot 只认 guideSlot、calcSlot、wbSlot，收到的是 %r" % slot,
+                  cls="meta-note"), cls="empty-state"))
     return _panel_html(Div(id=slot))
 
 

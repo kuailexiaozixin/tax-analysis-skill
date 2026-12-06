@@ -199,6 +199,33 @@ class TestModalErrorIsAnHtmlFragment(unittest.TestCase):
         self.assertIn("NPC 条目要带 id", r.text, "服务端原话没进片段")
 
 
+class TestPanelCloseErrorIsAnHtmlFragment(unittest.TestCase):
+    """3.66.41 缺陷五：`/ui/panel/close` 的 slot 校验档回 JSON 400，hx-get 的关闭按钮
+    交换目标是这只槽位本身（`ui_panels.py` 三枚 `_btn("✕", "/ui/panel/close?slot=…", "#guideSlot")`，
+    槽位进 `_panel_state` 之前先校验）——slot 写错时 4xx 不交换，面板不关、冻屏。
+    现合法 slot 只有前端照抄的那三枚（零写错面），冻屏需手改 URL 才触发；但出口
+    的 400 是这一族最后一枚 JSON 4xx，与其它 `/ui/*` 片段出口同口径（`_panel_html`
+    而非 `_panel_error`：关槽位那一只没有结果片段的槽位，走「空槽位＋原话」）。
+    """
+
+    def setUp(self):
+        self.client = create_app().test_client()
+
+    def test_bad_slot_is_html_not_json(self):
+        r = self.client.get("/ui/panel/close", params={"slot": "bogus"})
+        self.assertEqual(r.status_code, 200,
+                         "slot 写错 4xx 冻屏：关闭按钮的 hx-get 目标是这只槽位")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("slot 只认", r.text, "服务端原话没进片段")
+        self.assertIn("bogus", r.text, "收到的那枚槽位名没进片段")
+
+    def test_each_legal_slot_still_strips(self):
+        for slot in ("guideSlot", "calcSlot", "wbSlot"):
+            r = self.client.get("/ui/panel/close", params={"slot": slot})
+            self.assertEqual(r.status_code, 200)
+            self.assertIn('id="%s"' % slot, r.text)
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")

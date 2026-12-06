@@ -248,6 +248,9 @@ def search(query: str, *, sources: list[str] | None = None, size: int = 10,
             "reliability": raw.get("_reliability", ""),
             "reliability_note": raw.get("_reliability_note", ""),
             "date_note": raw.get("_date_note", ""),
+            # 3.66.60：NPC 精确检索加宽档的 total 说明（tax_search 产的 _total_note），
+            # 单源档直接透传，读者不用拿 total 与 source_total 反推哪枚属于哪一档。
+            "npc_total_note": raw.get("_total_note", ""),
         }
         return {
             "query": query, "page": page, "page_size": size,
@@ -280,6 +283,9 @@ def search(query: str, *, sources: list[str] | None = None, size: int = 10,
         "searched_at": raw.get("searched_at", ""),
         "date_filter": raw.get("_date_filter"),
         "date_note": raw.get("_date_note", ""),
+        # 3.66.60：聚合层把 NPC 那一路的 _total_note 收成 npc_total_note
+        # （tax_aggregator.py L1017），CLI 与 UI 各消费一枚。
+        "npc_total_note": raw.get("npc_total_note", ""),
     }
     return {
         "query": query, "page": 1, "page_size": size,

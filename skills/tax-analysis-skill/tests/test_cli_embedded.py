@@ -297,6 +297,36 @@ def test_search_says_zero_is_not_absence():
     assert "缺口一" in r.output
 
 
+def test_search_prints_npc_total_note_when_present():
+    """3.66.60：NPC 加宽档两枚 total 口径说明（npc_total_note）要进 CLI 回显。"""
+    fake = {
+        "query": "增值税法", "page": 1, "page_size": 10, "total": 3108,
+        "has_next": False,
+        "items": [{"id": "abc", "title": "中华人民共和国增值税法"}],
+        "meta": {"source_summary": {"npc": 1}, "errors": {}, "gaps": [],
+                 "npc_total_note": "接口这一枚 total 随 pageSize 换值：主发 10 报 219、加宽档报 3108"},
+    }
+    with mock.patch.object(CLI_APP.tax_service, "search", return_value=fake):
+        r = invoke("search", "增值税法", "--source", "npc")
+    assert r.exit_code == 0, r.output
+    assert "NPC 总数口径" in r.output, r.output
+    assert "主发 10 报 219" in r.output, r.output
+
+
+def test_search_omits_npc_total_note_when_absent():
+    """无 npc_total_note 的检索（非 NPC 精确档）不印那枚行。"""
+    fake = {
+        "query": "增值税", "page": 1, "page_size": 10, "total": 5,
+        "has_next": False,
+        "items": [{"id": "x", "title": "增值税暂行条例"}],
+        "meta": {"source_summary": {"npc": 5}, "errors": {}, "gaps": []},
+    }
+    with mock.patch.object(CLI_APP.tax_service, "search", return_value=fake):
+        r = invoke("search", "增值税")
+    assert r.exit_code == 0, r.output
+    assert "NPC 总数口径" not in r.output, r.output
+
+
 def test_engine_renderers_are_reused_not_duplicated():
     """cases/paper/ledger/inspect/intake/control 用引擎自带的 render。
 
@@ -347,6 +377,8 @@ TESTS = [
     test_at_file_reads_json_from_disk,
     test_missing_at_file_is_a_usage_error,
     test_search_says_zero_is_not_absence,
+    test_search_prints_npc_total_note_when_present,
+    test_search_omits_npc_total_note_when_absent,
     test_engine_renderers_are_reused_not_duplicated,
     test_no_hardcoded_absolute_paths_in_cli,
     test_listed_in_the_offline_gate,

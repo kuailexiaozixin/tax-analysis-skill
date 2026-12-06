@@ -251,6 +251,11 @@ def _render_search(d: dict) -> str:
         lines.append(f"降级说明：{meta['degraded_note']}")
     if meta.get("date_note"):
         lines.append(f"日期口径：{meta['date_note']}")
+    # 3.66.60：NPC 精确检索加宽档的 total 说明（_total_note 经聚合层收成
+    # npc_total_note，tax_aggregator.py L1017 那枚键）。CLI 回显照抄原话，
+    # 读者不用拿 total 与 source_total 两个数反推哪枚属于哪一档。
+    if meta.get("npc_total_note"):
+        lines.append(f"NPC 总数口径：{meta['npc_total_note']}")
     gaps = meta.get("gaps") or []
     for gap in gaps:
         lines.append(f"缺口：{gap}")

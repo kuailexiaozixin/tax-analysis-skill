@@ -1203,6 +1203,34 @@ def compose(plan: dict) -> dict:
 
     spec = A.QUESTION_TYPES[plan["type"]["type"]]
     parts = plan.get("unanswered", [])
+    # needs 对照（3.66.54）：判型产出的要件清单不能只停在打印面上——
+    # 逐类看本轮证据里有没有材料命中，这一类题要求的依据类别哪几类缺了，
+    # 就在答案骨架里点名，读者不用自己对着 needs 清单数栏。
+    # 命中轴只用证据条目自带的三枚分层字段，不新引入判据：
+    #   法定类（本体法/法条/征管法/税目定义/现行有效法条/依据）→ 有 direct/superior 且未被废止
+    #   实务类（实务口径/操作口径/办理时限/稽查口径）→ 有 practice
+    #   其余类（条件/税率/起征点/罚则/临界值/定义条款）→ 法定或实务任一有材料即算命中
+    # 拿不准就宁可不报缺口——只报"某类完全没有材料"，不判"哪条材料够不够"。
+    _statutory_ok = bool([e for e in ev
+                          if e.get("role") in ("direct", "superior")
+                          and e.get("validity") != "repealed"])
+    _practice_ok = bool([e for e in ev if e.get("role") == "practice"])
+    _any_ok = _statutory_ok or _practice_ok
+
+    def _need_hit(need: str) -> bool:
+        if any(k in need for k in ("本体法", "法条", "征管法", "税目", "现行有效", "依据")):
+            return _statutory_ok
+        if any(k in need for k in ("实务", "操作口径", "办理时限", "稽查口径", "留存备查")):
+            return _practice_ok
+        return _any_ok
+
+    needs_missing = [n for n in (spec.get("needs") or []) if not _need_hit(n)]
+    needs_note = (
+        "这类题要求的依据类别里，这几类本轮没有材料命中："
+        + "、".join(needs_missing)
+        + "。上面各栏里没有对应条目——结论要写明这一类缺口，"
+          "或按【待核对线索】里的文号补一轮检索再下结论"
+        if needs_missing else "")
 
     return {
         "question": plan["question"],
@@ -1268,6 +1296,10 @@ def compose(plan: dict) -> dict:
             "本轮没有取到规定这道题的法定文件——各栏里只有执行口径、立法过程线索"
             "或已废止件。结论只能给方向，不能给具体数额；先按【待核对线索】与"
             "【执行口径与实务认定】里那份文件的文号补一轮检索，取不到再转人工确认"),
+        # needs 对照缺口（3.66.54：判型清单拿去对照证据，缺哪类点名哪类；
+        # 与 evidence_gap 分工——前者只在"法定类全无"时触发，这里逐类报）
+        "needs_missing": needs_missing,
+        "needs_note": needs_note,
         "counts": {"total": len(ev), "statutory": len(statutory),
                    "practice": len(practice), "to_verify": len(to_verify),
                    "repealed": len(repealed), "pending": len(pending)},
@@ -1404,6 +1436,11 @@ def _print_answer(a: dict):
             print(f"  · {pr['probe']}")
     if a["evidence_gap"]:
         print(f"\n⚠ {a['evidence_gap']}")
+    if a.get("needs_missing"):
+        print(f"\n【这类题要求的依据类别·本轮缺口】")
+        for n in a["needs_missing"]:
+            print(f"  · {n}")
+        print(f"  {a.get('needs_note', '')}")
     if a.get("fetch_errors"):
         print(f"\n【取数失败】")
         for e in a["fetch_errors"][:5]:

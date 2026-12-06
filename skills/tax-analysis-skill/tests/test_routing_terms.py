@@ -1294,6 +1294,41 @@ def test_classify_tables_reject_measured_harmful_words():
     print("  [PASS] 判型词表：四类量过没收的写法没有被重新收进来")
 
 
+def test_needs_gap_names_the_missing_kinds():
+    """3.66.54：判型产出的 needs 清单要拿去对照证据——缺哪类点名哪类。
+
+    断链形状是「spec 读出来只为打印」：needs 三类里实务类（办理时限或留存备查要求）
+    本轮一条 practice 材料都没有时，答案骨架必须点名这一类缺口，
+    而不是只把 needs 清单印在计划面板上就完事。法定类缺了同理要点名。
+    全命中时 needs_missing 必须为空——不许拿不准也报缺口（误报会让读者以为
+    底稿不全而白跑一轮检索）。
+    """
+    q = "小规模纳税人季度销售额30万元是否免征增值税"
+    plan = AN.build_plan(q)
+    assert plan["type"]["type"] == "entitlement", plan["type"]
+    ev_stat = [{"title": "中华人民共和国增值税法", "role": "direct",
+                "validity": "current", "rank_label": "法律", "validity_label": "现行有效",
+                "role_label": "直接规定", "url": "https://example.invalid/vat"}]
+    a = AN.compose({**plan, "evidence": list(ev_stat)})
+    assert a["needs_missing"] == ["办理时限或留存备查要求"], a["needs_missing"]
+    assert "办理时限或留存备查要求" in a["needs_note"], a["needs_note"]
+
+    # 实务类补上 practice 材料后缺口必须清零（桩走真 role 值）
+    ev_prac = [{"title": "增值税免征办理口径", "role": "practice",
+                "validity": "current", "rank_label": "部门规范性文件",
+                "validity_label": "现行有效", "role_label": "实务认定",
+                "url": "https://example.invalid/what"}]
+    b = AN.compose({**plan, "evidence": ev_stat + ev_prac})
+    assert b["needs_missing"] == [], b["needs_missing"]
+    assert b["needs_note"] == "", b["needs_note"]
+
+    # 法定类全无（只有实务材料）→ 法定类点名；「资格判定条件」走"其余类"
+    # （法定或实务任一有材料即命中），故只报法定类一枚，不误报这一枚
+    c = AN.compose({**plan, "evidence": ev_prac})
+    assert c["needs_missing"] == ["优惠本体法"], c["needs_missing"]
+    print("  [PASS] needs 对照：缺哪类点名哪类，全命中不报缺口")
+
+
 def test_intent_vocabularies_agree():
     """检索路的意图词表有三处主人，键集合必须一模一样。
 
@@ -1358,6 +1393,7 @@ def main():
         test_legislative_stage_flags_draft_wording,
         test_legislative_stage_is_silent_for_promulgated_texts,
         test_legislative_note_reaches_the_answer_layer,
+        test_needs_gap_names_the_missing_kinds,
         test_intent_vocabularies_agree,
     ]
     failed = 0

@@ -1921,13 +1921,29 @@ class TestWbNotes(unittest.TestCase):
         self.assertNotIn("⚠️", frag)
 
     def test_mutation_notes_not_carried_is_caught(self):
-        """源码字面断言：wb_result_fragment 里三枚键的照抄循环必须在场。
+        """源码字面断言：wb_result_fragment 里五枚键的照抄循环必须在场。
         若被删，引擎产的成因句在面板里丢失。
         """
         src = (Path(__file__).resolve().parents[1] / "scripts" / "taxweb" / "ui_panels.py").read_text("utf-8")
-        # 三枚键必须在 _wb_result_body 之前的照抄循环里出现（循环体逐枚读 r.get(_nkey)）
-        self.assertIn("for _nkey in (\"_filter_note\", \"_aging_note\", \"npc_total_note\")", src,
-            "面板成因句照抄循环 `for _nkey in (...)` 不在 ui_panels.py，照抄循环被删")
+        self.assertIn(
+            'for _nkey in ("_filter_note", "_aging_note", "npc_total_note",\n'
+            "                  \"_page_note\", \"_count_note\"):",
+            src,
+            "面板成因句照抄循环 `for _nkey in (…5 枚…)` 不在 ui_panels.py，照抄循环被删")
+
+    def test_page_note_is_carried_into_panel(self):
+        """引擎产的 _page_note 必须照抄进面板，不能丢。"""
+        frag = self._call_wb_result("tool", {
+            "_page_note": "第 2 页没有生效：多源聚合没有页码这一维",
+            "results": [{"title": "a"}]})
+        self.assertIn("第 2 页没有生效", frag)
+
+    def test_count_note_is_carried_into_panel(self):
+        """引擎产的 _count_note 必须照抄进面板，不能丢。"""
+        frag = self._call_wb_result("tool", {
+            "_count_note": "库内共 42 条",
+            "results": [{"title": "a"}]})
+        self.assertIn("库内共 42 条", frag)
 
 
 class TestGateRunsThisFile(unittest.TestCase):

@@ -755,12 +755,15 @@ def wb_result_fragment(kind, r):
                 parts.append(Div("%s：%s" % (key, esc("、".join(map(str, r[key])))),
                                  cls="calc-note"))
         return Div(*parts)
-    # 3.66.112：引擎产的「收窄到 0 条」「精确加宽」两枚成因句照抄进面板，
-    # 不在这层自己判读者填了什么——判据在引擎，面板只照抄。
-    # 三枚键：_filter_note（收窄到 0 条成因）、_aging_note（时效生效回执）、
-    # npc_total_note（NPC 精确加宽说明）。若引擎没给（键不在），这句就不印。
+    # 3.66.112：引擎产的「收窄到 0 条」「精确加宽」「页码没生效」「库内共 N 条」
+    # 四枚成因句照抄进面板，不在这层自己判读者填了什么——判据在引擎，面板只照抄。
+    # 四枚键：_filter_note（收窄到 0 条成因）、_aging_note（时效生效回执）、
+    # npc_total_note（NPC 精确加宽说明）、_page_note（页码没生效说明）、_count_note
+    # （库内共 N 条）。与主结果面板 results_fragment 的 meta 行同型；若引擎没给
+    # （键不在），这句就不印。
     _notes = []
-    for _nkey in ("_filter_note", "_aging_note", "npc_total_note"):
+    for _nkey in ("_filter_note", "_aging_note", "npc_total_note",
+                  "_page_note", "_count_note"):
         if r.get(_nkey):
             _notes.append(P("⚠️ " + esc(r[_nkey]), cls="wb-hint"))
     if _notes:

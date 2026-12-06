@@ -147,6 +147,22 @@ class TestResultsErrorIsAnHtmlFragment(unittest.TestCase):
         self.assertIn("text/html", r.headers.get("content-type", ""))
         self.assertIn("没有这一步", r.text, "服务端原话没进片段")
 
+    def test_wb_tool_typo_returns_html_not_json(self):
+        """3.66.43：`/ui/wb/tool` 的工具名写错档不回 JSON 400——「运行」按钮
+        （`ui_panels.py:648`、hx-post 进 `#wbOut`）的目标是这一支，4xx 冻屏。
+        工具下拉的合法值永远在 `_sel` 的 option 里（`ui_panels.py:636`），写错只
+        能手改表单碰到，但出口形状与未知 step（3.66.20）同口径：200 + 原话 + 「可选」键。
+        """
+        from tax_server import _WB_TOOLS
+        r = self.client.post("/ui/wb/tool", data={"tool": "bogus", "body": "{}"})
+        self.assertEqual(r.status_code, 200,
+                         "工具名写错被 4xx 拦住：htmx 不交换 4xx，「运行」按钮冻屏")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("工具只认", r.text, "服务端原话没进片段")
+        self.assertIn("可选", r.text, "合法工具清单没进片段（`wb_result_fragment` 没有「可选」键）")
+        for k in sorted(_WB_TOOLS):
+            self.assertIn(k, r.text, "合法工具 %s 没在片段的「可选」行里" % k)
+
 
 class TestModalErrorIsAnHtmlFragment(unittest.TestCase):
     """3.66.39 缺陷三：`/ui/modal` 与两枚标签页路由的缺参档交回 HTML 片段，不是 JSON 4xx。

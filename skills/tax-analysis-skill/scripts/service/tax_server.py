@@ -1726,8 +1726,9 @@ def _panel_error(text, step: str = ""):
     htmx 2.0.7 的默认 `responseHandling` 是 `[45]..`→不换屏（这一版实测），
     所以「读者的输入不对」这一档若回真状态码，页面会一声不响——旧页面是把
     「缺少参数：…」印在输出区的。这一支一律 200＋把服务端原话渲进容器；
-    400/404 只留给读者的输入碰不到的那几档（认不出的步骤名、认不出的 slot），
-    那是调用方写错，不是读者的错。`/api/*` 一侧状态码照旧。
+    真状态码只留给调用方写错的口子（非法 JSON 路由这类读者的输入压根到不了），
+    不留给认不出的步骤名、slot、工具名——那三档 3.66.20／3.66.41／3.66.43 已改走
+    200 片段。`/api/*` 一侧状态码照旧。
     """
     from taxweb import ui_panels as panels
 
@@ -1937,9 +1938,13 @@ def ui_wb_step(step: str):
     if step == "tool":
         tool = str(form.get("tool") or "").strip()
         if tool not in _WB_TOOLS:
-            # 下拉里只有那五枚，这一档只能手打 URL 撞到 ⇒ 留真状态码。
-            return as_json({"error": "工具只认 %s，收到的是 %r"
-                            % ("、".join(sorted(_WB_TOOLS)), tool)}), 400
+            # 工具下拉 `_sel` 的 option 由 WB_TOOLS 生成，合法值永远在下拉里；写错这一档
+            # 只手改表单碰得到——但出口形状与同段另外两支同口径：200 把原话渲进结果区，
+            # 不回 JSON 400 让「运行」按钮冻屏（3.66.43；与 3.66.41 slot 写错档同一判据）。
+            return _panel_html(panels.wb_result_fragment(
+                "tool", {"error": "工具只认 %s，收到的是 %r"
+                         % ("、".join(sorted(_WB_TOOLS)), tool),
+                         "可选": sorted(_WB_TOOLS), "_tool": tool}))
         payload = panels.wb_payload("tool", form)
         if not isinstance(payload, dict):
             payload = {"__bad__": payload}

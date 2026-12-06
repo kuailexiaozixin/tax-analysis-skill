@@ -163,7 +163,11 @@ class _LinkBridge:
 
 
 def open_window(host, port, title, debug=False):
-    """开窗。返回 True 表示正常进过事件循环并退出；异常向上抛。"""
+    """开主窗（`run()` 调起的那一窗）。返回 True 表示正常进过事件循环并退出；
+    异常向上抛。
+    点原文链接开的新窗走 `_LinkBridge.open_in_app`（直接 `create_window`，不经
+    本函数），主窗桥在建时已挂好、新窗不再重复挂。
+    """
     import webview
 
     # ?v= 是给 WebView2 的缓存之门：同 URL 的页面它可能整页缓存，

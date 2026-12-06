@@ -316,6 +316,48 @@ class TestFilterMemory(unittest.TestCase):
         self.assertIn("还没记过筛选", r.text, "空 keyword 档要回说明出口，不是炸")
 
 
+class TestDedupDisclosure(unittest.TestCase):
+    """3.66.57：聚合层标题近重复去重(0.7)合并了几条，必须在结果里写明。
+
+    缺口：`aggregate_search` 用 `deduplicate()` 按字符三元 Jaccard 剪近重复，
+    返回字典却只有去重后的 `total_items`——「各源取回 X 条、共 Y 条」的差值
+    靠读不到的数推断，同题异址的稿子会被默认阈值静默吃掉（tax_server.py
+    docstring 已点名它「会把两条不同地址的稿子错并成一条」）。
+    """
+
+    def test_aggregator_reports_how_many_it_merged(self):
+        import tax_aggregator as AGG
+        from unittest import mock
+
+        # 两源各回一条、标题近重复（Jaccard ≥ 0.7）→ 合并后只剩一条带进 items
+        near = [{"title": "关于印发增值税暂行条例的通知", "url": "https://a/1"},
+                {"title": "关于印发增值税暂行条例的通知", "url": "https://b/2"}]
+        fake_npc = lambda *a, **k: {"results": near[:1], "total": 1}
+        fake_chinatax = lambda *a, **k: {"results": near[1:], "total": 1}
+
+        def _fake_typed(name):
+            return fake_npc if name == "search_tax" else fake_chinatax
+
+        with mock.patch.object(AGG, "search_tax", fake_npc), \
+             mock.patch.object(AGG, "search_chinatax", fake_chinatax):
+            r = AGG.aggregate_search("增值税", size=5,
+                                     sources=["npc", "chinatax"])
+        self.assertEqual(r["dedup_before"], 2, "聚合前条数没进返回字典")
+        self.assertEqual(r["dedup_dropped"], 1, "被合并的条数没进返回字典")
+        self.assertEqual(r["total_items"], 1, "去重后总数应为 1")
+
+    def test_results_fragment_shows_the_merge_count_in_the_meta_bar(self):
+        from taxweb import ui
+        data = {"keyword": "增值税",
+                "result": {"keyword": "增值税", "total_items": 1,
+                           "dedup_before": 3, "dedup_dropped": 2,
+                           "items": [{"title": "中华人民共和国增值税法",
+                                      "url": "https://example.invalid/1"}]}}
+        html = ui.render(ui.results_fragment(data))
+        self.assertIn("标题近重复合并了 2 条", html,
+                      "去重合并数没进元行，读者继续对不上「取回 X、共 Y」")
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")

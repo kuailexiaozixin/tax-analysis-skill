@@ -849,6 +849,15 @@ def _meta_bar(data, result, dropped=0, counted=0):
     if dropped:
         tags.append(Span("已剔除 %d 条无关条目（游戏／破解／下载一类，词表见 "
                          "references/source_defects.md）" % dropped, cls="tag tag-time"))
+    # 3.66.57：聚合层按标题字符三元 Jaccard 去重（0.7）会把同题异址的稿子
+    # 默默合并掉——「各源取回 X 条、共 Y 条」是聚合层交回的口头数，差值不说
+    # 出来，读者会把「对不上数」当成界面在编数。`dedup_dropped` 由聚合层
+    # 交回、读数须与 total 同一轮核对，不读成界面词表剔除那一类（那类是
+    # junk_kept 的 dropped，下面拼成另一句，两句不可同口径混读）。
+    _dd = result.get("dedup_dropped") or 0
+    if _dd:
+        tags.append(Span("标题近重复合并了 %d 条（阈值 0.7，按字符三元 Jaccard 判）" % _dd,
+                         cls="tag tag-time"))
     rows = [Div(*tags, cls="meta-bar")]
     for line in meta_rows(data, result):
         rows.append(Div(line, cls="meta-note"))

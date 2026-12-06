@@ -466,8 +466,12 @@ def aggregate_search(keyword: str, *,
                     st["in_range"] += 1
             all_items.append(item)
 
-    # Deduplicate across sources
+    # Deduplicate across sources（3.66.57：去重前后条数进返回字典——
+    # 读者对不上「各源取回 X 条、共 Y 条」时，两枚数之差就是被标题近重复合并的那几条，
+    # 尤其是同题异址的中国税网稿会被默认 0.7 静默吃掉，这一口必须写明而不是靠推断）
+    dedup_before = len(all_items)
     all_items = deduplicate(all_items)
+    dedup_dropped = dedup_before - len(all_items)
 
     # Sort: authority rank first, then by date
     if sort == "date":
@@ -490,6 +494,10 @@ def aggregate_search(keyword: str, *,
         "keyword": keyword,
         "total_sources": len(sources),
         "total_items": len(all_items),
+        # 3.66.57：去重前条数与被合并条数。前端 `_meta_bar` 拿 `dedup_dropped`
+        # 拼「标题近重复合并了 N 条」；两枚数都在返回字典里，读数不会靠界面反推。
+        "dedup_before": dedup_before,
+        "dedup_dropped": dedup_dropped,
         "items": all_items[:size * 3],  # Cap total results
         # source_summary 是各源"取回"的条数，不含本源窗口内的日期补筛；补筛掉
         # 多少看 _date_filter.local_window，两个数不是一个口径，别互相核对。

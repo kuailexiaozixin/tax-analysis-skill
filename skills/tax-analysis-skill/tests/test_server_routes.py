@@ -487,6 +487,42 @@ class TestSearchRoute(_RouteCase):
             r = self._post({"keyword": "增值税", "source": "chinatax"}, tax_type=None)
         self.assertIn("_filter_note", r.json()["result"])
 
+    def test_npc_total_note_reaches_the_frontend_payload(self):
+        """3.66.110：NPC 单源精确检索加宽档的 _total_note 必须搬进 result 的
+        npc_total_note，界面才有话可显示「精确 0 条、已加宽」。
+        聚合层那一路已收成 npc_total_note（tax_service L286），单源 NPC 档此前没搬，
+        读者在 NPC 精确加宽时读不到「加宽」那句、读成「库里 0 条」。
+        """
+        fake = {"total": 1, "results": [{"title": "a"}],
+                "_total_note": "精确检索 0 条，已加宽为模糊检索"}
+        with mock.patch.object(tax_server, "search_tax", return_value=fake):
+            r = self._post({"keyword": "增值税", "source": "npc"}, tax_type=None)
+        self.assertEqual("精确检索 0 条，已加宽为模糊检索",
+                         r.json()["result"].get("npc_total_note"))
+
+    def test_mutation_npc_total_note_not_stamped_is_caught(self):
+        """源码字面断言：单源 NPC 档的 npc_total_note 搬写行必须在场。
+        若被删，NPC 精确加宽档读者读不到「加宽」那句。
+        """
+        src = (Path(__file__).resolve().parents[1] / "scripts" / "service" / "tax_server.py").read_text("utf-8")
+        self.assertIn('result["npc_total_note"] = result["_total_note"]', src,
+            "单源 NPC 档的 npc_total_note 搬写行不在 tax_server.py，"
+            "读者在 NPC 精确加宽时读不到「加宽」那句")
+
+    def test_aggregated_npc_total_note_stays_separate(self):
+        """聚合层那一路的 npc_total_note 由 tax_service 收成，不在此处搬写。
+        此处只补单源 NPC 档；若单源档也走聚合层那枚键，两枚同屏会读成重复。
+        """
+        fake = {"total": 1, "results": [{"title": "a"}],
+                "_total_note": "精确检索 0 条，已加宽为模糊检索"}
+        with mock.patch.object(tax_server, "search_tax", return_value=fake):
+            r = self._post({"keyword": "增值税", "source": "npc"}, tax_type=None)
+        payload = r.json()["result"]
+        # 单源档：npc_total_note 在场（搬自 _total_note）
+        self.assertEqual("精确检索 0 条，已加宽为模糊检索", payload.get("npc_total_note"))
+        # _total_note 原键保留（引擎产的，界面不删引擎键）
+        self.assertEqual("精确检索 0 条，已加宽为模糊检索", payload.get("_total_note"))
+
     def test_sta_topic_routed_to_fgk_carries_ui_filters(self):
         """sta 专题在 NPC 源下被自动换到法规库时，界面的日期/范围/排序也得跟过去。
 

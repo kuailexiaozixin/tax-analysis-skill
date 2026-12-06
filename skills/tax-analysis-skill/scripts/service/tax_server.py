@@ -853,6 +853,13 @@ def _search_core(data):
             f"第 {page} 页没有生效：税务法规库这一层没有页码，它是一次连扫若干页再按本轮条数"
             "截断，这份清单仍是本轮扫到的那一批；要按页翻请切到 NPC 或税务总局")
     result["_count_note"] = _count_note(result, source, page)
+    # 3.66.110：NPC 精确检索加宽档的 total 说明。NPC 那一路的 tax_search 在精确档
+    # 命中 0 条时自动加宽成模糊档，`_total_note` 说明「精确 0 条、已加宽」——单源
+    # NPC 这一路把那句整句搬进 result，界面照抄。聚合层那一路已收成 npc_total_note
+    # （tax_service L286），此处只补单源档；若单源档不搬，界面在 NPC 精确加宽时
+    # 读者读不到「加宽」这句，读成「库里 0 条」。
+    if source != "aggregated" and effective == "npc" and result.get("_total_note"):
+        result["npc_total_note"] = result["_total_note"]
     # 时效那一维的生效回执，与 `_page_note` 同一处判定：换层那两档要吃的是实际跑的那
     # 一层（`effective`），不是读者点的那一源（`source`）。
     result["_aging_note"] = _aging_note(data, source, effective, status)

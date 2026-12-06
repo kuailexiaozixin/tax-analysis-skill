@@ -263,6 +263,59 @@ class TestPanelCloseErrorIsAnHtmlFragment(unittest.TestCase):
             self.assertIn('id="%s"' % slot, r.text)
 
 
+class TestFilterMemory(unittest.TestCase):
+    """3.66.52 轮 1：筛选条件记忆（服务端会话内按 keyword 存最近一组）。
+
+    读者切走再切回就丢上一组筛选；「恢复上一组筛选」按钮（hx-post /ui/filter/recall）
+    按检索词读回记下的那组填回筛选栏。错误档（没记过／keyword 空）也回 200 HTML，
+    htmx 不交换 4xx（冻屏口径同 3.66.8/10/47）。
+    """
+
+    def setUp(self):
+        self.client = create_app().test_client()
+        # 清空会话记忆，避免上一枚用例的残留
+        from tax_server import _FILTER_MEMO, _FILTER_ORDER
+        _FILTER_MEMO.clear()
+        _FILTER_ORDER.clear()
+
+    def test_a_search_remembers_the_filter_set(self):
+        r = self.client.post("/ui/results", data={"keyword": "增值税", "source": "npc",
+                                                   "scope": "title", "size": "20",
+                                                   "status": "3", "sort": "date"})
+        self.assertEqual(r.status_code, 200)
+        from tax_server import _filters_memo_get
+        memo = _filters_memo_get("增值税")
+        self.assertIsNotNone(memo, "成功取数后筛选没记进会话")
+        self.assertEqual(memo.get("source"), "npc")
+        self.assertEqual(memo.get("scope"), "title")
+        self.assertEqual(memo.get("size"), "20")
+        self.assertEqual(memo.get("status"), "3")
+        self.assertEqual(memo.get("sort"), "date")
+
+    def test_recall_returns_the_saved_set_as_html(self):
+        self.client.post("/ui/results", data={"keyword": "增值税", "source": "npc",
+                                               "scope": "title", "in_title": "on", "precise": "on"})
+        r = self.client.post("/ui/filter/recall", data={"keyword": "增值税"})
+        self.assertEqual(r.status_code, 200, "召回档 4xx 冻屏：htmx 不交换 4xx")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("已恢复上一组筛选", r.text, "记下的那组筛选没回填进片段")
+        self.assertIn('id="uiFilters"', r.text, "回填片段没带筛选栏容器")
+        self.assertIn('name="source" value="npc"', r.text, "记下的 source 没回填成 select 的 value")
+        self.assertIn("selected", r.text, "记下的勾选没回填成 selected")
+
+    def test_recall_with_no_memo_is_still_200_html(self):
+        r = self.client.post("/ui/filter/recall", data={"keyword": "企业所得税"})
+        self.assertEqual(r.status_code, 200, "没记过筛选也 4xx＝冻屏：要 200 说明")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("还没记过筛选", r.text, "没记过的那句出口没进片段")
+
+    def test_recall_with_empty_keyword_is_200_html(self):
+        r = self.client.post("/ui/filter/recall", data={})
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("还没记过筛选", r.text, "空 keyword 档要回说明出口，不是炸")
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")

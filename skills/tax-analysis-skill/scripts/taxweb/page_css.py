@@ -373,6 +373,27 @@ CSS_ITEMS = [
     ("b", '\n', '.filter-group-dates', [
         ("r", '', 'grid-column:span 2', None),
     ]),
+    ("b", '\n', '.filter-recall-row', [
+        ("d", '\n  ', 'display', 'flex'),
+        ("d", '\n  ', 'justify-content', 'flex-end'),
+        ("d", '\n  ', 'padding', '4px 0 0'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.filter-recall', [
+        ("d", '\n  ', 'padding', '2px 10px'),
+        ("d", '\n  ', 'border', '1px solid var(--g200)'),
+        ("d", '\n  ', 'border-radius', '2px'),
+        ("d", '\n  ', 'background', 'var(--white)'),
+        ("d", '\n  ', 'color', 'var(--g500)'),
+        ("d", '\n  ', 'font-size', '12px'),
+        ("d", '\n  ', 'cursor', 'pointer'),
+        ("w", '\n', None, None),
+    ]),
+    ("b", '\n', '.filter-recall:hover', [
+        ("d", '\n  ', 'border-color', 'var(--black)'),
+        ("d", '\n  ', 'color', 'var(--black)'),
+        ("w", '\n', None, None),
+    ]),
     ("b", '\n', '.filter-group select:focus,.filter-group input:focus', [
         ("d", '\n  ', 'border-color', 'var(--black)'),
         ("w", '\n', None, None),

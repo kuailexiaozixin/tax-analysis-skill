@@ -440,9 +440,74 @@ def _filters_bar():
         Input(type="date", name="date_from"), Span("—"),
         Input(type="date", name="date_to"),
         cls="filter-group filter-group-dates")
+    # 「恢复上一组筛选」（3.66.52）：按当前检索词读回会话里记下的那组筛选，
+    # 填回筛选栏本身。读者做得出的动作，错误档也回 200 HTML（htmx 不交换 4xx）。
+    recall_btn = Button("恢复上一组筛选", type="button",
+                        cls="filter-recall", id="filterRecall",
+                        attrs={"hx-post": "/ui/filter/recall", "hx-target": "#uiFilters",
+                               "hx-include": "#uiQuery"})
     return Details(Summary("高级筛选"),
                    Div(*groups, dates, cls="filters-bar", id="uiFilters"),
+                   Div(recall_btn, cls="filter-recall-row"),
                    cls="filters-panel")
+
+
+
+# ── 筛选条件记忆回执（3.66.52，轮 1）──────────────────────────────────────
+#: 「已记忆筛选：…」那行 meta_bar 的回执文案：拿记下的那组筛选拼一句。
+def _filter_memo_text(memo: dict) -> str:
+    """把记下的那组筛选拼成一句可读的。只拼有值的那几项，顺序与 FILTER_FIELDS 一致。"""
+    labels = {"scope": "范围", "status": "时效", "aging": "时效(search5)", "sort": "排序",
+              "source": "数据源", "size": "本轮条数", "date_from": "起", "date_to": "止",
+              "exact": "精确匹配"}
+    parts = []
+    for k in ("scope", "status", "aging", "sort", "source", "size", "date_from", "date_to", "exact"):
+        v = memo.get(k)
+        if v in (None, ""):
+            continue
+        if k == "exact" and v in (True, "true", "1"):
+            parts.append("精确匹配")
+        else:
+            parts.append("%s＝%s" % (labels[k], v))
+    return "；".join(parts) if parts else "无筛选"
+
+
+def filters_recall_fragment(memo, keyword=""):
+    """「恢复上一组筛选」按钮的回执片段：换筛选栏本身（`#uiFilters`）。
+
+    `memo` 为 None 时交回一句「这一组词（%s）还没记过筛选」（读者做得出的动作，
+    200 不冻屏）。有 memo 时把六枚筛选控件的值回填（与 FILTER_FIELDS 同键同值域）。
+    """
+    if memo is None:
+        who = "「%s」" % keyword if keyword else "这一组词"
+        return Div(P("⚠️ %s 还没记过筛选，先搜一次再恢复。" % who, cls="meta-note"),
+                   cls="filters-recall", id="uiFiltersRecall")
+    vals = {k: memo.get(k) for k in ("scope", "status", "aging", "sort", "source",
+                                     "size", "date_from", "date_to", "exact")}
+    groups = []
+    for key, label, hint, options, _default in FILTER_FIELDS:
+        chosen = vals.get(key)
+        if key == "exact":
+            groups.append(Div(Label("匹配", title="按整个检索词精确匹配，不按分词模糊命中"),
+                              Input(type="checkbox", name="exact", value="true",
+                                      checked=(chosen in (True, "true", "1"))),
+                              Span("精确匹配整个检索词"), cls="filter-group"))
+            continue
+        opts = [_option(val, text, str(chosen)) for val, text in options]
+        head = Label(label, title=hint) if hint else Label(label)
+        groups.append(Div(head, Select(*opts, name=key,
+                                       **{"value": str(chosen)} if chosen not in (None, "") else {}),
+                          cls="filter-group"))
+    dates = Div(Label("日期", title="这一维按数据源分两种生效方式"),
+                Input(type="date", name="date_from",
+                      **{"value": vals.get("date_from")} if vals.get("date_from") else {}),
+                Span("—"),
+                Input(type="date", name="date_to",
+                      **{"value": vals.get("date_to")} if vals.get("date_to") else {}),
+                cls="filter-group filter-group-dates")
+    return Div(P("已恢复上一组筛选：" + _filter_memo_text(vals), cls="meta-note"),
+               Div(*groups, dates, cls="filters-bar", id="uiFilters"),
+               cls="filters-panel")
 
 
 def _option(val, text, chosen):

@@ -286,7 +286,31 @@ def _ui_filters(scope: str, exact, date_from, date_to, aging: str = "") -> dict:
 
 # 界面「排序」控件的取值 → search5 的 order 名。这个控件只对 NPC 那一路
 # 生效时，数据源切到税务总局／法规库就被静默丢掉，与「范围/匹配/日期」是同一个缺陷。
-SORT_TO_ORDER = {"relevance": "relevance", "date": "date_desc"}
+SORT_TO_ORDER = {"relevance": "relevance", "date": "date_desc", "category": "category", "date_asc": "date_asc"}
+
+# —— 筛选条件记忆（3.66.52）：按当前检索词记最近一组筛选，「恢复上一组筛选」按钮读回。
+# 会话内内存态；同词 20 组内 FIFO 顶旧组。只存 8 枚筛选键，不存 keyword 本身。
+_FILTER_KEYS = ("source", "scope", "size", "status", "aging", "sort", "in_title", "precise", "cwrq_from", "cwrq_to")
+_FILTER_MEMO = {}    # keyword -> 最近那组 {键: 值}
+_FILTER_ORDER = []   # 最近检索过的 keyword 序列，FIFO 顶旧
+_FILTER_CAP = 20
+
+def _filters_memo_save(keyword, data):
+    """把这一组的 6 枚筛选值记下来；同词只留最近一组，全表 20 组内 FIFO 顶旧。"""
+    entry = {k: data.get(k) for k in _FILTER_KEYS}
+    _FILTER_MEMO[keyword] = entry
+    if keyword not in _FILTER_ORDER:
+        _FILTER_ORDER.append(keyword)
+    while len(_FILTER_ORDER) > _FILTER_CAP:
+        old = _FILTER_ORDER.pop(0)
+        _FILTER_MEMO.pop(old, None)
+
+
+def _filters_memo_get(keyword):
+    """读回该检索词最近记下的那组筛选；没记过回 None。"""
+    return _FILTER_MEMO.get(keyword)
+
+
 
 
 def _stamp_source(result: dict, source: str) -> None:
@@ -1552,6 +1576,7 @@ def ui_results():
             ui.render(ui.results_fragment(
                 {"keyword": keyword, "result": {"_error": err}})),
             media_type="text/html; charset=utf-8", headers=_NO_STORE)
+    _filters_memo_save(keyword, data)
     return HTMLResponse(ui.render(ui.results_fragment(body)),
                         media_type="text/html; charset=utf-8",
                         headers=_NO_STORE)
@@ -1771,6 +1796,25 @@ def ui_guide():
     return _panel_html(panels.guide_fragment(step, _panel_state(), quick or ()))
 
 
+
+@app.post("/ui/filter/recall")
+def ui_filter_recall():
+    """/ui/filter/recall：按检索词读回会话里记下的那组筛选，回填筛选栏。
+
+    htmx 交换目标：「恢复上一组筛选」按钮。没记过／keyword 空都回 200 HTML
+    （htmx 不交换 4xx，错误也折进片段，口径同 3.66.8/10/47）。
+    """
+    from taxweb import ui
+    from fastapi.responses import HTMLResponse
+    data = _ui_payload()
+    keyword = str(data.get("keyword", "")).strip()
+    if not keyword:
+        frag = ui.filters_recall_fragment(None, "")
+        return HTMLResponse(ui.render(frag), media_type="text/html; charset=utf-8")
+    memo = _filters_memo_get(keyword)
+    frag = ui.filters_recall_fragment(memo, keyword)
+    return HTMLResponse(ui.render(frag), media_type="text/html; charset=utf-8")
+
 @app.get("/ui/guide/search")
 def ui_guide_search():
     from taxweb import ui as u
@@ -1876,6 +1920,22 @@ def ui_wb():
         state.get("pane") or "analysis", state,
         listing.get("templates") or list(TEMPLATE_KEYS),
         template_missing=listing.get("missing") or []))
+
+
+# @app.get("/ui/wb/example")
+# def ui_wb_example(tool: str = ""):
+#     from taxweb import ui_panels as panels
+#
+#     if tool not in _WB_TOOLS:
+#         return as_json({"error": "工具只认 %s，收到的是 %r"
+#                         % ("、".join(sorted(_WB_TOOLS)), tool)}), 400
+#     return as_json({"tool": tool, "body": panels.example_body(tool)})
+
+
+# @app.get("/ui/wb/blank-intake")
+# def ui_wb_blank_intake():
+#     body, status = _run(api_intake_blank)
+#     return as_json(body), status
 
 
 @app.post("/ui/wb/{step}")

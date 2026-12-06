@@ -436,6 +436,12 @@ def search_chinatax(keyword: str, page: int = 1, size: int = 10,
         "type": "1",
         # 接口这一维是从 0 起算的页码，本项目对外的 page 从 1 起算，
         # 所以发请求时要减回去。
+        # pageSize 抬底到 10：search5 接口把 pageSize 卡在 10——传 20/60/100 一律只回
+        # 10 条、total 一个不换（实测见 NOTE.md 第 445 行与 search_source/fgk/NOTE.md
+        # 第二节）。size>10 时这枚是无效但无害（接口只认 10）；size<10 时抬到 10，
+        # 因为发比 10 小的那档接口行为没量过（可能静默改回、也可能 500），10 是已知
+        # 安全下限。对照 flk（npc）那一路 pageSize 照请求给行（100 回满 100），所以那侧
+        # 用 min(size,100) 上限钳制，方向相反，各按其接口的实测性质来的。
         "pageSize": max(size, 10),
         "pageNum": max(page, 1) - 1,
         "orderBy": ORDER_VALUES[order],

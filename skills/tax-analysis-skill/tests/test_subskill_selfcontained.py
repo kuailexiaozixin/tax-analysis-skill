@@ -1126,7 +1126,6 @@ class TestMaoDocsShapes(unittest.TestCase):
 
 CROSS_IMPORT_EDGES = {
     ("fgk", "chinatax", "tax_web_search"),
-    ("shui5", "sogou", "tax_sogou"),
     ("netpaper", "ctaxnews", "tax_ctax"),
 }
 
@@ -1198,11 +1197,12 @@ class TestCrossSkillImports(unittest.TestCase):
 
     def test_the_corpus_is_the_whole_subskill_tree(self):
         """语料不能悄悄变空——空集会让「边集合与登记相等」恒真。"""
-        self.assertEqual(17, len(self.sources),
+        self.assertEqual(18, len(self.sources),
                          "子技能 .py 枚数不再是 17，先重跑 AST 探针数一遍再动这条口径："
                          + ", ".join(rel for _d, _m, rel, _t in self.sources))
         rels = {rel for _d, _m, rel, _t in self.sources}
         for must in ("search_source/fgk/tax_fgk.py", "search_source/shui5/tax_shui5.py",
+                     "search_source/shui5/shui5_sogou.py",
                      "search_source/chinatax/tax_web_search.py", "search_source/sogou/tax_sogou.py",
                      "search_source/netpaper/probe_netpaper.py"):
             self.assertIn(must, rels, "判据没扫到这份文件，边集合就是不可信的：%s" % must)
@@ -1239,19 +1239,16 @@ class TestCrossSkillImports(unittest.TestCase):
         self.assertIn(("chinatax", "sogou", "tax_sogou"), got, "注入的边没被扫出来")
         self.assertNotEqual(set(CROSS_IMPORT_EDGES), got, "边集合没变，那条相等断言是假的")
 
-    def test_mutation_stripped_declaration_is_caught(self):
-        """把 shui5 两份文档里的 `tax_sogou.sogou_search` 抹掉，声明判据要报缺。"""
-        real = [(p.name, p.read_text(encoding="utf-8"))
-                for p in sorted(doc_dir("shui5").glob("*.md"))]
-        self.assertTrue(edge_declared("shui5", "sogou", "tax_sogou", real),
-                        "对照：原文本来有声明")
-        stripped = [(n, t.replace("`tax_sogou.sogou_search`", "`sogou 那一路`")
-                     .replace("search_source/sogou/tax_sogou.py", "搜狗那份脚本"))
-                    for n, t in real]
-        changed = sum(1 for (n, t), (n2, t2) in zip(real, stripped) if t != t2)
-        self.assertGreaterEqual(changed, 1, "注入锚一份文档都没落进去，这条自检是空的")
-        self.assertFalse(edge_declared("shui5", "sogou", "tax_sogou", stripped),
-                         "声明被抹干净了还算有声明——判据没在查东西")
+    def test_mutation_shui5_no_longer_imports_sogou(self):
+        """3.66.51 解耦后 shui5 不再 import 兄弟源 tax_sogou；注入那枚 import 必须报红。"""
+        self.assertNotIn(("shui5", "sogou", "tax_sogou"), self.edges,
+                         "shui5 又 import 回兄弟源 tax_sogou 了——解耦被推翻")
+        poisoned = self.sources + [
+            ("shui5", "probe_reinjected", "search_source/shui5/probe_reinjected.py",
+             "from tax_sogou import sogou_search\n")]
+        got = cross_import_edges(poisoned)
+        self.assertIn(("shui5", "sogou", "tax_sogou"), got,
+                      "重新注入的跨源 import 没被扫出来")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

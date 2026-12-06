@@ -207,7 +207,7 @@ def native_search(keyword: str, cookies: dict, line: int = 10) -> dict:
 
 # ── 4 通道二：搜狗的 site: 检索（脚本当前在用的一路） ──────────────────────────
 def sogou_channel(keyword: str, size: int = 10) -> dict:
-    from tax_sogou import sogou_search
+    from shui5_sogou import sogou_search
 
     res = sogou_search(keyword, site="shui5.cn", size=size)
     urls = sorted({x["url"] for x in res.get("results", [])})

@@ -75,6 +75,7 @@ import tax_http  # noqa: E402
 ALLOWED_BARE = {
     "scripts/core/tax_http.py",
     "search_source/shui5/tax_shui5.py",
+    "search_source/shui5/shui5_sogou.py",
     "search_source/sogou/tax_sogou.py",
     "search_source/wechat/tax_wechat.py",
     "search_source/chinatax/tax_web_search.py",

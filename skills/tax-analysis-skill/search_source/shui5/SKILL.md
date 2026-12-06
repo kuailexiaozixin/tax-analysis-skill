@@ -25,7 +25,7 @@ description: |
 
 | 要什么 | 走哪条 | 需要什么凭据 |
 |---|---|---|
-| 按关键词找文章，只要链接与标题（日期仅部分条目有，取自 `citeurl`） | `tax_shui5.search_shui5(channel="sogou")`，即搜狗手机端 `site:shui5.cn`（`tax_sogou.sogou_search`；整页元数据缓存 30 分钟，size 只截输出） | 不需要 |
+| 按关键词找文章，只要链接与标题（日期仅部分条目有，取自 `citeurl`） | `tax_shui5.search_shui5(channel="sogou")`，即搜狗手机端 `site:shui5.cn`（`shui5_sogou.sogou_search`，shui5 自含版；整页元数据缓存 30 分钟，size 只截输出） | 不需要 |
 | 按关键词找文章，还要每行日期、所属栏目与这一词的总条数 | `tax_shui5.search_native`（`POST /e/search/index.php`） | 一份放行 cookie，过一次约 6 秒 |
 | 在上面那一路上再限定栏目、发布时间区间、只匹配标题，或按总条数取全 | 同一函数的 `classid`、`date_from` + `date_to`、`match`、`fetch_all`；`search_shui5` 收到这类参数时把 `auto` 换成站内那一路（`_channels` 里写明"没问搜狗"） | 同上 |
 | 母技能默认那一路 | `channel="auto"`：先搜狗，它被反爬或 0 条才换站内 | 换过去才要凭据 |

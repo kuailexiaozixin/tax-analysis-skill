@@ -109,7 +109,7 @@ else:
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import tax_cache  # noqa: E402
-from tax_sogou import sogou_search
+from shui5_sogou import sogou_search
 from tax_terms import doc_numbers
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)

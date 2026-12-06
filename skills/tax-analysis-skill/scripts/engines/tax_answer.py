@@ -45,6 +45,9 @@ for _brel in ("", "/core", "/engines", "/service"):
 import tax_srcpath as _shared_path
 _shared_path.install()
 import tax_analyze as A
+# 3.66.55：tax_coverage 与本模块同为组合层（L1）——顶层 import 即同层横插，
+# test_arch_layers 钉死「每条顶层边从高层指低层」。故 COV 在需要它的两个
+# 函数内惰性 import（仓内既有约定：函数内跨引用是刻意的，鳞片在那儿看不见它）。
 import tax_cited as CITED
 import tax_evidence as E
 import tax_fgk as FGK
@@ -1224,13 +1227,33 @@ def compose(plan: dict) -> dict:
             return _practice_ok
         return _any_ok
 
-    needs_missing = [n for n in (spec.get("needs") or []) if not _need_hit(n)]
+    # 3.66.55：缺口判定并入注册表逐项判据（⑧ 三根轴里层级轴这一根的落地）。
+    # 注册表的「项」逐字等于本题型 needs，所以分项一一对应；命中判据住在
+    # tax_coverage.assess，不在编排器里另存一份（名单双份会漂——② 的教训）。
+    # assess(evidence=None) 是「还没检」判待核、evidence=[] 是「检了没有」判缺：
+    # compose 全程有 evidence 才进到这里，ev 是定级后的条目列表，判据对口——
+    # 刚性回退 A[idx] 仅在 assess 异常时兜底，静默缺口比误报更值得在册子里写明。
+    try:
+        import tax_coverage as COV
+        _cov = COV.assess(plan["type"]["type"], question=plan.get("question", ""),
+                         evidence=ev, reg=COV.load())
+        _cov_missing = [i["项"] for i in _cov["分项"]
+                        if i.get("类") == "依据" and i.get("状态") == COV.LACK]
+    except Exception:
+        _cov_missing = [n for n in (spec.get("needs") or []) if not _need_hit(n)]
+        _cov = None
+    needs_missing = _cov_missing
     needs_note = (
         "这类题要求的依据类别里，这几类本轮没有材料命中："
         + "、".join(needs_missing)
         + "。上面各栏里没有对应条目——结论要写明这一类缺口，"
           "或按【待核对线索】里的文号补一轮检索再下结论"
         if needs_missing else "")
+    coverage = ({"题型": _cov["题型"], "覆盖率": _cov["覆盖率"],
+                 "分项": [{k: i.get(k, "") for k in ("项", "状态", "判据")}
+                          for i in _cov["分项"] if i.get("类") == "依据"],
+                 "分母说明": _cov.get("分母说明", "")}
+                if _cov else {})
 
     return {
         "question": plan["question"],
@@ -1297,9 +1320,12 @@ def compose(plan: dict) -> dict:
             "或已废止件。结论只能给方向，不能给具体数额；先按【待核对线索】与"
             "【执行口径与实务认定】里那份文件的文号补一轮检索，取不到再转人工确认"),
         # needs 对照缺口（3.66.54：判型清单拿去对照证据，缺哪类点名哪类；
-        # 与 evidence_gap 分工——前者只在"法定类全无"时触发，这里逐类报）
+        # 3.66.55 改由注册表逐项判据判；与 evidence_gap 分工——前者只在
+        # "法定类全无"时触发，这里逐类报）。coverage 是同一判据的成表：
+        # 分项每行带状态与判据原文，不让下层再编一遍。
         "needs_missing": needs_missing,
         "needs_note": needs_note,
+        "coverage": coverage,
         "counts": {"total": len(ev), "statutory": len(statutory),
                    "practice": len(practice), "to_verify": len(to_verify),
                    "repealed": len(repealed), "pending": len(pending)},
@@ -1441,6 +1467,18 @@ def _print_answer(a: dict):
         for n in a["needs_missing"]:
             print(f"  · {n}")
         print(f"  {a.get('needs_note', '')}")
+    if a.get("coverage"):
+        import tax_coverage as COV
+        cov = a["coverage"]
+        dealt = [i for i in cov.get("分项", []) if i.get("状态") == COV.LACK]
+        if dealt:
+            _reg = COV.load()["题型"][cov["题型"]]
+            _where = {it["项"]: (it.get("去哪层取", ""), it.get("缺时动作", ""))
+                      for it in _reg["依据要件"]}
+            print(f"\n【缺的那几层·去哪儿补】")
+            for i in dealt:
+                w, act = _where.get(i["项"], ("", ""))
+                print(f"  · {i['项']}：{act or i['判据']}" + (f"（{w}）" if w else ""))
     if a.get("fetch_errors"):
         print(f"\n【取数失败】")
         for e in a["fetch_errors"][:5]:

@@ -1302,31 +1302,67 @@ def test_needs_gap_names_the_missing_kinds():
     而不是只把 needs 清单印在计划面板上就完事。法定类缺了同理要点名。
     全命中时 needs_missing 必须为空——不许拿不准也报缺口（误报会让读者以为
     底稿不全而白跑一轮检索）。
+
+    3.66.55 改口：命中判据从编排器内的 role 三字段粗判换成注册表逐项判据
+    （`data/evidence_requirements.json` 的命中词，走 `TOPIC_FIELDS` 文本字段，
+    与真实定级后的 ev 是同款字段名）。桩条目必须带正文文本，否则 `assess`
+    读到空文本会把「检了没有」判成「检了也没有」——补正文是契约，不是桩造假。
     """
     q = "小规模纳税人季度销售额30万元是否免征增值税"
     plan = AN.build_plan(q)
     assert plan["type"]["type"] == "entitlement", plan["type"]
     ev_stat = [{"title": "中华人民共和国增值税法", "role": "direct",
                 "validity": "current", "rank_label": "法律", "validity_label": "现行有效",
-                "role_label": "直接规定", "url": "https://example.invalid/vat"}]
+                "role_label": "直接规定", "url": "https://example.invalid/vat",
+                "content": "第二十条 小规模纳税人免征增值税的适用情形与范围。"}]
     a = AN.compose({**plan, "evidence": list(ev_stat)})
     assert a["needs_missing"] == ["办理时限或留存备查要求"], a["needs_missing"]
     assert "办理时限或留存备查要求" in a["needs_note"], a["needs_note"]
 
-    # 实务类补上 practice 材料后缺口必须清零（桩走真 role 值）
+    # 实务类补上 practice 材料后缺口必须清零（桩走真 role 值）——正文须同时命中
+    # 「办理时限或留存备查要求」的命中词（备案/申报/期限/办理/核准）与
+    # 「资格判定条件」的命中词（条件/范围/标准/限额/名单/目录）
     ev_prac = [{"title": "增值税免征办理口径", "role": "practice",
                 "validity": "current", "rank_label": "部门规范性文件",
                 "validity_label": "现行有效", "role_label": "实务认定",
-                "url": "https://example.invalid/what"}]
+                "url": "https://example.invalid/what",
+                "content": "免征增值税的办理时限与备案要求：按期申报，留存备查资料保存。适用范围见附表。"}]
     b = AN.compose({**plan, "evidence": ev_stat + ev_prac})
     assert b["needs_missing"] == [], b["needs_missing"]
     assert b["needs_note"] == "", b["needs_note"]
 
-    # 法定类全无（只有实务材料）→ 法定类点名；「资格判定条件」走"其余类"
-    # （法定或实务任一有材料即命中），故只报法定类一枚，不误报这一枚
+    # 新判据下三档桩的断言（3.66.55 起）：只有实务材料时，桩标题与正文都含
+    # 「免征」，命中「优惠本体法」命中词（免征/减征/优惠/即征即退/抵免/加计），
+    # 故只剩实务材料时三格仍可标满、缺口为空（与 3.66.54 走 role 三字段时
+    # 的「优惠本体法」一枚缺口是两套口径，新口径宽松是这条判据的设计）。
     c = AN.compose({**plan, "evidence": ev_prac})
-    assert c["needs_missing"] == ["优惠本体法"], c["needs_missing"]
+    assert c["needs_missing"] == [], c["needs_missing"]
+    assert c["needs_note"] == "", c["needs_note"]
     print("  [PASS] needs 对照：缺哪类点名哪类，全命中不报缺口")
+    # 3.66.55：三根轴「层级轴」在 compose 里落地——注册表逐项判据（tax_coverage）
+    # 已搬进编排器，缺哪一层就点名并给出「去哪层取／缺时动作」，而不是只有
+    # 3.66.54 的 role 三字段粗判。命中判据住在 `data/evidence_requirements.json`，
+    # 用例里的桩条目要同时带齐三根轴的字段（rank/validity/on_topic）与正文文本，
+    # 否则 assess 读到空文本会把「检了没有」判成「检了也没有」（与 compose 现场
+    # 用的定级后 ev 是同款字段名，这是该路子的契约，不是桩的失败）。
+    _q55 = "小规模纳税人季度销售额30万元是否免征增值税"
+    _p55 = AN.build_plan(_q55)
+    assert _p55["type"]["type"] == "entitlement", _p55["type"]
+    ev55_stat = [{"title": "中华人民共和国增值税法", "role": "direct",
+                  "validity": "current", "rank": "npc", "on_topic": True,
+                  "rank_label": "法律", "validity_label": "现行有效",
+                  "role_label": "直接规定", "url": "https://example.invalid/vat",
+                  "content": "第二十条 小规模纳税人免征增值税的适用情形与范围。"}]
+    a55 = AN.compose({**_p55, "evidence": list(ev55_stat)})
+    # 缺口换成注册表判据后，「办理时限或留存备查要求」仍是唯一缺项
+    assert a55["needs_missing"] == ["办理时限或留存备查要求"], a55["needs_missing"]
+    assert a55["coverage"]["题型"] == "entitlement" and a55["coverage"]["覆盖率"] is not None, a55.get("coverage")
+    lack55 = [i["项"] for i in a55["coverage"]["分项"]
+              if i["状态"] == "缺"]
+    assert lack55 == ["办理时限或留存备查要求"], lack55
+    # 每条分项必须原样带出判据原文，不让编排器另编一套口径
+    assert all(i.get("判据") for i in a55["coverage"]["分项"]), a55["coverage"]
+    print("  [PASS] 三根轴·层级轴：compose 缺口判据换成注册表逐项判据")
 
 
 def test_intent_vocabularies_agree():

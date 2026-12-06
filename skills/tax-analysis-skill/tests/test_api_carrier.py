@@ -125,7 +125,7 @@ class TestStatusCodesAreReal(unittest.TestCase):
 
 
 class TestRouteTableIsTheNativeOne(unittest.TestCase):
-    """45 枚路由、方法与路径逐条核，且都从 tax_server 登记。
+    """43 枚路由、方法与路径逐条核，且都从 tax_server 登记。
 
     3.64.4 起多出八条 `/ui*`（含一枚 `/static/htmx.min.js`），3.64.5 再加九条面板路由
     （`/ui/guide`·`/ui/guide/search`·`/ui/calc` 两法·`/ui/panel/close`·`/ui/wb`·
@@ -186,7 +186,7 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
         ("/ui/wb", ("GET",)),
         # 3.66.11：`/ui/wb/example` 与 `/ui/wb/blank-intake` 二枚孤儿 JSON 路由已撤——
         # 页面从不调它（示例正交由 `panels.example_body()` 服务端渲进面板），空白摄入
-        # 表格走 `/api/intake/blank`，二者再入路由表只会让「45 枚」虚高两枚。
+        # 表格走 `/api/intake/blank`；二者再入路由表只会让本表虚高两枚。
         ("/ui/wb/{step}", ("POST",)),
     }
 
@@ -203,7 +203,7 @@ class TestRouteTableIsTheNativeOne(unittest.TestCase):
                     continue
                 seen.add((route.path, (m,)))
         self.assertEqual(sorted(self.EXPECTED), sorted(seen),
-                         "路由表与 45 枚清单不符：多=%s 少=%s" % (
+                         "路由表与 43 枚清单不符：多=%s 少=%s" % (
                              sorted(seen - self.EXPECTED), sorted(self.EXPECTED - seen)))
 
     def test_the_panel_step_tables_point_at_real_handlers(self):

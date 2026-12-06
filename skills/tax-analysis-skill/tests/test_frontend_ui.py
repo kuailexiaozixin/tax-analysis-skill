@@ -1946,6 +1946,45 @@ class TestWbNotes(unittest.TestCase):
         self.assertIn("库内共 42 条", frag)
 
 
+class TestCarryEmptyCauses(unittest.TestCase):
+    """3.66.114：「把这一轮的依据带进来」的空档不要把「筛到 0 条」读成「没搜」。
+
+    三档成因与主结果面板 `ui.py:_empty_state`（3.66.9/3.66.10）同一口径：
+    取数失败／合法零命中／真没搜。此前 `carry_fragment` 只读 `_error` 与
+    `_fetch_failed`，合法零命中那档落到「先在页首搜一轮」——读者反复重搜。
+    """
+
+    def _frag(self, body):
+        from taxweb import ui_panels
+        return str(ui_panels.carry_fragment({"result": body}))
+
+    def test_legal_zero_hit_is_not_called_not_searched(self):
+        frag = self._frag({"_zero_hit": True,
+                           "_filter_note": "叠加收窄维度后命中 0 条",
+                           "results": []})
+        self.assertIn("命中 0 条", frag)
+        self.assertNotIn("先在页首搜一轮", frag,
+                         "合法零命中被读成「没搜」——读者会反复重搜")
+
+    def test_fetch_failed_is_not_called_zero_hit(self):
+        frag = self._frag({"_fetch_failed": "HTTP 500", "results": []})
+        self.assertIn("HTTP 500", frag)
+        self.assertIn("没取回来", frag)
+        self.assertNotIn("命中 0 条", frag,
+                         "取数失败被读成「命中 0 条」——把失败说成没有")
+
+    def test_nothing_at_all_still_says_search_first(self):
+        frag = self._frag({"results": []})
+        self.assertIn("先在页首搜一轮", frag)
+
+    def test_mutation_carry_empty_causes_collapsed_is_caught(self):
+        """源码字面断言：三档成因分流必须在场，退回单一 `_error` 档就报红。"""
+        src = (Path(__file__).resolve().parents[1] / "scripts" / "taxweb"
+               / "ui_panels.py").read_text("utf-8")
+        self.assertIn('_legal = (not _failed) and (', src,
+                      "carry_fragment 三档成因分流被删，空档又会被读成「没搜」")
+
+
 class TestGateRunsThisFile(unittest.TestCase):
     def test_listed_in_gate(self):
         text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")
@@ -1956,9 +1995,10 @@ class TestGateRunsThisFile(unittest.TestCase):
 if __name__ == "__main__":
     ok = 0
     for name, case in TESTS + [("面板成因句照抄", TestWbNotes),
+                                ("带进依据空档成因", TestCarryEmptyCauses),
                                 ("门禁登记", TestGateRunsThisFile)]:
         r = unittest.TextTestRunner(verbosity=1).run(
             unittest.TestLoader().loadTestsFromTestCase(case))
         ok += r.wasSuccessful()
-    print("结果：%d/%d 组通过" % (ok, len(TESTS) + 2))
-    sys.exit(0 if ok == len(TESTS) + 2 else 1)
+    print("结果：%d/%d 组通过" % (ok, len(TESTS) + 3))
+    sys.exit(0 if ok == len(TESTS) + 3 else 1)

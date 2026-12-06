@@ -701,11 +701,32 @@ def carry_fragment(body):
     body = (body or {}).get("result") or body or {}
     items = body.get("results") or body.get("items") or []
     if not items:
-        why = body.get("_error") or body.get("_fetch_failed") or ""
+        # 3.66.114：空档不要把「筛到 0 条」读成「没搜」。这一档有三种成因，判定
+        # 与主结果面板 `ui.py:_empty_state` 同一口径（3.66.9/3.66.10）：
+        #   ①`_error`／`_fetch_failed` —— 请求被拒或取数失败，条目一条都没有；
+        #   ②`_zero_hit` 或 `_filter_note`／`_empty_reason` —— 取到了、答案是 0 条；
+        #   ③都没有 —— 这一轮确实没带进依据。
+        # 三档话术各写各的：把 ① 说成「先在页首搜一轮」会让读者反复重搜，
+        # 把 ② 说成「没搜」会让读者以为检索根本没发出去。
+        _failed = body.get("_error") or body.get("_fetch_failed") or ""
+        _legal = (not _failed) and (
+            body.get("_zero_hit") or body.get("_filter_note")
+            or body.get("_empty_reason") or "")
+        why = _failed or (_legal if isinstance(_legal, str) else "")
+        if _failed:
+            head = "这一轮没取回来"
+            hint = "服务端原话：%s。这不是「库里没有」，是这一趟取数失败——" \
+                   "换一路源或稍后再试。" % esc(why)
+        elif _legal:
+            head = "这一轮取到了，但按当前条件命中 0 条"
+            hint = "%s。检索发出去了、库里这一批就是 0 条——放宽一维或换个说法再试，" \
+                   "把依据清单直接粘进下面的文本框也行。" % esc(why)
+        else:
+            head = "这一轮没带进依据"
+            hint = "先在页首搜一轮，或直接把依据清单粘进下面的文本框。"
         return Div(
-            H4("这一轮没带进依据"),
-            P("先在页首搜一轮，或直接把依据清单粘进下面的文本框。"
-              + (("服务端原话：%s" % esc(why)) if why else ""), cls="wb-k"),
+            H4(head),
+            P(hint, cls="wb-k"),
             cls="wb-pane on")
     rows = [{"title": x.get("title"), "url": x.get("url"),
              "document_number": x.get("document_number"),

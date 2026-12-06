@@ -154,10 +154,14 @@ class TestModalErrorIsAnHtmlFragment(unittest.TestCase):
     弹窗骨架（`GET /ui/modal`，标签条与「原文」按钮的 `hx-get` 目标）与官方解读／相关
     网页两页（`GET /ui/modal/interp|web`，标签条与省份下拉的 `hx-get` 目标）都是 htmx
     交换目标——缺参这一档若回 JSON 400，弹窗不更新、冻屏。与 3.66.8 主结果面板同口径：
-    原话进片段、状态码 200。`/ui/modal/ai` **GET** 的缺 id 400 保留——AI 标签对 article 档
-    不渲按钮（`ui.py` 的 `_tab_bar` 里那枚写死成说明 Span），唯一 hx 目标走合法参数；
-    **POST** `/ui/modal/ai`（AI 页真生成按钮的 `hx-post` 目标）缺 id 这一档 3.66.40 起
-    同样改 200 HTML 片段（那枚按钮就是生成按钮，缺 id 冻屏与其它三枚同型）。
+    原话进片段、状态码 200。**POST** `/ui/modal/ai`（AI 页真生成按钮的 `hx-post` 目标）
+    缺 id 这一档 3.66.40 起同样改 200 HTML 片段（那枚按钮就是生成按钮，缺 id 冻屏与
+    其它三枚同型）。**GET** `/ui/modal/ai` 缺 id 档初版保留 400，理由写成「article 档
+    不渲按钮、唯一 hx 目标走合法参数」——3.66.42 复核发现 NPC 条目的弹窗标签条上
+    「AI 解读」那枚是 `hx-get` 按钮（`ui.py` `_tab_bar` 只对 article 档写死说明 Span，
+    npc 档照常渲 Button），且 `_ident()` 在缺 id 时不带 id 键、其余四枚标签照常发，
+    所以点 AI 标签这一发就在 `_tab_href` 的 `"ai"` 那条上，冻屏真实存在；本批 GET
+    缺 id 改走 `_modal_error`，与 POST 同口径。
     """
 
     def setUp(self):
@@ -195,6 +199,19 @@ class TestModalErrorIsAnHtmlFragment(unittest.TestCase):
         """3.66.40：POST 生成按钮的目标是 `#uiModalCard`（hx-post），缺 id 冻屏同型。"""
         r = self.client.post("/ui/modal/ai", data={"question": "问一句"})
         self.assertEqual(r.status_code, 200, "POST 缺 id 4xx 冻屏：生成按钮的 hx-post 目标")
+        self.assertIn("text/html", r.headers.get("content-type", ""))
+        self.assertIn("NPC 条目要带 id", r.text, "服务端原话没进片段")
+
+    def test_get_ai_missing_id_is_also_html_not_json(self):
+        """3.66.42：GET 缺 id 档不是「手打 URL 才撞得到」——NPC 条目的弹窗标签条上「AI 解读」
+        那枚标签是 `hx-get` 按钮（`ui.py` `_tab_bar`：kind=="npc" 时 ai 不走说明 Span 分支），
+        `_ident()` 在缺 id 时不带 id 键、其余四枚标签照常发，所以点 AI 标签这一发就在
+        `_tab_href` 的 `"ai"` 那条上——错在 `_tab_bar` 的判定条件与本路由的判据不一致。
+        3.66.40 的 docstring 把 GET 这一档记成「article 档无 hx 目标」漏算了 npc 档；
+        本批改走 `_modal_error`，与 POST 缺 id 档同口径。
+        """
+        r = self.client.get("/ui/modal/ai")
+        self.assertEqual(r.status_code, 200, "GET 缺 id 4xx 冻屏：NPC 条目的 AI 标签是 hx-get 按钮")
         self.assertIn("text/html", r.headers.get("content-type", ""))
         self.assertIn("NPC 条目要带 id", r.text, "服务端原话没进片段")
 

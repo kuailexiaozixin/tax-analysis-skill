@@ -1641,7 +1641,7 @@ def ui_modal_ai(id: str = "", title: str = "", question: str = ""):
     from fastapi.responses import HTMLResponse
     from taxweb import ui
     if not id.strip():
-        return as_json({"error": "NPC 条目要带 id"}), 400
+        return _modal_error("NPC 条目要带 id")
     return HTMLResponse(ui.render(ui.modal_fragment(
         "npc", ident=id, title=title, tab="ai", question=question)),
         media_type="text/html; charset=utf-8", headers=_NO_STORE)

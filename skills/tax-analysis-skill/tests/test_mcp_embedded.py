@@ -450,6 +450,25 @@ def test_unknown_tool_is_a_tool_error():
 
 # ── 门禁 ────────────────────────────────────────────────────────────────────
 
+def test_search_tax_policies_docstring_discloses_dedup_keys():
+    """3.66.119：MCP 工具 docstring 要告诉调用方 meta 里那两枚去重键。
+
+    taxmcp 调用方是 LLM 生成的工具，docstring 是它唯一的取数说明书。
+    3.66.118 起 service 层 meta 收了 dedup_dropped/dedup_before，但
+    search_tax_policies 的 docstring 没写这两枚键、也没说「各源之和与
+    total 对不上先看差值」——调用方读不到就不会想到是去重，会把数错
+    读成程序在编。
+    """
+    src = SERVER.read_text(encoding="utf-8")
+    m = re.search(r"def search_tax_policies\(.*?\n    \"\"\"(.*?)\"\"\"", src, re.S)
+    assert m, "找不到 search_tax_policies docstring"
+    doc = m.group(1)
+    assert "dedup_dropped" in doc, "docstring 没提 dedup_dropped"
+    assert "dedup_before" in doc, "docstring 没提 dedup_before"
+    assert "各源之和与 total 对不上" in doc, "docstring 没说差值判据"
+    assert "Jaccard" in doc, "docstring 没说去重判据"
+
+
 def test_listed_in_the_offline_gate():
     text = (ROOT / "tests" / "run_all.py").read_text(encoding="utf-8")
     assert "test_mcp_embedded.py" in text
@@ -483,6 +502,7 @@ TESTS = [
     test_read_law_maps_not_found_to_tool_error,
     test_analyze_forwards_the_switches,
     test_unknown_tool_is_a_tool_error,
+    test_search_tax_policies_docstring_discloses_dedup_keys,
     test_listed_in_the_offline_gate,
 ]
 

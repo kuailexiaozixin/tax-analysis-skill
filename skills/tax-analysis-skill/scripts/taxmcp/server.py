@@ -171,6 +171,10 @@ def search_tax_policies(
     取数失败，不等于该源没有内容；写答案时要写明这个缺口。
     多源聚合是每源各取 size 条后合并，没有页码维度；要翻页请把 sources
     限定为 ["npc"]，否则 page>1 会报 page_not_supported。
+    聚合层还会按标题字符三元 Jaccard（默认阈值 0.7）合并近重复，meta 里
+    dedup_before 是合并前的条数、dedup_dropped 是被合并掉的条数——
+    total 是合并后的数，拿 source_summary 各源之和与 total 对不上时先看
+    这两枚差值，别当成程序数错。
     """
     return _call(
         tax_service.search,

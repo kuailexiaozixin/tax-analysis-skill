@@ -286,6 +286,13 @@ def search(query: str, *, sources: list[str] | None = None, size: int = 10,
         # 3.66.60：聚合层把 NPC 那一路的 _total_note 收成 npc_total_note
         # （tax_aggregator.py L1017），CLI 与 UI 各消费一枚。
         "npc_total_note": raw.get("npc_total_note", ""),
+        # 3.66.118：聚合层按标题字符三元 Jaccard 去重（默认 0.7），`dedup_dropped`
+        # 是被合并掉的条数、`dedup_before` 是合并前的条数。Web UI 直连
+        # `aggregate_search`、自己印了这枚读数（ui.py meta_rows），但 service 层
+        # 一直没收进 meta——走 service 的消费者（CLI、taxapi、taxmcp）读不到
+        # 「六源取回 M 条、合并后 N 条」的差值，只能当成数错。
+        "dedup_dropped": int(raw.get("dedup_dropped") or 0),
+        "dedup_before": int(raw.get("dedup_before") or 0),
     }
     return {
         "query": query, "page": 1, "page_size": size,

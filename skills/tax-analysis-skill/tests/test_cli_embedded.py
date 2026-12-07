@@ -327,6 +327,56 @@ def test_search_omits_npc_total_note_when_absent():
     assert "NPC 总数口径" not in r.output, r.output
 
 
+def test_search_prints_dedup_dropped_when_merged():
+    """3.66.118：聚合去重吃掉的条数（dedup_dropped）要进 CLI 回显。
+
+    界面那一路早就印了（ui.py meta_rows「标题近重复合并了 N 条」），CLI 这
+    一路原先只印各源取回数——读者拿「来源：npc 3｜chinatax 4」之和与 total
+    对不上，去重吃掉的差值不说，只能读成程序在编数。
+    """
+    fake = {
+        "query": "增值税", "page": 1, "page_size": 10, "total": 6,
+        "has_next": False,
+        "items": [{"id": "x", "title": "增值税暂行条例", "_source": "npc"}],
+        "meta": {"source_summary": {"npc": 3, "chinatax": 4}, "errors": {},
+                 "gaps": [], "dedup_dropped": 3, "dedup_before": 9},
+    }
+    with mock.patch.object(CLI_APP.tax_service, "search", return_value=fake):
+        r = invoke("search", "增值税")
+    assert r.exit_code == 0, r.output
+    assert "标题近重复合并了 3 条" in r.output, r.output
+    assert "阈值 0.7" in r.output, r.output
+
+
+def test_search_omits_dedup_dropped_when_nothing_merged():
+    """一枚都没合并时（dedup_dropped=0）不印那行——不印「合并了 0 条」的噪音。"""
+    fake = {
+        "query": "增值税", "page": 1, "page_size": 10, "total": 2,
+        "has_next": False,
+        "items": [{"id": "x", "title": "增值税暂行条例"}],
+        "meta": {"source_summary": {"npc": 2}, "errors": {}, "gaps": [],
+                 "dedup_dropped": 0, "dedup_before": 2},
+    }
+    with mock.patch.object(CLI_APP.tax_service, "search", return_value=fake):
+        r = invoke("search", "增值税")
+    assert r.exit_code == 0, r.output
+    assert "标题近重复合并" not in r.output, r.output
+
+
+def test_mutation_dedup_dropped_not_carried_from_aggregate_is_caught():
+    """变异自检：聚合层收了、service 层没收 ⇒ 这枚尺必须红。
+
+    3.66.118 真正的漏点不在 CLI 渲染，而在 tax_service.search 的 meta 里没
+    收 `dedup_dropped`（Web UI 直连 aggregate_search 所以看得见）。把 service
+    层那两行搬读摘掉，本枚尺断的「CLI 回显含合并句」就取数不到。
+    """
+    svc = (ROOT / "scripts" / "service" / "tax_service.py").read_text(encoding="utf-8")
+    assert 'raw.get("dedup_dropped")' in svc, "service 层必须把聚合层的去重条数收进 meta"
+    cli = CLI.read_text(encoding="utf-8")
+    assert 'meta.get("dedup_dropped")' in cli, "CLI 必须读这枚键"
+    assert "标题近重复合并了" in cli, "措辞与界面同一句"
+
+
 def test_engine_renderers_are_reused_not_duplicated():
     """cases/paper/ledger/inspect/intake/control 用引擎自带的 render。
 
@@ -379,6 +429,9 @@ TESTS = [
     test_search_says_zero_is_not_absence,
     test_search_prints_npc_total_note_when_present,
     test_search_omits_npc_total_note_when_absent,
+    test_search_prints_dedup_dropped_when_merged,
+    test_search_omits_dedup_dropped_when_nothing_merged,
+    test_mutation_dedup_dropped_not_carried_from_aggregate_is_caught,
     test_engine_renderers_are_reused_not_duplicated,
     test_no_hardcoded_absolute_paths_in_cli,
     test_listed_in_the_offline_gate,

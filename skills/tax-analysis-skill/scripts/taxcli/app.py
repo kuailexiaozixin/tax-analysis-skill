@@ -256,6 +256,13 @@ def _render_search(d: dict) -> str:
     # 读者不用拿 total 与 source_total 两个数反推哪枚属于哪一档。
     if meta.get("npc_total_note"):
         lines.append(f"NPC 总数口径：{meta['npc_total_note']}")
+    # 3.66.118：聚合层按标题字符三元 Jaccard 去重（默认 0.7），`dedup_dropped`
+    # 是被合并掉的条数。Web UI 那一路已印（ui.py meta_rows），CLI 这一路原先
+    # 只印「来源：npc 3｜chinatax 4」这类各源取回数，读者拿各源之和与 total
+    # 对不上（去重吃掉的差值不说），会把「对不上数」读成程序在编数。
+    _dd = meta.get("dedup_dropped") or 0
+    if _dd:
+        lines.append(f"标题近重复合并了 {_dd} 条（阈值 0.7，按字符三元 Jaccard 判）")
     gaps = meta.get("gaps") or []
     for gap in gaps:
         lines.append(f"缺口：{gap}")

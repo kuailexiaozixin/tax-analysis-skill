@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""证据覆盖率注册表与 `scripts/engines/tax_coverage.py` 的离线用例。不联网、不调模型。
+"""证据覆盖率注册表与 `scripts/engines/tax_coverage.py` 的本地用例。不调模型。
 
 这层要证明的是一句话：**"依据够不够"从人给的一句话，变成能从表推导的数**。
 所以用例分五组，各组盯的失效路径不同：
@@ -351,7 +351,7 @@ class TestEvalScorerReadsTheTable(unittest.TestCase):
         self.assertEqual(len(out["必备依据"]), 2)
 
     def test_offline_run_reports_requirements_as_to_verify(self):
-        """离线没检依据：这三项记待核，绝不记缺——记缺就成了"这类题不需要依据"。"""
+        """本地没检依据：这三项记待核，绝不记缺——记缺就成了"这类题不需要依据"。"""
         out = self._score("2024年某公司销售额30万元，缴多少增值税")
         self.assertEqual(len(out["待核"]), 4)          # 3 项依据 + 1 项展开算式
         self.assertTrue(all(not i.startswith("前提：") for i in out["待核"]))

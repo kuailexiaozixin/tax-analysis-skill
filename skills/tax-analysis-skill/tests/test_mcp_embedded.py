@@ -255,7 +255,7 @@ def test_prompt_tells_the_caller_not_to_invent_rules():
     assert "不得补写未检索到的规定" in text
 
 
-# ── 离线工具 ────────────────────────────────────────────────────────────────
+# ── 本地工具 ────────────────────────────────────────────────────────────────
 
 def test_health_tool_reports_engine_root_and_counts():
     data = call_tool("engine_health").data
@@ -301,12 +301,12 @@ def test_blank_intake_form_round_trips_through_intake():
 
 
 def test_checkup_tool_runs_the_orchestrator_offline():
-    """整体体检编排器成了工具：只排序与报缺，离线，不判风险、不折总分。"""
+    """整体体检编排器成了工具：只排序与报缺，本地，不判风险、不折总分。"""
     data = call_tool("run_risk_checkup", {
         "manifest": {"target": {"year": 2025, "entity": "某公司"},
                      "materials": {"contracts": [{"id": "C1"}]}}}).data
     assert [s["module"] for s in data["steps"]] == \
-        ["tax_intake", "tax_ledger", "tax_inspect", "tax_control"], data["steps"]
+        ["tax_intake", "tax_ledger", "tax_invoice", "tax_inspect", "tax_control"], data["steps"]
     assert data["checkpoint_required"] is True and data["disclaimer_required"] is True
     assert any(p["module"] == "tax_control" for p in data["pending"]), data["pending"]
 

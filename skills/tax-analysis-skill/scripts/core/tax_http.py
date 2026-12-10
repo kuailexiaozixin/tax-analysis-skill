@@ -178,8 +178,8 @@ class SerialGate:
 # 报成取不到。现在退避与次数在这一层定一份，站点自己的形状（闸、节流间隔、
 # 挑战页判据）仍留在调用点，用 `retry` 与 `backoff` 两个参数接进来。
 DEFAULT_ATTEMPTS = 3        # 同一件事最多发三次（首次 + 两次重试）
-#: 线性退避的基数：第 i 次失败后等 `基数 × i` 秒。读环境变量是为了让离线门禁
-#: 不必真等 4.5 秒（`tests/run_all.py` 给离线组置 0）；取用时读，用例里改了立刻生效。
+#: 线性退避的基数：第 i 次失败后等 `基数 × i` 秒。读环境变量是为了让本地门禁
+#: 不必真等 4.5 秒（`tests/run_all.py` 给本地组置 0）；取用时读，用例里改了立刻生效。
 BACKOFF_BASE = float(os.getenv("TAX_HTTP_BACKOFF", "1.5"))
 TLS_STREAK_LIMIT = 2        # 同一 host 连续两次 TLS 握手失败即判该通道不可用
 
@@ -315,7 +315,7 @@ def _retryable_status(value) -> str:
 def _wait_seconds(backoff, nth: int, value) -> float:
     """退避时长：数字按 `基数 × 第几次` 线性算，函数交给调用方定（NPC 用 2 的幂）。
 
-    None 表示用模块常量 `BACKOFF_BASE`，且在取用时才读——离线门禁把它设成 0，
+    None 表示用模块常量 `BACKOFF_BASE`，且在取用时才读——本地门禁把它设成 0，
     用例就不会为一次打桩的失败真等一秒半。
     """
     if callable(backoff):
@@ -425,7 +425,7 @@ def get(url: str, *, headers: dict, timeout: float, verify: bool,
     """GET 的简写，参数含义与 request() 完全一致。
 
     内部走 requests.get，而不是 request("GET", ...)。两者在 requests 里本就
-    等价，但 tax_detail / tax_fgk 原来的调用点用的就是 requests.get，离线用例
+    等价，但 tax_detail / tax_fgk 原来的调用点用的就是 requests.get，本地用例
     里对 requests.get 打的桩因此不必跟着改（改了桩点等于把测试和实现绑死）。
     """
     return requests.get(url, headers=headers, timeout=timeout,

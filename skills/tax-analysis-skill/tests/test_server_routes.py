@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""服务端路由用例（taxweb 载体，26 条路由原生登记）。全部打桩上游，不联网。
+"""服务端路由用例（taxweb 载体，26 条路由原生登记）。全部打桩上游。
 
 tax_server.py 是前端唯一的后端，26 个路由注册（`/api/calc` 的 GET 与 POST 各一条）
 需要接口级测试钉住契约——
@@ -1238,7 +1238,7 @@ class TestCalcRoutes(_RouteCase):
     界面新增的「算式展开」面板是 tax_calc.py 的入口（引擎原先只在命令行里）。这一组
     钉三件事：清单不许在路由里手写第二份（手写那份会漏掉后来加进骨架的参数，界面上
     就成了"算出缺参数却没有地方能填"）；请求体里多给的参数名不许进求值命名空间；
-    参数写法导致的报错一律 400 并带回引擎原话。全程离线，不联网、不碰模型闸门。
+    参数写法导致的报错一律 400 并带回引擎原话。确定性执行、不碰模型闸门。
     """
 
     calc = tax_server.tax_calc
@@ -1344,7 +1344,7 @@ class TestCalcRoutes(_RouteCase):
         self.assertEqual(["税率"], r.json()["无来源参数"])
 
     def test_post_never_leaves_the_process(self):
-        """这一路纯本地求值：一次对外连接都不许发生。
+        """这一路按参数求值：一次对外连接都不许发生。
 
         界面点「展开算式」不该产生任何对外请求，也不该碰付费闸门
         （/api/health 报的 paid_llm.enabled 与这一路无关）。
@@ -1352,7 +1352,7 @@ class TestCalcRoutes(_RouteCase):
         3.63.0 起服务跑在 ASGI 上，测试客户端要在本机端口上起一台服务器
         （asyncio 事件循环自己还要 socketpair），所以不能把
         `socket.socket` 整枚钉死——那会连测试通道一起打断。换成仓库自带
-        的离线闸门并放行回环：出本机的连接与域名解析照样当场翻脸。
+        的请求守卫并放行回环：出本机的连接与域名解析照样当场翻脸。
         """
         with assert_offline(allow_local=True):
             r = self._post({"骨架": "从价计征", "参数": {"计税依据": 100, "税率": 0.04}})
@@ -1744,7 +1744,7 @@ class TestPaperRoute(_RouteCase):
 
 
 class TestInspectionToolRoutes(_RouteCase):
-    """账套／稽查／受理／对账／内控五组检查工具：全部离线，坏输入 400。"""
+    """账套／稽查／受理／对账／内控五组检查工具：全部打桩执行，坏输入 400。"""
 
     LEDGER = {"行": [
         {"行号": 1, "科目": "管理费用—业务招待费", "金额": 380000,
@@ -1894,7 +1894,7 @@ class TestFrontendSourceVocabulary(unittest.TestCase):
     「解 JS 常量」换成「读 Python 常量＋源码扫描」：词表内容与后端一致、渲染函数
     都从词表取、词表之外不许长第二份。fgk 是 chinatax 那条链路换源后落到的一层，
     它在 `SEARCH_SOURCES` 里但不在 `DEFAULT_SOURCES` 里，所以单独断言。
-    全离线，不启服务、不联网。
+    确定性执行，不启服务。
     """
 
     @classmethod

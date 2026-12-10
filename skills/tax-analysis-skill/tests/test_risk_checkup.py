@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""整体体检编排（`subskills/tax-risk/scripts/checkup.py`）的形状尺（3.63.2 起，离线，不联网）。
+"""整体体检编排（`subskills/tax-risk/scripts/checkup.py`）的形状尺（3.63.2 起，本地）。
 
 `checkup.py` 只串既有四引擎，不新增判据：它读一份材料清单，说这四块里哪些现在能跑、
 哪些要先把材料或参数补回来、每块的落点是哪一节。它一旦能自己下结论，就成了第五种
@@ -9,7 +9,7 @@
   1. 四块齐全地列出，缺一块就是编排线断了；空材料时四块全部不适用而不是报错退出；
   2. 不许出现「无风险／通过／正常」这三个词——出现就等于替读者下了结论；
   3. 输出里的数字只许是年份、「第 N 条」红线引用与步序；出现别的数字就是折合了分数；
-  4. 不联网、不写盘、不碰付费模型：源码里没有那些 import，也没有 'w' 模式的 open；
+  4. 不写盘、不碰付费模型：源码里没有那些 import，也没有 'w' 模式的 open；
   5. 材料项认不出来要报错，不许默默忽略（默默忽略会让一份打错字的清单看起来像空清单）；
   6. 「无诊断就没有处方」这条既有红线要在整改块的落点说明里逐字留着。
 
@@ -31,8 +31,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "subskills" / "tax-risk" / "scripts"
 CHECKUP = SCRIPTS / "checkup.py"
 
-MODULES = ("tax_intake", "tax_ledger", "tax_inspect", "tax_control")
-MATERIALS = ("contracts", "ledger_rows", "ledger_params",
+MODULES = ("tax_intake", "tax_ledger", "tax_invoice", "tax_inspect", "tax_control")
+MATERIALS = ("contracts", "ledger_rows", "ledger_params", "invoice_files",
              "inspection_domains", "inspection_answers", "prior_diagnosis")
 TOP_KEYS = {"target", "steps", "pending", "checkpoint_required", "disclaimer_required"}
 FORBIDDEN = ("无风险", "通过", "正常")
@@ -244,8 +244,8 @@ class TestFlagsAndErrors(unittest.TestCase):
         p = run("--schema")
         s = json.loads(p.stdout)
         self.assertIn("materials", s)
-        for k in ("contracts", "ledger_rows", "ledger_params", "inspection_domains",
-                  "inspection_answers", "prior_diagnosis"):
+        for k in ("contracts", "ledger_rows", "ledger_params", "invoice_files",
+                  "inspection_domains", "inspection_answers", "prior_diagnosis"):
             self.assertIn(k, json.dumps(s, ensure_ascii=False), f"schema 没自述 {k}")
 
     def test_unknown_material_key_is_an_error(self):

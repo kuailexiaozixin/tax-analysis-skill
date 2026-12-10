@@ -151,7 +151,7 @@ def _opt_text(value, name: str) -> str:
 
 
 def health() -> dict:
-    """不联网的健康检查：只报本进程能读到的注册表规模与引擎根。"""
+    """的健康检查：只报本进程能读到的注册表规模与引擎根。"""
     root, _ = _require_ready()
     available = set(template_index())
     return {
@@ -165,7 +165,7 @@ def health() -> dict:
 
 
 def classify(question: str, max_probes: int = 3) -> dict:
-    """① 判型 + 前提缺口 + 探针；纯离线。"""
+    """① 判型 + 前提缺口 + 探针。"""
     q = _text(question, "question")
     max_probes = _int_in(max_probes, "max_probes", 1, 10)
     return tax_analyze.analyze(q, max_probes=max_probes)
@@ -474,7 +474,7 @@ def web_related(bbbs_id: str, keyword: str = "") -> dict:
 
 
 def analyze_plan(question: str) -> dict:
-    """⑥ 之前的检索计划；不联网。"""
+    """⑥ 之前的检索计划；。"""
     q = _text(question, "question")
     return tax_answer.build_plan(q)
 
@@ -677,9 +677,9 @@ def reconcile(document: dict, confirmed: list[str] | None = None,
 
 
 def checkup(manifest: dict) -> dict:
-    """整体体检编排（子技能编排器，离线）：读材料清单，排出四块能跑的顺序与缺什么。
+    """整体体检编排（子技能编排器，本地）：读材料清单，排出四块能跑的顺序与缺什么。
 
-    只排序与报缺，**不判风险、不折总分、不联网**——判风险的是四引擎，判型的是
+    只排序与报缺，**不判风险、不折总分**——判风险的是四引擎，判型的是
     tax_analyze。manifest 顶层有 target（可选）与 materials（必需，给几类就跑几块）。
     """
     if not isinstance(manifest, dict):
@@ -694,7 +694,7 @@ def checkup(manifest: dict) -> dict:
 
 
 def checkup_schema() -> dict:
-    """体检材料清单的结构（离线）：不知道 manifest 怎么写时先看这一份。"""
+    """体检材料清单的结构（本地）：不知道 manifest 怎么写时先看这一份。"""
     import checkup
     return checkup.SCHEMA
 

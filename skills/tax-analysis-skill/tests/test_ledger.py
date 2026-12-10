@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""账套巡检模块 `subskills/tax-risk/scripts/tax_ledger.py` 的离线用例。不联网、不调模型。
+"""账套巡检模块 `subskills/tax-risk/scripts/tax_ledger.py` 的本地用例。不调模型。
 
 守的是七类失效路径，`validate()` 的每一处判据都配一次"把注册表改坏"的自检：
 改坏了却不报红，就是用例空了。
 
 1. **注册表的形状与词汇同源**：`_说明` 里那九张取值名字清单加上『不许出现数字的格子』
-   共十处逐处等于代码常量；六条规则的
+   共十处逐处等于代码常量；各条规则的
    代号、层、取数与判据都钉得住；注册表自称"谁在读"的那几份文件必须存在。
 2. **骨架零数字**：算式、判据、取数、子集、账套字段、参数名与检索词、两张算子词表里
    出现任何数字，载入即报错；注册表少报一格也要报错；代码侧走同一判据
@@ -14,7 +14,7 @@
    参数、取数、中间量、账套字段四类名字互不相交。
 4. **两条红线与词汇不另立**：建议与查什么沿用 `tax_inspect` 那两份词表，四态引
    `tax_coverage.STATES`，缺口类型与动作引 `tax_inspect`——本层不建第二套。
-5. **六种已知答案**：每条规则带的差额都按手算核对，命中行与通过行数逐个对上。
+5. **已知答案**：每条规则带的差额都按手算核对，命中行与通过行数逐个对上。
 6. **判不动与"通过"是两件事**：三种成因各接各的动作与状态；空串与整格不给都算没交，
    数值零算交了零；缺记录不写成未发生；筛掉的范围与没判动的行都留名。
 7. **输出不越红线**：渲染全文不含预测检查结果的措辞；改动历史事实那类动作禁在建议格
@@ -134,20 +134,23 @@ def mutate(fn):
 
 
 class TestRegistryShape(unittest.TestCase):
-    """六条规则、四层检查，每一格都带齐"判得动"所需的来源。"""
+    """十一条规则、四层检查，每一格都带齐"判得动"所需的来源。"""
 
-    def test_mvp_six_rules_are_the_named_list(self):
+    def test_eleven_rules_are_the_named_list(self):
         self.assertEqual(sorted(BY_CODE),
-                         ["ENT01", "RD01", "VAT01", "VAT02", "VAT03", "VAT04"])
+                         ["ENT01", "RD01", "VAT01", "VAT02", "VAT03", "VAT04",
+                          "VAT05", "VAT06", "VAT07", "VAT08", "VAT09"])
         self.assertEqual({c: BY_CODE[c]["层"] for c in BY_CODE},
                          {"ENT01": "cross_row", "RD01": "cross_row", "VAT01": "row",
-                          "VAT02": "row", "VAT03": "row", "VAT04": "cross_row"})
+                          "VAT02": "row", "VAT03": "row", "VAT04": "cross_row",
+                          "VAT05": "calc", "VAT06": "cross_row", "VAT07": "cross_row",
+                          "VAT08": "calc", "VAT09": "cross_row"})
 
     def test_layer_distribution_is_what_list_prints(self):
         dist = {k: sum(1 for r in REG["规则"] if r["层"] == k)
                 for k in tax_ledger.CHECK_LAYERS}
-        self.assertEqual(dist, {"row": 3, "calc": 0, "cross_row": 3, "global": 0},
-                         "四层里只落了两层；另两层引擎实现了但表里没有，--list 要把零一起打出来")
+        self.assertEqual(dist, {"row": 3, "calc": 2, "cross_row": 6, "global": 0},
+                         "四层里落了三层；global 引擎实现了但表里没有，--list 要把零一起打出来")
 
     def test_every_rule_carries_the_fifteen_fields(self):
         for rule in REG["规则"]:
@@ -174,7 +177,7 @@ class TestRegistryShape(unittest.TestCase):
                               f"{rule['代号']} 的子集「{name}」筛的列没声明")
 
     def test_pinned_aggregates_and_criteria(self):
-        """六条规则比哪两个数是设计里定下的，换掉要有人签字而不是顺手改。"""
+        """十一条规则比哪两个数是设计里定下的，换掉要有人签字而不是顺手改。"""
         self.assertEqual(BY_CODE["ENT01"]["取数"],
                          {"账面发生额": "合计:金额|招待费行",
                           "账载扣除额": "合计:税前扣除额|招待费行",
@@ -563,7 +566,7 @@ class TestWhatCountsAsProvided(unittest.TestCase):
         self.assertIn("不是可算的数值", got["判不动行"][0]["原因"])
 
 
-class TestSixKnownAnswers(unittest.TestCase):
+class TestKnownAnswers(unittest.TestCase):
     def test_ent01_lower_of_two_limits(self):
         detail = entry_of("ENT01")["明细"]
         self.assertIn("发生额口径扣除 = 380000.00 × 0.6 = 228000.00", detail)
@@ -737,16 +740,16 @@ class TestCoverageIsHonest(unittest.TestCase):
     def test_full_run_says_how_many_were_judged(self):
         out = run()
         self.assertEqual(out["覆盖"]["状态"], tax_ledger.COVERAGE_COMPLETE)
-        self.assertIn("6 条判得动，0 条整条没执行", out["覆盖"]["说明"])
+        self.assertIn("6 条判得动，5 条整条没执行", out["覆盖"]["说明"])
 
     def test_stalled_rules_are_counted_separately_from_judged_ones(self):
         out = run(values=params(drop=("简易计税范围", "加计抵减比例")))
-        self.assertIn("2 条整条没执行（参数未回填）", out["覆盖"]["说明"])
+        self.assertIn("7 条整条没执行（参数未回填）", out["覆盖"]["说明"])
 
     def test_filtered_run_marks_partial_and_lists_the_rest(self):
         out = run(codes=("RD01",))
         self.assertEqual(out["覆盖"]["状态"], tax_ledger.COVERAGE_PARTIAL)
-        self.assertEqual(len(out["覆盖"]["未巡检规则"]), 5)
+        self.assertEqual(len(out["覆盖"]["未巡检规则"]), 10)
         self.assertTrue(all(x["状态"] == tax_ledger.NA for x in out["覆盖"]["未巡检规则"]))
 
     def test_zero_rules_selected_says_filtered_empty_not_finished(self):
@@ -757,10 +760,10 @@ class TestCoverageIsHonest(unittest.TestCase):
 
     def test_unknown_code_is_rejected_with_the_value_domain(self):
         with self.assertRaises(ValueError) as ctx:
-            run(codes=("VAT09",))
+            run(codes=("VAT99",))
         self.assertIn("VAT01", str(ctx.exception))
 
-    def test_no_hits_still_says_this_only_covers_those_six_checks(self):
+    def test_no_hits_still_says_this_only_covers_these_checks(self):
         clean = {"行": [LEDGER["行"][1], dict(LEDGER["行"][2]), dict(LEDGER["行"][7])]}
         out = run(ledger=clean)
         self.assertEqual(len(out["风险条目"]), 0)
@@ -786,7 +789,7 @@ class TestCoverageIsHonest(unittest.TestCase):
 
     def test_gaps_are_counted_by_class_not_merged_into_a_total(self):
         out = run(values=params(drop=("简易计税范围",)))
-        self.assertEqual(out["缺口统计"]["政策口径不清"], 1)
+        self.assertEqual(out["缺口统计"]["政策口径不清"], 6)
         self.assertEqual(out["缺口统计"]["缺材料"], 0)
 
     def test_unused_ledger_columns_are_listed_separately(self):
@@ -851,7 +854,7 @@ class TestRender(unittest.TestCase):
 
     def test_render_prints_the_boundary_and_the_gap_counts(self):
         text = tax_ledger.render(run())
-        self.assertIn("缺口统计：缺材料 0｜政策口径不清 0", text)
+        self.assertIn("缺口统计：缺材料 0｜政策口径不清 5", text)
         self.assertIn("本层按注册表的判据比账上的数", text)
 
 
@@ -876,15 +879,16 @@ class TestCli(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         for code in BY_CODE:
             self.assertIn(code, r.stdout)
-        self.assertIn("规则共 6 条", r.stdout)
-        self.assertIn("calc 0", r.stdout)
+        self.assertIn("规则共 11 条", r.stdout)
+        self.assertIn("calc 2", r.stdout)
+        self.assertIn("global 0", r.stdout)
         self.assertIn("待检回参数", r.stdout)
 
     def test_pending_is_the_worklist_for_step_three(self):
         r = self.cli("--pending")
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
-        self.assertEqual(got["待检回参数数"], 11)
+        self.assertEqual(got["待检回参数数"], 21)
         self.assertTrue(all(x["检索词"] and x["law_hint"] for x in got["参数"]))
         self.assertIn("回填形态", got["参数"][0])
 
@@ -892,7 +896,7 @@ class TestCli(unittest.TestCase):
         led, par = self._files()
         try:
             r = self.cli("--ledger", led, "--params", par, "--pending")
-            self.assertEqual(json.loads(r.stdout)["待检回参数数"], 0)
+            self.assertEqual(json.loads(r.stdout)["待检回参数数"], 10)
         finally:
             Path(led).unlink()
             Path(par).unlink()
@@ -938,7 +942,7 @@ class TestCli(unittest.TestCase):
     def test_unknown_rule_code_exits_two_with_the_list(self):
         led, par = self._files()
         try:
-            r = self.cli("--ledger", led, "--params", par, "--rule", "VAT09")
+            r = self.cli("--ledger", led, "--params", par, "--rule", "VAT99")
             self.assertEqual(r.returncode, 2)
             self.assertIn("VAT01", r.stdout)
         finally:
@@ -1021,12 +1025,12 @@ class TestDocsShareTheImplementation(unittest.TestCase):
             self.assertTrue(Path(rel).suffix, f"{rel} 不像路径")
 
     def test_registry_names_the_layers_it_does_not_fill(self):
-        self.assertIn("calc 与 global", REG["_说明"]["本表覆盖的层"])
+        self.assertIn("global 层引擎已实现", REG["_说明"]["本表覆盖的层"])
 
     def test_gate_actually_runs_this_file(self):
         """门禁里点名本文件——写了用例却没进门禁，等于没写。
 
-        离线组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
+        本地组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
         """
         sys.path.insert(0, str(ROOT / "tests"))
         import run_all
@@ -1034,8 +1038,113 @@ class TestDocsShareTheImplementation(unittest.TestCase):
                           for _name, cmd in run_all.OFFLINE_GROUP
                           if not callable(cmd))
         self.assertIn("test_ledger.py", listed,
-                      "tests/run_all.py 的离线组没点名 test_ledger.py，"
+                      "tests/run_all.py 的本地组没点名 test_ledger.py，"
                       "这一整份用例一次都不会跑")
+
+
+
+#: 进销项五条规则的取数样例：阈值都带来源，头部家数由发票清单巡检那个参数算出。
+INVOICE_PARAMS = {
+    "行业税负预警下限": [0.02, "http://f/vat-burden"],
+    "进项方向词": [["进项"], "http://f/direction"],
+    "销项方向词": [["销项"], "http://f/direction"],
+    "进销背离关注额": [100000, "http://f/deviation"],
+    "红冲识别词": [["红冲"], "http://f/red"],
+    "正常标识词": [["正常"], "http://f/red"],
+    "红冲率预警阈值": [0.1, "http://f/red-limit"],
+    "集中度预警阈值": [0.5, "http://f/concentration"],
+    "关联方名称线索": [["关联"], "http://f/related"],
+    "关联方占比预警阈值": [0.2, "http://f/related-limit"],
+}
+
+#: 发票统计摊平成的账套行：每行只带那一件事要读的列。
+INVOICE_LEDGER = {"行": [
+    {"行号": 1, "应纳税额": 30000, "不含税销售额": 2000000},
+    {"行号": 2, "应纳税额": 20000, "不含税销售额": 1000000},
+    {"行号": 3, "方向": "进项", "税额": 300000},
+    {"行号": 4, "方向": "销项", "税额": 100000},
+    {"行号": 5, "红冲标识": "红冲", "金额": 50000},
+    {"行号": 6, "红冲标识": "正常", "金额": 400000},
+    {"行号": 7, "头部供应商金额": 600000, "采购总额": 1000000},
+    {"行号": 8, "客商名称": "甲公司关联方", "金额": 300000},
+    {"行号": 9, "客商名称": "乙公司", "金额": 700000},
+]}
+
+
+def invoice_params(drop=()):
+    """把阈值工作清单与原有六条的参数合起来造回填表；drop 的那几格没有来源。"""
+    src = dict(PARAMS)
+    src.update(INVOICE_PARAMS)
+    return tax_ledger._norm_params({
+        k: {"值": v[0], "来源": "" if k in drop else v[1]} for k, v in src.items()})
+
+
+class TestInvoiceLayerRules(unittest.TestCase):
+    """新增五条进销项规则：参数齐了真能判，阈值与家数都不住在这一层。"""
+
+    def test_every_new_rule_declares_sourced_parameters(self):
+        codes = ("VAT05", "VAT06", "VAT07", "VAT08", "VAT09")
+        for code in codes:
+            self.assertTrue(BY_CODE[code]["参数"], f"{code} 一个参数都不声明，等于写死")
+        self.assertEqual({p["名"] for c in codes for p in BY_CODE[c]["参数"]},
+                         set(INVOICE_PARAMS), "工作清单与规则声明的参数不是同一份")
+
+    def test_no_hardcoded_count_or_threshold_in_the_skeleton(self):
+        """家数与预警值只准出现在带来源的参数与 law_hint 里，判据与算式一个数字都没有。"""
+        for code in ("VAT05", "VAT06", "VAT07", "VAT08", "VAT09"):
+            rule = BY_CODE[code]
+            for cell in ("算式", "判据", "取数", "账套字段"):
+                blob = json.dumps(rule[cell], ensure_ascii=False)
+                self.assertFalse(any(ch.isdigit() for ch in blob),
+                                 f"{code} 的 {cell} 里抄进了数字：{blob}")
+        hints = " ".join(p["law_hint"] for p in BY_CODE["VAT08"]["参数"])
+        self.assertIn("家数", hints)
+
+    def test_all_five_hit_when_parameters_are_backfilled(self):
+        out = tax_ledger.scan(INVOICE_LEDGER, invoice_params(), (), REG)
+        self.assertEqual({e["规则代号"] for e in out["风险条目"]},
+                         {"VAT05", "VAT06", "VAT07", "VAT08", "VAT09"})
+        self.assertIn("11 条判得动，0 条整条没执行", out["覆盖"]["说明"])
+
+    def test_each_hit_carries_a_sourced_threshold(self):
+        out = tax_ledger.scan(INVOICE_LEDGER, invoice_params(), (), REG)
+        for e in out["风险条目"]:
+            chain = list(e["依据链"])
+            self.assertTrue(any(x["来源"].startswith("http://") for x in chain),
+                            f"{e['规则代号']} 的依据链里没有一个带来源的参数")
+            self.assertIn("law_hint", json.dumps(chain, ensure_ascii=False))
+
+    def test_sourceless_threshold_stops_the_whole_rule(self):
+        out = tax_ledger.scan(INVOICE_LEDGER,
+                              invoice_params(drop=("红冲率预警阈值",)), (), REG)
+        got = next(r for r in out["规则"] if r["代号"] == "VAT07")
+        self.assertEqual((got["状态"], got["命中数"]), (tax_ledger.TO_VERIFY, 0))
+        self.assertIn("没给来源", got["原因"])
+
+    def test_absent_head_supplier_column_is_not_zero_concentration(self):
+        rows = {"行": [{"行号": 1, "采购总额": 1000000}]}
+        got = tax_ledger.scan(rows, invoice_params(), ("VAT08",), REG)["规则"][0]
+        self.assertEqual(got["状态"], tax_ledger.LACK)
+        self.assertIn("缺记录不等于未发生", got["原因"])
+
+    def test_direction_words_come_from_parameters_not_the_column_name(self):
+        values = invoice_params()
+        values["进项方向词"] = {"值": ["购入"], "来源": "http://f/direction"}
+        got = tax_ledger.scan(INVOICE_LEDGER, values, ("VAT06",), REG)["规则"][0]
+        self.assertEqual(got["状态"], tax_ledger.LACK)
+        self.assertIn("缺记录不等于未发生", got["原因"])
+
+    def test_not_belong_does_not_swallow_unmarked_rows(self):
+        """『不属于』只判交了那一格的行；空着的那一格不是『不属于红冲』。"""
+        rule = {"子集": {"其余行": {"字段": "红冲标识", "算": "不属于",
+                                  "对参数": "红冲识别词"}}}
+        rows = [
+            {"行号": 1, "红冲标识": "红冲"},
+            {"行号": 2, "红冲标识": "正常"},
+            {"行号": 3},
+        ]
+        got = tax_ledger._subset(rule, "其余行", rows, {"红冲识别词": ["红冲"]})
+        self.assertEqual([r["行号"] for r in got], [2])
 
 
 if __name__ == "__main__":

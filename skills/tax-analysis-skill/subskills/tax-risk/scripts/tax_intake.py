@@ -1124,7 +1124,7 @@ def _read_json(path: str):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        description="多合同受理层：条款收进模板、连候选合同链、按判断单元比履行（离线）")
+        description="多合同受理层：条款收进模板、连候选合同链、按判断单元比履行（本地）")
     ap.add_argument("--list", action="store_true",
                     help="列九维度、要素、五件套、抽取线索、落点与历史税种称谓")
     ap.add_argument("--blank", action="store_true", help="出一份空白填表（JSON）")

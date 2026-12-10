@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""judge_validity 对"时效性分类状态"枚举的判据用例（离线）。
+"""judge_validity 对"时效性分类状态"枚举的判据用例（本地）。
 
 钉住的核心：时效性录入的整串枚举必须按语义判，不能被脆弱的子串带偏。两套词表
 都要认：清单侧是 `tax_web_search.AGING_VALUES` 那五种（全文有效/已修改/全文失效/

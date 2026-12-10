@@ -3,7 +3,7 @@
 深圳证券交易所法律规则 (www.szse.cn/www/lawrules/) 检索工具 —— 查询式子技能。
 
 对标 maodocs / chenyiwei-bbs / 税屋：把深交所"法律规则"站点的分类目录与规则清单
-建成一份本地索引，之后按关键词离线查询，命中给出「规则名 + 发布日期 + 原文链接 +
+建成一份本地索引，之后按关键词本地查询，命中给出「规则名 + 发布日期 + 原文链接 +
 所属分类」。不调用任何模型、不消费任何额度；直连公开 HTTP。
 
 站点渲染分两种（本机 2026-09-29 实测）：
@@ -33,7 +33,7 @@ Usage:
   python szse.py build                 # 建 SSR 通道 + 本所业务规则（走 /api/search/content 直连）
   python szse.py build --browser       # 业务规则改走浏览器渲染（接口失效时的兜底路）
   python szse.py build --snapshot      # 额外把落地页最新规则并入索引
-  python szse.py query 内幕交易        # 离线查索引
+  python szse.py query 内幕交易        # 本地查索引
   python szse.py query 回购 --channel bond
   python szse.py fetch http://www.szse.cn/www/lawrules/…/tXXXX_YYYY.html
 """

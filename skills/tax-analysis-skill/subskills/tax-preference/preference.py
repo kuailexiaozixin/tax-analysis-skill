@@ -19,7 +19,7 @@
 用法：
     python preference.py sync            # 检查并按需下载重建索引
     python preference.py sync --check    # 只检查有无新版本，不下载
-    python preference.py query 研发费用   # 离线查询（多词 AND）
+    python preference.py query 研发费用   # 本地查询（多词 AND）
     python preference.py query --code 01010503
     python preference.py query 小微 --type 增值税 --status 有效
     python preference.py list-types      # 列收入种类及条数
@@ -162,7 +162,7 @@ def build_index(xlsx_path: str) -> dict:
     import openpyxl
     # 源文件指纹：整套同步按"内容版本 diff"运作，可产物本身若不记下它是从哪份
     # 字节建的，脱离 state.json 就说不清自己对应哪个版本。这里就地算原始 xlsx 的
-    # SHA1 落进索引——纯本地读，不联网。
+    # SHA1 落进索引——直接读缓存。
     with open(xlsx_path, "rb") as fh:
         src_sha1 = hashlib.sha1(fh.read()).hexdigest()
     wb = openpyxl.load_workbook(xlsx_path, data_only=True)
@@ -258,7 +258,7 @@ def locate():
     raise RuntimeError("未能在栏目页/首页定位目录 xlsx 直链：" + " | ".join(errors))
 
 
-# ── 离线查询 ───────────────────────────────────────────────────────────────
+# ── 本地查询 ───────────────────────────────────────────────────────────────
 _FIELDS_WEIGHT = {
     "代码": 100, "文号": 40, "减免项目名称": 30,
     "文件标题": 20, "政策名称": 20, "小类": 12,
@@ -292,7 +292,7 @@ def _cited_url(doc_no, cited_path=None) -> str:
 
     文号先经 tax_terms.doc_number_of 归一，与 tax_gov_list.seed_cited_cache
     写入缓存时用的是同一把键——不归一就查不到（缓存里存的是"2026年第19号"，
-    目录里写的是"国家税务总局公告2026年第19号"）。纯本地读缓存，不联网。
+    目录里写的是"国家税务总局公告2026年第19号"）。直接读缓存。
     """
     if not doc_no:
         return ""
@@ -393,7 +393,7 @@ def main(argv=None):
     p_sync.add_argument("--check", action="store_true")
     p_sync.add_argument("--force", action="store_true")
     p_sync.add_argument("--json", action="store_true")
-    p_q = sub.add_parser("query", help="离线查询")
+    p_q = sub.add_parser("query", help="本地查询")
     p_q.add_argument("words", nargs="*")
     p_q.add_argument("--code")
     p_q.add_argument("--type", dest="type_")

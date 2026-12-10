@@ -5,9 +5,9 @@
 
 ## 一、目录为什么共置在这儿
 
-四引擎与编排器原先散在 `scripts/`（`tax_intake.py`／`tax_ledger.py`／`tax_inspect.py`／
+五块引擎与编排器原先散在 `scripts/`（`tax_intake.py`／`tax_ledger.py`／`tax_inspect.py`／
 `tax_control.py`／`checkup.py`），四张注册表散在 `data/`，那份指标词表散在 `references/`。
-2026-12-02 起按"归属切分"收进来：**只有这四块用的脚本与表进本子技能，跨块共用的留母技能**。
+2026-12-02 起按"归属切分"收进来：**只有这五块用的脚本与表进本子技能，跨块共用的留母技能**。
 
 留在母技能的（不搬）：`scripts/core/tax_calc.py`、`scripts/engines/tax_cases.py`、`scripts/engines/tax_coverage.py`、
 `references/output_templates.md`、`scripts/core/tax_srcpath.py`。理由各不相同——前三枚被别的入口直接
@@ -21,13 +21,13 @@ import，`output_templates.md` 是九种输出形态的总表（体检只占其�
 
 ## 二、编排器为什么是"只排序"
 
-`scripts/checkup.py` 225 行只做三件事：读清单、按 `materials` 里有什么排出四块能跑的顺序、
+`scripts/checkup.py` 只做三件事：读清单、按 `materials` 里有什么排出五块能跑的顺序、
 把缺的材料写成"交给谁"。它顶层交回 `target`／`steps`／`pending`／`checkpoint_required`／
 `disclaimer_required` 五枚键，**不含任何判定**——`plan()` 里连一个阈值都没有。
 
 这条边界是被尺钉着的，不是约定：`tests/test_risk_checkup.py` 会遍历输出的全部字符串**与数值叶子**，
 命中"无风险／通过／正常"或等级词就红；`tests/test_doc_contract.py` 的 `TestCheckupWiring` 会把
-四块的 `module`／序号／环节名／落点／命令行逐枚与 SKILL 那条模块线、四引擎的 `add_argument`
+五块的 `module`／序号／环节名／落点／命令行逐枚与 SKILL 那条模块线、五引擎的 `add_argument`
 对账——命令行里每枚 `--flag` 都要在那枚引擎源码里找得到。
 
 **编排线自己的名字也在被核对之列。** 3.63.2 那轮把内控那一环写成"内控整改"，而那条模块线叫"内控生成"，
@@ -36,7 +36,7 @@ import，`output_templates.md` 是九种输出形态的总表（体检只占其�
 
 ## 三、已知没钉住的
 
-1. **四块的先后是不是唯一正确顺序**。`plan()` 里的 `order` 写死 1–4，尺只断"序是 1–4 且环节名
+1. **五块的先后是不是唯一正确顺序**。`plan()` 里的 `order` 写死 1–5，尺只断"序是 1–5 且环节名
    与线名对得上"；把它改成另一个同样说得通的序（比如先巡检后受理），**不会**报红——因为那
    需要一个业务判断而不是形状判断。
 2. **"缺的材料交给谁"这句话的送达**。`pending` 那一列每条带指回的话术（哪一块、缺什么、给谁），
@@ -68,15 +68,18 @@ python tests/run_all.py            # 全树门禁
 **当前盘上这一份**，用来让读者判断"文档描述的还是不是手上这份"：任何一枚引擎改动都必然让对应的
 哈希变，届时要么文档跟着改，要么这次改动没经过尺。
 
-| 本目录文件 | `scripts/checkup.py`、`scripts/tax_intake.py`、`scripts/tax_ledger.py`、`scripts/tax_inspect.py`、`scripts/tax_control.py`、`data/contract_intake_template.json`、`data/ledger_rules.json`、`data/inspection_domains.json`、`data/control_activities.json`、`references/tax_risk_framework.md` |
+| 本目录文件 | `scripts/checkup.py`、`scripts/tax_intake.py`、`scripts/tax_ledger.py`、`scripts/tax_invoice.py`、`scripts/tax_inspect.py`、`scripts/tax_control.py`、`data/contract_intake_template.json`、`data/ledger_rules.json`、`data/invoice_rules.json`、`data/inspection_domains.json`、`data/control_activities.json`、`references/tax_risk_framework.md`、`references/fiscal_reasoning_discipline.md` |
 | --- | --- |
-| `scripts/checkup.py` SHA-256 | `cb983caa7d776d2f8baa3e35e0756913aa20f18f003b21782c65324979c5e261`（2026-12-02 现算；共置那一刀只动 import 引导层与命令串的目录前缀，判定逻辑一字未改）|
-| `scripts/tax_intake.py` SHA-256 | `0d57d9f3216dfcdc295511b771885faebe7563c5fb9cab85fe8e67c1667f585b`（2026-12-02 现算；本目录的 import 引导层多挂一行母 `scripts/`，为的是能复用 `tax_calc`／`tax_cases`）|
-| `scripts/tax_ledger.py` SHA-256 | `b19462682a1acc067f2552900e130bfd9af97f8a0eb992546e910645fa443424`（2026-12-02 现算；引导层同上一枚）|
-| `scripts/tax_inspect.py` SHA-256 | `7dd1c83ed87f0e1a632db5d5ef1343caa8101c7414221b5cc16f3b64f5b604ec`（2026-12-02 现算；这枚不引母技能任何模块，引导层没动）|
-| `scripts/tax_control.py` SHA-256 | `f2feac148aa5a8d0899c21e9ecb5b1885b5353078386ce644540fee19a82c0a6`（2026-12-02 现算；同上）|
+| `scripts/checkup.py` SHA-256 | `c3d5989c9a18189d7faed5ba6a21a51b57a3da0d1616c9f74be2e5fdfca59882`（2026-12-10 现算；本轮接入发票清单巡检为第五块，只加编排、不改判定）|
+| `scripts/tax_intake.py` SHA-256 | `f173e1725a6aa8b9c5e71f67b0ca206c56cf177240fe8bb61a37d91d37087f30`（2026-12-02 现算；本目录的 import 引导层多挂一行母 `scripts/`，为的是能复用 `tax_calc`／`tax_cases`）|
+| `scripts/tax_ledger.py` SHA-256 | `72afeefd7dae4d31c8ecf2cef5b2584474e8a725a96e0f5e0e4b3e00e41aa89f`（2026-12-10 现算；新增五条进销项规则，并修正『不属于』把未交那一格的行兜成正常的问题）|
+| `scripts/tax_inspect.py` SHA-256 | `35296b1f1570ac009a753f71a6f50f46521f022bcd335d1ec5edb38ff54af9c5`（2026-12-02 现算；这枚不引母技能任何模块，引导层没动）|
+| `scripts/tax_control.py` SHA-256 | `4716f2c05c9e82fff187e0163d1a69ef620460151d2de3fea7ad7d2409025606`（2026-12-02 现算；同上）|
 | `data/contract_intake_template.json` SHA-256 | `e1e83bab9248f54e5e200992c759547e74c132072aaebda11c1ca92f1f545326`（2026-12-02 现算；只改内部指向本目录的旧路径字面）|
-| `data/ledger_rules.json` SHA-256 | `b5f3021e2127524652893fa0be024be2569481b2270eb7f4ce9054d7953b754d`（2026-12-02 现算；同上）|
+| `data/ledger_rules.json` SHA-256 | `7c76fdf05f999909e57080150e9208b9a3426d6e098849527252108c8a19490b`（2026-12-10 现算；六条扩到十一条，新增五条进销项规则，阈值一律走带来源的参数）|
+| `scripts/tax_invoice.py` SHA-256 | `430dbba693b1bed2597e7d166817e4b34bcd9b827271d68729d7885542e82ba7`（2026-12-10 本轮新增并现算；读原始发票 Excel 出统计事实，口径全走带来源的参数）|
+| `data/invoice_rules.json` SHA-256 | `174bb9ce3b39bc4622c5ec122aae945bb0abdbdabf086a45e87ffd0ef375fa55`（2026-12-10 本轮新增并现算；九项统计口径，家数与列名走参数）|
+| `references/fiscal_reasoning_discipline.md` SHA-256 | `fe0e845e76ba5ca79e24aa834dae4c6c50cd7fb2d3b2469bb208e4d8b65aa208`（2026-12-10 本轮新增并现算；九条研判纪律与分角色行动清单）|
 | `data/inspection_domains.json` SHA-256 | `8c7b0f595f5be748e70f0931974b98e3279347e6933be88bdd2016f0b5fd8f04`（2026-12-02 现算；同上）|
 | `data/control_activities.json` SHA-256 | `dbb27e6b1a36c1dfd5dbf19a12147c19062a95859cf904e4f3e8190ed2943908`（2026-12-02 现算；同上）|
 | `references/tax_risk_framework.md` SHA-256 | `75e0b3ee0ceca4eedb770fd8a986279d0df23965b84e58d886fc08609726a837`（2026-12-02 现算；内部两条路径字面改指本子技能）|

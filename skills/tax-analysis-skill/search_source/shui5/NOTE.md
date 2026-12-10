@@ -6,7 +6,7 @@
 
 复测记录：2026-10-18 一整天分轮量过。探针完整轮跑四次（`--no-browser` 轮另跑一次），
 **最近一次整轮复跑：2026-11-26**（`probe_shui5.py` 默认轮，约 30 次请求，落盘
-`.tmp-inspect\probe40a-run.txt`；搜狗那一路另存三页离线复算，见「检索通道对照」末尾）。
+`.tmp-inspect\probe40a-run.txt`；搜狗那一路另存三页本地复算，见「检索通道对照」末尾）。
 **2026-12-01 另补一轮，只量新加的第 11 项**（`special_columns`，8 次请求＝首页一枚 + 七枚专栏各一枚，
 落盘 `.tmp-inspect\probe_v_shui5cols-run.txt`；同批又一轮专量「这七枚是不是同一页」，
 比 `<title>` 与文章 ID 集合，落盘 `.tmp-inspect\probe_v_shui5same-run.txt`）——那一轮之后探针全项约 38 次请求，
@@ -301,7 +301,7 @@
 查的是站内根本不存在的形态。这一段要求四位年号在前、编号加「号」在后：规章令号「令第108号」
 前面没有四位年号，「2024年4月15日」在「年」后面又接不上一枚「号」，两处都落不进这一段、不会被误动。
 
-离线用例：`tests/test_source_defects.py` 的 `TestShui5DocNumberLookup`（9 条，
+本地用例：`tests/test_source_defects.py` 的 `TestShui5DocNumberLookup`（9 条，
 打桩掉 `search_native` 与 `time.sleep`，钉阶梯顺序、整形口径、`_caveat` 与 `_status` 文案、
 `size` 与 `match` 默认值）。
 
@@ -310,7 +310,7 @@
 税屋行标题上的文号可以拿去和本仓库的官方清单快照对，但**覆盖率要先量出来再引用这个结论**。
 2026-10-18 读回这 9 个目录的列表页首屏（`NianDuCaiShuiFaGui`、`ShiWuJiDu`、`ShuiWuWenDa`、
 `ShuiWuJiChaAnLi`、`CaiShuiBiaoDan`、`BeiJingShiCaiShuiFaGui`、`DaiLianShiFaGui`、
-`ShanXiShengCaiShuiFaGui`、`category_181`）对快照离线联接，联接本身零请求：298 行里标题带
+`ShanXiShengCaiShuiFaGui`、`category_181`）对快照本地联接，联接本身零请求：298 行里标题带
 完整文号（含机关名那种形态）106 行，能对上快照的只有 **3 行**。分类看才知道缺口在哪：
 文号含"税务总局／财政部／税务／海关"18 行命中 3，其他部委或地方类（京人社发、京医保发、
 京房公积金管委会办一类）88 行命中 0。
@@ -430,8 +430,8 @@
 探针那十一项量的是站点形态；**时效标记的值域、批注覆盖率与文号阶梯的读数不在探针里**，
 是手工轮取的——复现路径按各节写明的取样口径走（标记值域按 `search_native(带括号的标记词,
 match="title")`，批注按带标记那 11 篇过 `read_articles`，阶梯按 `find_by_doc_number`），
-三处都另有离线用例钉住判据（`TestShui5StatusMark`、`TestShui5RepealNote`、
-`TestShui5DocNumberLookup`），用例不联网。
+三处都另有本地用例钉住判据（`TestShui5StatusMark`、`TestShui5RepealNote`、
+`TestShui5DocNumberLookup`），用例。
 
 研究阶段用过的抓包与逆向工具**不是本仓库的依赖，也不在复测路径上**；那些目录归另一个应用管，只读。
 留着的一条结论：挑战算法读得出来不等于用得上——按公开算法硬算的 cookie

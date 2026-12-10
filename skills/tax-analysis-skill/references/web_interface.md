@@ -136,7 +136,7 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
      "算出缺少参数但没地方填"。
    - `POST /api/calc` — 把一条骨架按给定值展开成算式。请求体是 `{骨架: 名称,
      参数: {参数名: 值}}`，值也可以写成带出处的 `{参数名: {值: …, 来源: …}}`
-     （`tax_calc._split` 认这两种）。**纯本地求值：不联网、不调外部模型**，
+     （`tax_calc._split` 认这两种）。**按参数求值：不调外部模型**，
      与 `/api/ai-interpret` 不同，这一路不动 ⑦ 第 19 条的付费闸门。成功回 `骨架`／
      `公式`／`步骤`／`结果`／`参数`／`无来源参数`／`限制`；`步骤` 每项有 `名称`／
      `算式`／`代入`／`结果`，用到累进函数那一步另挂 `分档`（`适用档`／`逐档`／
@@ -154,10 +154,10 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
      `api_calc_run` 的注释与 `tests/test_server_routes.py`，一律 400 并把引擎原话带回。
    - 分析主线四接口的请求体都以 `question` 起头，回包字段与命令行同源：
      `POST /api/classify`（判型，回 `type`／`must_answer`／`sources`／`unanswered`／
-     `probes`／`accounting_gap`／`legislative_stage`，纯离线）；`POST /api/coverage`
+     `probes`／`accounting_gap`／`legislative_stage`）；`POST /api/coverage`
      （`qtype`＋`evidence`，后者只收数组或 `null`——`null` 是"还没检"、`[]` 是
      "检了没有"，题型不认识回 400 并附 `可选题型`）；`POST /api/analysis/plan`
-     （分轮计划，回 `rounds`，纯离线）；`POST /api/analysis/gather` 与
+     （分轮计划，回 `rounds`）；`POST /api/analysis/gather` 与
      `POST /api/analysis/answer`（联网，参数为 `at`／`read_body`／`check_citations`／
      `max_per_round`，坏值 400；后者多走一步 compose，回主依据／其余法定依据／
      实务口径／待核线索四层底稿）。gather 把部分源失败留在 `errors` 里不抛，整条
@@ -165,7 +165,7 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
    - 模板：`GET /api/analysis/templates` 只回 11 项的 `key`／`title` 与 `missing`，
      正文按需取；`GET /api/analysis/templates/<key>` 回单篇 `text`，未知键 404 并附
      `可选`，模板文件缺那一节回 500。
-   - 检查工具里类案那一路联网，其余全离线：`POST /api/cases`（`topic`／`elements`／
+   - 检查工具里类案那一路联网，其余按请求体直接计算：`POST /api/cases`（`topic`／`elements`／
      `mode`／`order`／`pages` 1–20／`limit` 1–100／`shui5`；`shui5=true` 才加税屋
      那一路，取数失败进 `fetch_failures`）；`POST /api/ledger`（缺 `ledger` 直接 400，
      这一层不拿题面推断账上的数）；`POST /api/inspection`（回六字段问询单元与未询问
@@ -280,8 +280,8 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
   「算式／代入／结果」三列、用到累进函数那一步另铺 `分档`（`适用档`／`速算式` 加 `逐档`
   一张表），最末一行的句子是 `tax_calc.DISCLAIMER`（引擎只做算式展开，不含任何现行税率
   与扣除标准，要改口径改的是参数来源）。`无来源参数` 非空时单独一行提醒数值要对着一份
-  检回来的文件核、页面不替你判断它出自哪份文件。这一路**纯本地**：
-  `TestCalcRoutes.test_post_never_leaves_the_process` 在离线闸门里跑这一趟仍回 200
+  检回来的文件核、页面不替你判断它出自哪份文件。这一路**按请求体直接计算**：
+  `TestCalcRoutes.test_post_never_leaves_the_process` 在请求守卫里跑这一趟仍回 200
   （3.63.0 起不再钉 `socket.socket`：ASGI 测试客户端要起真事件循环，而事件循环自己
   就要建 socketpair。改用的 `assert_offline(allow_local=True)` 仍拦外线、仍把回环记账，
   见 `tests/test_offline_guard.py`），
@@ -401,7 +401,7 @@ AI 直接调用网页同款后端接口完成取数，再用自动化打开页�
     **问询→内控链跑**（`POST /ui/wb/chain`）——旧页 `wbFeedControls` 把 `WB.lastInspection` 塞进
     请求体，服务端版是同一份请求体先跑 `tax_inspect.build`、再把它的**整个输出**原样放进
     `{"diagnosis": …}` 跑 `tax_control.build`（摘「证据缺口」是引擎自己的活，界面不代劳）；
-    两枚引擎都纯离线，所以链一次不多花钱。问询那一段报错时**不再跑内控**，原话交回。
+    两枚引擎都只读注册表，所以链一次不多花钱。问询那一段报错时**不再跑内控**，原话交回。
 - 类案与数字报这两路的保真（3.64.12）——两处都是「面板摆了输入、按钮也发了请求，
   跑通却什么也没渲」这一型：
   **类案**引擎 `tax_cases.collect` 交回的列表键是 **`candidates`**（行内是中文键：

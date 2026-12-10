@@ -177,7 +177,7 @@ def test_missing_param_exits_two():
 
 
 def test_checkup_command_runs_the_orchestrator_offline():
-    """整体体检编排器进了 check 组：读清单排出四块顺序与缺口，不判风险、不联网。"""
+    """整体体检编排器进了 check 组：读清单排出四块顺序与缺口，不判风险。"""
     import tempfile
 
     with tempfile.TemporaryDirectory() as d:

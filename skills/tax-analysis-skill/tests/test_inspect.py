@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""稽查模拟模块 `subskills/tax-risk/scripts/tax_inspect.py` 的离线用例。不联网、不调模型。
+"""稽查模拟模块 `subskills/tax-risk/scripts/tax_inspect.py` 的本地用例。不调模型。
 
 守的是六类失效路径，每类都带一条"打不红就是用例空了"的变异自检：
 
@@ -14,7 +14,7 @@
    没作答写"未作答"而不是替企业编一句回答。
 5. **输出不越红线**：渲染全文不含预测稽查结果的措辞，也不含补造历史的整改动作。
 6. **文档与本表同源**：SKILL ⑥ 的形态清单、快速索引、README、风险框架那一节与本测试
-   指向同一实现；门禁的离线组里也得点名本文件，否则这整份用例平时不跑。
+   指向同一实现；门禁的本地组里也得点名本文件，否则这整份用例平时不跑。
 
 用法：`python tests/test_inspect.py`
 """
@@ -561,7 +561,7 @@ class TestDocsShareTheImplementation(unittest.TestCase):
     def test_gate_actually_runs_this_file(self):
         """门禁里点名本文件——写了用例却没进门禁，等于没写。
 
-        离线组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
+        本地组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
         """
         sys.path.insert(0, str(ROOT / "tests"))
         import run_all
@@ -569,7 +569,7 @@ class TestDocsShareTheImplementation(unittest.TestCase):
                           for _name, cmd in run_all.OFFLINE_GROUP
                           if not callable(cmd))
         self.assertIn("test_inspect.py", listed,
-                      "tests/run_all.py 的离线组没点名 test_inspect.py，"
+                      "tests/run_all.py 的本地组没点名 test_inspect.py，"
                       "这一整份用例一次都不会跑")
 
 

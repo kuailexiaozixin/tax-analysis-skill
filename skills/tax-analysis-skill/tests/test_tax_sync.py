@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tax_sync.py（内容版本 diff 同步器）的离线用例。不联网。
+"""tax_sync.py（内容版本 diff 同步器）的本地用例。。
 
 打桩点选在网络出口 tax_http.get，被测的定位→diff→下载→构建→落 state
 全流程照常执行。缓存/产物目录指到临时目录，不碰仓库 data/sync。

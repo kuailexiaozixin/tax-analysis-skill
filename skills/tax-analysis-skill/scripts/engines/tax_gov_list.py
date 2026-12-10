@@ -239,7 +239,7 @@ def build_index(rows: list, *, channel: str = DEFAULT_CHANNEL) -> dict:
     return index
 
 
-# ── 离线查询 ───────────────────────────────────────────────────────────────
+# ── 本地查询 ───────────────────────────────────────────────────────────────
 def _load_index():
     if not INDEX_PATH.exists():
         raise SystemExit(f"[缺索引] 未找到 {INDEX_PATH.name}，先运行：python tax_gov_list.py sync")
@@ -361,7 +361,7 @@ def sync(check=False, force=False, as_json=False, channel=DEFAULT_CHANNEL):
 
 # ── 用清单批量预热文号→官方链接缓存 ───────────────────────────────────────
 def seed_cited_cache(cache_path=None, index=None, *, only_missing=False) -> dict:
-    """把本地清单索引里的 发文字号→官方 url 批量写入 tax_cited 缓存（纯离线）。
+    """把本地清单索引里的 发文字号→官方 url 批量写入 tax_cited 缓存。
 
     这是清单源与文号缓存（tax_cited）的闭环：getFileListByCodeId 每行自带官方
     url 与发文字号，一次性种进缓存后，locate_cited_document 按文号命中即零网络，
@@ -408,7 +408,7 @@ def missing_cited(cache_path=None, index=None, limit=None) -> list:
 
     seed_cited_cache 是把 url 直接种进缓存；这里反过来查"哪些还没种"，给一份可核对
     的清单。文号同样经 doc_number_of 归一后比对缓存键。只有官方域 url 才计入——非官方
-    url 即便列出来也种不进缓存（tax_cited 会拒收），没有核对价值。纯本地读，不联网。
+    url 即便列出来也种不进缓存（tax_cited 会拒收），没有核对价值。直接读缓存。
     """
     import tax_cited as CITED
     import tax_terms as TT
@@ -459,10 +459,10 @@ def main(argv=None):
     q.add_argument("--json", action="store_true")
     s = sub.add_parser("stats")
     s.add_argument("--json", action="store_true")
-    sd = sub.add_parser("seed-cache", help="用清单索引批量预热文号→官方链接缓存（离线）")
+    sd = sub.add_parser("seed-cache", help="用清单索引批量预热文号→官方链接缓存（本地）")
     sd.add_argument("--only-missing", action="store_true", help="只补缓存里尚缺的文号")
     sd.add_argument("--json", action="store_true")
-    ms = sub.add_parser("missing", help="列出清单里有官方 url、文号却未进缓存的待补条目（离线）")
+    ms = sub.add_parser("missing", help="列出清单里有官方 url、文号却未进缓存的待补条目（本地）")
     ms.add_argument("-n", "--limit", type=int, default=None)
     ms.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)

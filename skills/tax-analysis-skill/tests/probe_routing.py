@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """路由探针：把"题面 → 归到哪个专题 → 各源用什么检索词"打印出来。
 
-不联网、不调模型，改前改后各跑一次同一份题面，diff 就能看出修复动了谁。
+不调模型，改前改后各跑一次同一份题面，diff 就能看出修复动了谁。
 题面清单是攒出来的：每次评测或实测暴露的失焦题面都加进来，
 所以这份清单本身就是回归集，不是随手举的例子。
 
@@ -84,7 +84,7 @@ def probe_row(text: str) -> dict:
 
 
 def eval_route_stats() -> dict:
-    """把整份评测集的题目逐条走一遍路由，纯本地统计，不联网。
+    """把整份评测集的题目逐条走一遍路由，确定性统计。
 
     路由是确定性字符串匹配，所以"未路由"的比例可以在改前改后各量一次直接对比，
     不必重跑检索，更不必调模型。评测集读不到就返回空统计，探针仍然可用。
@@ -111,10 +111,10 @@ def eval_route_stats() -> dict:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="路由探针（离线）")
+    ap = argparse.ArgumentParser(description="路由探针（本地）")
     ap.add_argument("--json", action="store_true", help="输出机器可读 JSON")
     ap.add_argument("--stats", action="store_true",
-                    help="附带整份评测集的离线路由覆盖率统计")
+                    help="附带整份评测集的本地路由覆盖率统计")
     args = ap.parse_args()
 
     rows = [probe_row(t) for t, _ in PROBES]
@@ -136,7 +136,7 @@ def main():
         if stats.get("missing"):
             print(f"\n评测集读不到：{stats['missing']}")
         else:
-            print(f"\n整份评测集离线路由：{stats['routed']}/{stats['n']}"
+            print(f"\n整份评测集本地路由：{stats['routed']}/{stats['n']}"
                   f" 命中专题（{stats['rate']}%），未路由 {stats['unrouted']} 条")
             for t, c in sorted(stats["topics"].items(), key=lambda kv: -kv[1]):
                 print(f"  {t}：{c}")

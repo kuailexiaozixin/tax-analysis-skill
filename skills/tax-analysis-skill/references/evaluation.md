@@ -98,7 +98,7 @@ answer_type / validity / flags`。
 | 脚本 | 量什么 | 打网络 |
 |-----|-------|-------|
 | `tests/test_eval_set.py` | 评测集自身的规则：时效判档、去重键、表面词表与分类表是否同步 | 否 |
-| `tests/test_eval_answer.py` | 答题评测的判分口径：输出格式三档与两个分母、拒答拆两档、缺记录不报 0%、改 PROMPT 必须让模型缓存失配。离线，一次模型都不调 | 否 |
+| `tests/test_eval_answer.py` | 答题评测的判分口径：输出格式三档与两个分母、拒答拆两档、缺记录不报 0%、改 PROMPT 必须让模型缓存失配。本地，一次模型都不调 | 否 |
 | `tests/test_tax_fgk.py` | 总局法规库：翻页上限与自适应收尾、正文、缓存不含正文与命中标记 | 否 |
 | `tests/test_npc_gate.py` | NPC 串行闸：跨进程互斥、同进程多线程排队、超时后不锁死、接线 | 否 |
 | `tests/test_detail_cache.py` | 详情缓存：键算法、命名空间不越界、命中留痕、缓存里不许出现条文正文 | 否 |
@@ -115,7 +115,7 @@ answer_type / validity / flags`。
 | `tests/eval_retrieval.py` | 诊断：答一题所需依据能否被检索到 | 是 |
 
 ```bash
-python tests/run_all.py                      # 离线门禁：一次跑完所有不联网用例
+python tests/run_all.py                      # 本地门禁：一次跑完所有用例
 python tests/run_all.py --list               # 权威清单：当前有哪些用例（别手抄进文档）
 python tests/run_all.py --online             # 追加联网 e2e，含 test_tax_search.py
 python tests/build_eval_set.py --make-manifest
@@ -278,21 +278,21 @@ PROMPT 第 3 条要求的行为）与 `refused_unparsed`（非 json 且拿不到
 `entitlement`/`liability`/`risk`/`treatment` 要本体法、`authority="sta"` 的专题改看
 法规库检索词。那是 ① 表格「必需依据」与 ② 四轴的第三份副本，改表不会通知它。
 现在必备项取自 `data/evidence_requirements.json`（经 `tax_coverage.assess` 逐项判状态），
-函数只留**离线判得动的那一根可达性判据**：本轮计划有没有为该题装配出打得到依据层的
+函数只留**本地判得动的那一根可达性判据**：本轮计划有没有为该题装配出打得到依据层的
 检索词。`ok` 的口径与改前一致（2026-10-04 实测：`python tests/eval_analysis.py --sample 0
 --labeled-only` 291 题，
 `sufficient` 290/290、`typing` 254/291、`caveat` 281/291），历史分数不断档；
 变的是"这类题该有哪些依据"由谁说了算。
 
-离线这一路手里没有检回的依据，所以依据要件一律记 **待核** 而不是 **缺**：待核是
+本地这一路手里没有检回的依据，所以依据要件一律记 **待核** 而不是 **缺**：待核是
 "这一轮还没检"，缺是"检了一圈没有这类材料"，把两者合成一个数，检索故障就会被读成
 "这类题不需要依据"。真要按依据项打分，得走 `eval_answer.py` 那条带 `evidence_bundle`
 的路，把清单原样喂进 `tax_coverage.assess(evidence=...)`。
 
 19 道人工标注为 `liability` 的题实测（`python tests/eval_analysis.py --sample 0
 --validity all --labeled-only --json`，全时效档一起跑才 19 道都进样本；默认 `ok` 档只有
-3 道在内，离线、不调模型）：判型 19/19 落在 `liability`；
-离线覆盖率 0.125—0.5、均值 0.342——每题 8 个必备项里有 4 项判不动（3 项依据要件 +
+3 道在内，本地、不调模型）：判型 19/19 落在 `liability`；
+本地覆盖率 0.125—0.5、均值 0.342——每题 8 个必备项里有 4 项判不动（3 项依据要件 +
 1 项展开算式），判得动的就是四根前提轴齐不齐。缺得最多的是**地区**（14/19），
 其次主体与身份（5/19）、时点（3/19）、金额与规模（2/19），四轴全不缺只有 3 题。
 这个数说的是"这类题真到手上时，光题面撑不起结论"的频次，不是答错率；钉住清单来源的是

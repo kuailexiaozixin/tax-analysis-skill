@@ -67,7 +67,7 @@ NPC 法规库那套含"部分失效/部分废止"的状态串**不是同一套�
 
 清单每行的官方 url 与发文字号可以批量种进文号缓存（`seed-cache`，文号按
 `tax_terms.doc_number_of` 归一、url 过 `tax_cited.is_official`），让 `locate_cited_document`
-离线命中、零网络；`missing` 反向列出清单里有官方 url、文号却尚未进缓存的待补条目。
+直接命中缓存；`missing` 反向列出清单里有官方 url、文号却尚未进缓存的待补条目。
 读写两端共用 `doc_number_of` 归一，去掉任一端就取不到。
 
 ## 取不到的东西（实测，不编造）

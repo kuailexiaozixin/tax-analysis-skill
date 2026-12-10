@@ -590,7 +590,7 @@ class TestModalTabs(unittest.TestCase):
 
         def boom(self, method, url, *a, **kw):
             tried.append("%s %s" % (method, url))
-            raise OSError("离线用例不许联网")
+            raise OSError("本地用例不许联网")
 
         f1, f2, f3, f4, f5 = self._stubs()
         cli = client()      # TestClient 会开自己的 socketpair，得在挂弹之前建好

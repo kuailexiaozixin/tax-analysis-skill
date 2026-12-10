@@ -1125,7 +1125,7 @@ def api_calc_skeletons():
 
 @app.post("/api/calc")
 def api_calc_run():
-    """把一条骨架按给定参数值展开成算式。纯本地求值：不联网、不调外部模型。
+    """把一条骨架按给定参数值展开成算式。按参数求值：不调外部模型。
 
     这一路只补入口，不加判据：tax_calc.py 一直在命令行里，网页上没有地方进，
     看界面的人不知道 ⑥ 那一步的算式能带着自己检回来的数复算一遍。
@@ -1178,7 +1178,7 @@ def api_calc_run():
 
 @app.post("/api/classify")
 def api_classify():
-    """① 判型：题型、前提缺口与该查什么，纯离线。
+    """① 判型：题型、前提缺口与该查什么。
 
     网页此前只有检索入口，判型与覆盖率都只能在命令行里走：界面拿到一屏法条后，
     没有任何地方能回答"这道题属于哪一类、结论该落在规则还是个案"。这一路把
@@ -1228,7 +1228,7 @@ def api_coverage():
 
 @app.post("/api/analysis/plan")
 def api_analysis_plan():
-    """⑤ 分析计划：分几轮、每轮查什么、去哪个源。不联网。"""
+    """⑤ 分析计划：分几轮、每轮查什么、去哪个源。。"""
     try:
         data = _json_body()
         question = _text_field(data, "question")
@@ -1401,7 +1401,7 @@ def api_paper():
 
 @app.post("/api/ledger")
 def api_ledger():
-    """账套巡检：按选中规则比账上的数，出风险条目与判不动清单。纯本地，不联网。
+    """账套巡检：按选中规则比账上的数，出风险条目与判不动清单。
 
     没给账套直接 400：这一层不拿题面推断账上的数（NeedsLedger 的原话带回）。
     """
@@ -1425,7 +1425,7 @@ def api_ledger():
 
 @app.post("/api/inspection")
 def api_inspection():
-    """稽查模拟问询：按检查要点逐问出六字段单元与缺口。纯离线。"""
+    """稽查模拟问询：按检查要点逐问出六字段单元与缺口。"""
     try:
         data = _json_body()
         answers = _object_field(data, "answers")
@@ -1451,7 +1451,7 @@ def api_intake_blank():
 
 @app.post("/api/intake")
 def api_intake():
-    """多合同受理：合同清单、九维度覆盖、出处待核的抽取。纯离线。"""
+    """多合同受理：合同清单、九维度覆盖、出处待核的抽取。"""
     try:
         data = _json_body()
         document = _object_field(data, "document")
@@ -1467,7 +1467,7 @@ def api_intake():
 
 @app.post("/api/reconcile")
 def api_reconcile():
-    """合同条款与履行记录对账，产出差异条目与证据缺口。纯离线。"""
+    """合同条款与履行记录对账，产出差异条目与证据缺口。"""
     try:
         data = _json_body()
         document = _object_field(data, "document")
@@ -1485,7 +1485,7 @@ def api_reconcile():
 
 @app.post("/api/controls")
 def api_controls():
-    """内控生成：把已确认缺口转成九要素制度文本。纯离线。
+    """内控生成：把已确认缺口转成九要素制度文本。
 
     diagnosis 可直传 /api/inspection 的整个输出、{"缺口": [...]} 或裸清单；
     三种形态由引擎归一，认不出时回 400 并说明该给的形态。
@@ -1985,7 +1985,7 @@ def ui_wb_step(step: str):
         return _panel_html(panels.carry_fragment(body or {}))
     if step == "chain":
         # 旧页 `wbFeedControls`：把稽查问询的整个输出放进内控生成的 diagnosis。
-        # 两枚引擎都纯离线，所以「链一次」就是同一份请求体先跑问询、再把它的输出
+        # 两枚引擎都只读注册表，所以「链一次」就是同一份请求体先跑问询、再把它的输出
         # 原样塞进 diagnosis 跑内控——不替读者摘「证据缺口」，那是引擎自己的活。
         raw = str(form.get("body") or "").strip()
         try:

@@ -62,7 +62,7 @@ python search_source/chinatax/tax_web_search.py "<keyword> 申报流程" --size 
 **Key data to extract from results**:
 - Filing deadlines
 - Required documents
-- Filing channels (online/offline)
+- Filing channels (electronic / paper)
 - Step-by-step procedure
 
 ---

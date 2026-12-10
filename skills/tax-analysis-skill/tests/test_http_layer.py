@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""统一请求层（tax_http）的守门用例。不联网。
+"""统一请求层（tax_http）的守门用例。。
 
 两层保护：
 

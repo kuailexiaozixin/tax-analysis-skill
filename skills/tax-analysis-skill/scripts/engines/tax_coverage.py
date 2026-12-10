@@ -182,7 +182,7 @@ def _read_params(path: str) -> dict:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="证据覆盖率（离线，不联网）")
+    ap = argparse.ArgumentParser(description="证据覆盖率（本地）")
     ap.add_argument("qtype", nargs="?", help="题型，见 --list")
     ap.add_argument("--list", action="store_true", help="列出题型与每型的必备项数")
     ap.add_argument("--question", default="", help="用户原话，用来判前提轴")

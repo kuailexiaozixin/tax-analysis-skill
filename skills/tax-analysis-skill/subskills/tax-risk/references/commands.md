@@ -4,8 +4,8 @@
 与整体体检的入口，`subskills/tax-risk/SKILL.md` 的 `## 工作流` 给五步先后，**每一枚参数
 到底收什么、写错会得到哪句话，都在这里**。搬去别处或改参数名时，改这一份。
 
-五枚脚本都在 `subskills/tax-risk/scripts/`，一律按
-`python subskills/tax-risk/scripts/<名>.py …` 发；三枚引擎也能被母技能的
+六枚脚本都在 `subskills/tax-risk/scripts/`，一律按
+`python subskills/tax-risk/scripts/<名>.py …` 发；四枚引擎也能被母技能的
 `tax_server.py`／`tax_service.py` 直接 import，那时参数由调用方给，不经过命令行。
 
 ## 编排器
@@ -23,7 +23,7 @@
 `prior_diagnosis`。
 
 退出码：`0` 正常出计划；`2` 清单读不到或不是 JSON 对象（用法行先打一行，再打
-`[ERROR] 读不到清单文件：…`）。它**不联网、不读注册表、不含政策数值**，也不替任何一块
+`[ERROR] 读不到清单文件：…`）。它**不读注册表、不含政策数值**，也不替任何一块
 下结论——判风险的仍是那四枚引擎。
 
 ## 多合同受理
@@ -66,6 +66,25 @@
 账套里找不到对应行（会把「读到什么、表里有哪几档」一起打出来）。
 容差越界报「容差要在 [0,1) 之间（相对差），读到 1.5」。
 退出码：`0` 出结果；`2` 用法或输入问题（两处 `return 2`）。
+
+## 发票清单巡检
+
+- `python subskills/tax-risk/scripts/tax_invoice.py --pending` — 先取「还缺哪些口径」
+
+| 参数 | 收什么 | 什么时候用 |
+| --- | --- | --- |
+| `--list` | 无值 | 列口径、参数与检索词 |
+| `--pending` | 无值 | 列还没检回的口径与检索词，交给检索那几步当取数清单 |
+| `--invoice XLSX` | 原始发票 Excel 文件 | 真正跑一遍统计；不给就打用法说明并返回 2 |
+| `--sheet 表名` | 工作表名 | 多表时指定，默认第一张 |
+| `--params JSON` | `{"参数名": {"值": …, "来源": "…"}}` | 回填口径参数；没回填的整块不统计并列缺口 |
+| `--month YYYY-MM` | 月份 | 只统计该月，分析期外不计入 |
+| `--json` | 无值 | 输出 JSON；默认人读形态 |
+
+失败面：`NeedsInvoice` 式的用法行＝没给发票文件就不统计，这一层不拿题面推断票面数；
+口径参数没回填或缺列都落成缺口（政策口径不清／缺材料），不写成「没有发生」。
+它只读用户给的 xlsx（openpyxl），**不联网、不依赖平台**；只出统计事实与口径引用，
+不判风险、不出税额。退出码：`0` 出结果；`2` 用法或输入问题。
 
 ## 稽查模拟
 
@@ -110,7 +129,7 @@
 
 - **问询的输出原样喂给内控**：`--diagnosis` 收的就是稽查模拟那一份完整输出，引擎自己从
   「证据缺口」里提缺口，不用手工摘。摘的过程出错比整份灌进去更容易出错。
-- **两枚引擎都是纯离线**（只读注册表），所以串跑一次不多花钱；但 `--tolerance` 与
+- **两枚引擎都是**（只读注册表），所以串跑一次不多花钱；但 `--tolerance` 与
   `--answers` 这类输入写错会安静地少判几条，跑完要看「未用的回答」那一栏是不是空的。
 
 ## 复测入口
@@ -120,19 +139,20 @@ python subskills/tax-risk/scripts/checkup.py --schema
 python subskills/tax-risk/scripts/checkup.py --manifest nosuch.json     REM 应 rc=2 并打用法行
 python subskills/tax-risk/scripts/tax_intake.py --list
 python subskills/tax-risk/scripts/tax_ledger.py --pending
+python subskills/tax-risk/scripts/tax_invoice.py --list
 python subskills/tax-risk/scripts/tax_inspect.py --list
 python subskills/tax-risk/scripts/tax_control.py --list
 ```
 
-五条 `--list` 各应当场出表、不联网。参数名或话术改了，这一份与
+六条 `--list` 各应当场出表。参数名或话术改了，这一份与
 `subskills/tax-risk/SKILL.md` 的 `## 工作流` 要一起改——`tests/check_doc_cli.py`
 会拿文档里写出的每一枚参数去源码里核对，写错名字或写了源码没有的名字都会报红。
 
-## 全参数核对行（31 枚都在这里）
+## 全参数核对行（38 枚都在这里）
 
 上面的表格是给人查的，**这几行是给尺核对的**：参数表是反引号里的孤立片段，
 命令级规则只认「脚本名与参数在同一行」的写法，单个参数的表格行它按设计不看。
-所以把 31 枚参数全部落到下面五条命令行里——改参数名时，表里和这里要一起改，
+所以把 38 枚参数全部落到下面六条命令行里——改参数名时，表里和这里要一起改，
 漏改任何一处都会被 `tests/check_doc_cli.py` 报红。
 
 ```bat
@@ -145,6 +165,9 @@ python subskills/tax-risk/scripts/tax_intake.py --intake intake.json --confirm E
 python subskills/tax-risk/scripts/tax_ledger.py --list
 python subskills/tax-risk/scripts/tax_ledger.py --pending
 python subskills/tax-risk/scripts/tax_ledger.py --ledger book.json --params p.json --rule VAT03 --tolerance 0.01 --json
+python subskills/tax-risk/scripts/tax_invoice.py --list
+python subskills/tax-risk/scripts/tax_invoice.py --pending
+python subskills/tax-risk/scripts/tax_invoice.py --invoice book.xlsx --sheet s1 --params p.json --month 2024-06 --json
 python subskills/tax-risk/scripts/tax_inspect.py --list
 python subskills/tax-risk/scripts/tax_inspect.py --domain D1 --point D1-1 --answers a.json --tolerance 0.01 --json
 python subskills/tax-risk/scripts/tax_inspect.py --scenario 稽查 --signal 风险
@@ -153,5 +176,5 @@ python subskills/tax-risk/scripts/tax_control.py --diagnosis diag.json --link H1
 python subskills/tax-risk/scripts/tax_control.py --assume 通用模板
 ```
 
-数一遍：`checkup` 3 枚、`tax_intake` 7 枚、`tax_ledger` 7 枚、`tax_inspect` 8 枚、
-`tax_control` 6 枚，合计 31，与上面五张表一一对应。
+数一遍：`checkup` 3 枚、`tax_intake` 7 枚、`tax_ledger` 7 枚、`tax_invoice` 7 枚、
+`tax_inspect` 8 枚、`tax_control` 6 枚，合计 38，与上面六张表一一对应。

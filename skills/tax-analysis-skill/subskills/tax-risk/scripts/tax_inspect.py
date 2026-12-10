@@ -501,7 +501,7 @@ def _read_answers(path: str) -> dict:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="税务稽查模拟问询（离线，不联网）")
+    ap = argparse.ArgumentParser(description="税务稽查模拟问询（本地）")
     ap.add_argument("--list", action="store_true", help="列域、要点、适用场景与风险指标")
     ap.add_argument("--domain", action="append", default=[], metavar="D1",
                     help="按检查域取，可重复")

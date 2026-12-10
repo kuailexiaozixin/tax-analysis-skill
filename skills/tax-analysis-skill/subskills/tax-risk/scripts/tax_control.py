@@ -493,7 +493,7 @@ def _read_json(path: str):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="内控生成：把检查缺口换成分等级制度文本（离线）")
+    ap = argparse.ArgumentParser(description="内控生成：把检查缺口换成分等级制度文本（本地）")
     ap.add_argument("--list", action="store_true", help="列环节、活动、诊断入口与九要素格名")
     ap.add_argument("--diagnosis", default="", metavar="JSON",
                     help="诊断文件：tax_inspect.py --json 的整个输出，或 {\"缺口\":[...]}/裸清单")

@@ -56,7 +56,7 @@ INSTRUCTIONS = """\
 税收政策分析引擎的 MCP 入口。
 
 主线：① 判型 → ② 依据覆盖率 → ③④ 检索 → ⑧ 读法规与定级 → ⑥ 按模板成稿。
-离线工具（classify / coverage / calc / ledger / intake / control）不联网；
+本地工具（classify / coverage / calc / ledger / intake / control）；
 search / search_gov / read_law / interpretations / web-related / gather /
 analyze / cases 会访问外部站点。
 
@@ -105,13 +105,13 @@ def _resource(fn, *args, **kwargs):
 
 @mcp.tool(tags={"offline", "engine"}, annotations=_READ_OFFLINE)
 def engine_health() -> dict:
-    """引擎健康检查（离线）：引擎根、税种/专题数、算式骨架数、输出模板数。"""
+    """引擎健康检查（本地）：引擎根、税种/专题数、算式骨架数、输出模板数。"""
     return _call(tax_service.health)
 
 
 @mcp.tool(tags={"offline", "analysis"}, annotations=_READ_OFFLINE)
 def classify_tax_question(question: str, max_probes: int = 3) -> dict:
-    """① 判型（离线）：题型、前提缺口、追问探针、应覆盖的来源与结论要件。
+    """① 判型（本地）：题型、前提缺口、追问探针、应覆盖的来源与结论要件。
 
     question 传用户原话，不要先改写。max_probes 控制追问条数（1–10）。
     """
@@ -143,7 +143,7 @@ def check_evidence_coverage(
 
 @mcp.tool(tags={"offline", "analysis"}, annotations=_READ_OFFLINE)
 def plan_tax_analysis(question: str) -> dict:
-    """⑥ 之前的检索计划（离线）：题型、缺口、每轮目标/源/调用。"""
+    """⑥ 之前的检索计划（本地）：题型、缺口、每轮目标/源/调用。"""
     return _call(tax_service.analyze_plan, question)
 
 
@@ -532,11 +532,11 @@ def generate_controls(
 
 @mcp.tool(tags={"offline", "audit"}, annotations=_READ_OFFLINE)
 def run_risk_checkup(manifest: dict) -> dict:
-    """整体体检编排（子技能编排器，离线）：读材料清单，排出四块能跑的顺序与缺口。
+    """整体体检编排（子技能编排器，本地）：读材料清单，排出四块能跑的顺序与缺口。
 
     manifest 顶层 target（可选）与 materials（必需，给几类就跑几块，六个键：
     contracts/ledger_rows/ledger_params/inspection_domains/inspection_answers/
-    prior_diagnosis）。本工具**只排序与报缺**，不判风险、不折总分、不联网；
+    prior_diagnosis）。本工具**只排序与报缺**，不判风险、不折总分；
     判风险用 audit_ledger / simulate_inspection / intake_contracts / generate_controls。
     """
     return _call(tax_service.checkup, manifest)

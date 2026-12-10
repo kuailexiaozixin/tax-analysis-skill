@@ -33,10 +33,10 @@ fgk 域的详情页给正文与注释、www 域的 `getFileListByCodeId` 给整�
 | 总局公告、规范性文件、文字解读（按词召回） | `tax_web_search.search_chinatax(关键词)`，即 `GET www.chinatax.gov.cn/search5/search/s` | 无：开放接口，不要凭据、不启浏览器 |
 | 规章与法规库条目（国际税收、转让定价、处罚依据在这一路） | `tax_fgk.search_fgk(关键词)`，同一枚 search5 接口逐页扫并挑出法规库条目 | 无；默认自适应早停，条数可疑时按第三步用 `--pages` |
 | 在上面两路把命中收窄到某一维 | 同一批函数的 `filters=`（`tax_web_search.build_filters`），十枚开关：`--in-title`／`--precise`／`--tax-type`／`--doc-type`／`--doc-year`／`--doc-no`／`--cwrq-from`／`--cwrq-to`／`--aging`／`--effect-level`（见「命令」） | 值域先过第三步那串常量 |
-| 某一栏的全部文件（横截面，不是按词召回） | `tax_gov_list.py`：先 `sync --channel 栏名` 建索引，再离线 `lookup`／`stats` | **必须先建索引**，没建过 `lookup` 报缺索引，那是前置不是失败 |
+| 某一栏的全部文件（横截面，不是按词召回） | `tax_gov_list.py`：先 `sync --channel 栏名` 建索引，再本地 `lookup`／`stats` | **必须先建索引**，没建过 `lookup` 报缺索引，那是前置不是失败 |
 | 已知地址读正文与注释 | `tax_fgk.fetch_fgk_body`（命令行 `--body`） | 无 |
 | 同一文件的现行版与被废止版、关联解读与问答 | `tax_fgk.fetch_associations`（命令行 `--assoc` 逐条现拉） | 详情页的 `articleId`（`article_id_from_url` 从 URL 末段取） |
-| 手上只有文号，要回库里对 | 先用 `tax_gov_list.py lookup <文号>`（离线，零请求）；缺索引或要现拉时用 `docType`＋`docYear`＋`docNo` 那一组 | 文号里的文种、年份、数字三件都要有；只有数字时不能用（`docNo` 单发是宽松匹配） |
+| 手上只有文号，要回库里对 | 先用 `tax_gov_list.py lookup <文号>`（本地，零请求）；缺索引或要现拉时用 `docType`＋`docYear`＋`docNo` 那一组 | 文号里的文种、年份、数字三件都要有；只有数字时不能用（`docNo` 单发是宽松匹配） |
 | 实务材料援引的文号回官方库核对存在与时效 | `tax_answer.check_practice_citations` | 走 `search_fgk` 那一路，不发新接口 |
 
 界面那一路不必启：网页上「范围」「匹配」「日期」「时效」四个控件翻成的就是上面这几枚维度，
@@ -170,7 +170,7 @@ fgk 域的详情页给正文与注释、www 域的 `getFileListByCodeId` 给整�
   官方本就不填（整栏翻到底 0 条真值），只如实记录、不报警，**文号列变空才是改版预警**。
 - 建索引走 `tax_sync.ListSynchronizer`（分页爬全 → 集合 SHA1 diff → 变了才重建），SHA1 覆盖
   url＋时效性＋发文字号＋title，所以同一份文件时效翻转也会检出并触发重建。`lookup`／`stats`／
-  `seed-cache`／`missing` 都是离线子命令，不再发请求。
+  `seed-cache`／`missing` 都是本地子命令，不再发请求。
 - **它不在多源聚合的检索源里**（`tax_aggregator.DEFAULT_SOURCES` 没有这一路）：检索源回答"跟这个词相关的文件"，
   这一路回答"这一栏全部的文件"，两者不互相顶替。连发限流的记录在主技能源缺陷登记的
   「限流记录的实测台账」那一处单点维护，本文件不另立一份。
@@ -205,10 +205,10 @@ python search_source/fgk/tax_fgk.py "转让定价" --size 3 --pages 8           
 python search_source/fgk/tax_fgk.py "研发费用" --size 1 --assoc                     # 逐条查关联文件/解读/问答
 python search_source/fgk/tax_fgk.py "增值税" --size 5 --cache                       # 清单缓存 TTL 1 小时，正文仍现拉
 
-# 整栏横截面（清单源；先建索引，之后离线查）
+# 整栏横截面（清单源；先建索引，之后本地查）
 python scripts/engines/tax_gov_list.py sync --channel 财税文件                    # 爬全并重建索引
 python scripts/engines/tax_gov_list.py sync --check                              # 只比 total，不爬全
-python scripts/engines/tax_gov_list.py lookup 国家税务总局公告2026年第18号         # 按文号定位（离线）
+python scripts/engines/tax_gov_list.py lookup 国家税务总局公告2026年第18号         # 按文号定位（本地）
 python scripts/engines/tax_gov_list.py lookup 增值税 --aging 全文有效 -n 20        # --aging 只认 AGING_VALUES 五档
 python scripts/engines/tax_gov_list.py stats                                     # 栏目/版本/条目/覆盖率/时效分布
 python scripts/engines/tax_gov_list.py missing                                   # 有官方链接却没进缓存的条目
@@ -263,7 +263,7 @@ python -c "import sys;sys.path.insert(0,'scripts');import tax_web_search as W;pr
 它们彼此有内部次序（`tax_fgk` 与 `tax_gov_list` 都从 `tax_web_search` 取 `FGK_MARKER`、
 `AGING_VALUES`、`aging_of` 这些常量与口径，值域只有一套），并共用主技能 `scripts/` 下的
 `tax_http`（统一发请求与短错误行）、`tax_cache`（清单缓存）、`tax_sync`（清单源的爬全与集合 diff）、
-`tax_cited`／`tax_terms`（`seed-cache`／`missing` 那两个离线子命令用）。这些模块不只服务这两域：
+`tax_cited`／`tax_terms`（`seed-cache`／`missing` 那两个本地子命令用）。这些模块不只服务这两域：
 多源聚合、命令行与网页两路、案例检索都从这里取数，搬进子技能就要在两边各维护一份，
 所以留在主技能 `scripts/` 下。**除这几个模块之外，本子技能不依赖主技能的任何文档**：
 判据、读数、命令、值域、复测入口都在本目录这两份文件里；只有第六步提到的那份限流台账是例外，

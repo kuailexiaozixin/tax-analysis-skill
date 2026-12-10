@@ -8,7 +8,7 @@
 - **主路是 POST**：`https://so.qq.com/searchweb/api/search/next-page`，体 `{"query":词,"page":1,"sp":{"tab":"weixin_vertical"}}`，头 `Content-Type: application/json` 之外**必须再带** `x-original-uri: /iweixin?tab=weixin_article&query=<URL编码词>`——两枚缺一不可，只带 `sp.tab` 不带 `x-original-uri` 时站点不给公众号档。返回 JSON，卡片在 `data.cards[].data.vm`，`item.jsonData` 里另有 `pub_time`/`doc_from`。
 - **旧的 GET 不是主路了**：`GET https://so.qq.com/isearch?tab=weixin_article&query=<词>` 现在只作第三档兜底。它是 SSR 骨架页（60,751 字节那份实测：`result-card` 0 次、`js-results` 0 次、`mp.weixin` 0 次，结果全靠客户端再发 POST），所以拿 GET 判「元宝改版」会误判。
 - 三档阶梯，逐档降级并在 `_caveat` 写明：垂直档（`sp.tab=weixin_vertical`）→ 综合档（`sp={}`，卡片形 `card-common/card30010608`，直链在 `h5Url`）→ GET 兜底。上一档没货就下一档，任何一档出货即止。
-- 严格直链白名单：只允许 http/https；主机精确等于 `mp.weixin.qq.com`；无端口；无用户信息。查询参数可以保留。**垂直档只认 `vm.jumpUrl`，不回落 `vm.host`**——host 是频道首页，能过白名单却点不进任何一篇文章（2026-11-27 离线自测暴露）。
+- 严格直链白名单：只允许 http/https；主机精确等于 `mp.weixin.qq.com`；无端口；无用户信息。查询参数可以保留。**垂直档只认 `vm.jumpUrl`，不回落 `vm.host`**——host 是频道首页，能过白名单却点不进任何一篇文章（2026-11-27 本地自测暴露）。
 - 业务契约不变：`search_wechat(keyword, size=5, read_body=False, time_filter="")`、聚合源键 `wechat`、单条 `source=微信公众号`、`source_label=实务解读`；顶层来源名为“微信公众号 (元宝搜索)”。`read_article()` 继续读 `mp.weixin.qq.com` 正文。
 - `--time-filter` 只认 `1d`/`1w`/`1m`/`1y`（`all` 等于不筛），越界在发请求**之前**拒。**`sp.timeFilter` 垂直档不执行**：2026-11-27 三组真网对照（同词带与不带各两发）回的是**同一批卡、同一顺序**（25 张与 28 张两个词都如此），其中落进近 30 天的只有 4 张；把参数塞进 `x-original-uri` 查询串会让整批发空（112 字节熔断形），放 body 顶层则换了一批候选池但窗口内仍是 4/26。所以这一档的筛选**由本地按发布日期做**：`_apply_time_filter()` 三档都接（垂直档 `site_ignored=True`，综合档与 GET 兜底只说「本地复核」，因为综合档站点自己可能筛——probe58tf 那组成立、yb77tf2 那轮没复现，不能当保证）。生效时在 `_caveat` 写明「已按发布日期本地筛近 %d 天：%d 张里留 %d 张」，一张没滤掉就不写（免得「2 张里留 2 张」这种噪声）。**全被窗清空时报 `_zero_hit` 并把「%d 张相关条目都不在所选时间窗内」写进 `_caveat`**——这既不是通道故障，也不能落成「站内没这个词」。
 
@@ -75,7 +75,7 @@
 - 本地时间筛靠的是卡片自带的发布日期（`item.jsonData.pub_time`，回落 `vm.publishTime`）：**读不出日期的条目一律不计入结果**并单独记一笔，所以「近一月」这种窗在日期字段改版时会静默变短——这不是「站点筛过了」。窗口的起点按**本地时区**的日历天算，跨时区读数会差一天。
 - 综合档加时间筛后微信卡更稀（一次实测 17 张里 0 张带 mp 直链），“综合档补直链”不能承诺一定有货。
 - 整批推词兜底的频率没有量过；`SEARCH_ALIVE_MS=120` 这枚阈值只在两批样本上分得开，长期稳定性未知。
-- 多进程下闸超时的实际频率未知（只在离线用例里造过）。
+- 多进程下闸超时的实际频率未知（只在本地用例里造过）。
 - 表格型、图片型正文漏读率未量。
 - 三通道（NPC／搜狗／元宝／正文）的限流阈值都仍**从未取过**；本轮改动不等于量过阈值。
 - 浏览器里点击这条链路的回归未做。

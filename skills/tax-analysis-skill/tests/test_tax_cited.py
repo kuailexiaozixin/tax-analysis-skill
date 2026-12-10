@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""tax_cited（官方域判据 + 文号链接缓存）与其在 locate_cited_document 里接线的离线用例。
+"""tax_cited（官方域判据 + 文号链接缓存）与其在 locate_cited_document 里接线的本地用例。
 
-不联网。缓存指到临时文件，不碰真实 ~/.cache。桩打在检索入口 AN.FGK.search_fgk。
+。缓存指到临时文件，不碰真实 ~/.cache。桩打在检索入口 AN.FGK.search_fgk。
 
 钉住三件事（B 的验收标准）：
   A) 域名判据 is_official：chinatax.gov.cn 及任意子域为真；把官方域塞进路径 /
@@ -154,7 +154,7 @@ class TestCacheIdentityGate(unittest.TestCase):
     DN_A = "财税〔2012〕75号"
     URL_A = "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5207148/content.html"
     URL_OTHER = "https://fgk.chinatax.gov.cn/zcfgk/c100013/c5100000/content.html"
-    # A 这份文件在站点上的标题。故意**不带文号**：实测离线清单 1892 条带文号键的
+    # A 这份文件在站点上的标题。故意**不带文号**：实测本地清单 1892 条带文号键的
     # 记录里，题面能抽出文号的是 0 条（文号单独存在「发文字号」字段）。
     A_SITE_TITLE = "财政部 国家税务总局关于免征鲜活肉蛋产品流通环节增值税的通知"
     # 引用式标题：题面第一枚文号是 A 的，自己另有那枚
@@ -190,7 +190,7 @@ class TestCacheIdentityGate(unittest.TestCase):
         self.assertEqual("", state)
 
     def test_seeded_clean_title_hits_cache_with_zero_network(self):
-        """离线预热闭环：种着同一份文件的站点标题（题面不带文号）必须零网络命中。
+        """本地预热闭环：种着同一份文件的站点标题（题面不带文号）必须零网络命中。
 
         这条同时钉住一个**反向**事故：判据若写成 `cached_dn == dn`（要求缓存标题
         自己抽得出同一枚文号），这里就会全军覆没——站点标题普遍不带文号，预热

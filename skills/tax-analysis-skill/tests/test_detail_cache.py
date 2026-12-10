@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""detail 详情缓存的离线用例。
+"""detail 详情缓存的本地用例。
 
 覆盖四件事：
   1. 键算法稳定：键与既有缓存文件名一致，升级不失联（兼容性契约）
@@ -7,7 +7,7 @@
   3. 逃生门与作用域：--no-cache 不写盘；clear() 只清本命名空间，不越界删别的命名空间
   4. 契约：缓存里只放元数据与目录骨架，**不出现条文正文**
 
-全程打桩网络出口（tax_detail._request），不联网、不碰用户真实缓存目录。
+全程打桩网络出口（tax_detail._request）、不碰用户真实缓存目录。
 """
 
 import contextlib
@@ -292,7 +292,7 @@ TESTS = [
 
 def main():
     passed = 0
-    print(f"detail 缓存用例（{len(TESTS)} 条，全离线打桩）")
+    print(f"detail 缓存用例（{len(TESTS)} 条，确定性执行打桩）")
     for name, fn in TESTS:
         try:
             fn()

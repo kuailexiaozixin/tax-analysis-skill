@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""整体体检编排（3.63.2 起，母技能工具，离线）。
+"""整体体检编排（3.63.2 起，母技能工具，本地）。
 
 这是一条**编排线**，不是第五种输出形态：读一份「这次交来了哪些材料」的清单，说出
-⑥ 那四条既有模块线里哪几条现在能跑、按什么顺序跑、每块的落点在哪一节，以及缺材料的
-块「缺什么、补回来交给谁」。它自己不判风险、不算分、不下结论——判据全在四引擎与
+⑥ 那五条既有模块线里哪几条现在能跑、按什么顺序跑、每块的落点在哪一节，以及缺材料的
+块「缺什么、补回来交给谁」。它自己不判风险、不算分、不下结论——判据全在五引擎与
 ⑦ 那份清单里，本脚本只负责把「本块未执行」这件事机械地摆出来（⑦ 第 25 条的落地形态）。
 
-为什么不让 Agent 自己临时串：四块的先后与「无诊断就没有处方」这类闸门是固定的，
+为什么不让 Agent 自己临时串：五块的先后与「无诊断就没有处方」这类闸门是固定的，
 固定流程该由脚本管；哪些缺口要紧、怎么向读者解释，才是语义判断，留给 Agent。
 
 因此本脚本刻意不做的事（`tests/test_risk_checkup.py` 逐条钉住）：
-- 不联网、不读 `data/` 注册表、不含任何政策数值（税率、阈值、限额都不在这里）；
+- 不读 `data/` 注册表、不含任何政策数值（税率、阈值、限额都不在这里）；
 - 不写盘（清单从文件读进来，结果只 print）；
 - 不输出「无风险／通过／正常」这类收口话术——出现就等于替读者下了结论；
 - 不输出分数、等级、条数统计：数字只许是年份、步序与「第 N 条」这种引用。
@@ -31,6 +31,7 @@ MATERIAL_KEYS = (
     "contracts",
     "ledger_rows",
     "ledger_params",
+    "invoice_files",
     "inspection_domains",
     "inspection_answers",
     "prior_diagnosis",
@@ -43,6 +44,7 @@ SCHEMA = {
         "contracts": ["一次交来的合同标识或文件名"],
         "ledger_rows": ["账套里的结构化行：科目＋金额"],
         "ledger_params": {"参数名": {"值": "...", "来源": "URL 或文号"}},
+        "invoice_files": ["原始发票 Excel 文件路径"],
         "inspection_domains": ["检查域代号，取自 tax_inspect.py --list"],
         "inspection_answers": {
             "问询单元代号": {"材料": "...", "回答": "...", "数值": "...",
@@ -130,9 +132,21 @@ def plan(doc: dict) -> dict:
                         "command": "python subskills/tax-risk/scripts/tax_ledger.py --pending",
                         "hand_to": "母技能 ③ 检回带来源的参数，再用 --params 传回"})
 
-    # 3 稽查模拟
+    # 3 发票清单巡检（第五块引擎；只读用户给的 Excel，不依赖平台、不判风险）
+    add(3, "发票清单巡检", "tax_invoice", got["invoice_files"],
+        "python subskills/tax-risk/scripts/tax_invoice.py --invoice invoices.xlsx --params p.json"
+        if got["invoice_files"] else "",
+        "「风险自检专用输出」发票清单巡检条件块",
+        reason="未提供发票文件",
+        note="本块未执行：缺原始发票 Excel；口径参数取 tax_invoice.py --pending")
+    if got["invoice_files"]:
+        pending.append({"module": "tax_invoice",
+                        "command": "python subskills/tax-risk/scripts/tax_invoice.py --pending",
+                        "hand_to": "按检索词取带来源的统计口径，再用 --params 传回"})
+
+    # 4 稽查模拟
     inspect_ready = got["inspection_domains"] and got["inspection_answers"]
-    add(3, "稽查模拟", "tax_inspect", inspect_ready,
+    add(4, "稽查模拟", "tax_inspect", inspect_ready,
         "python subskills/tax-risk/scripts/tax_inspect.py --scenario 常规 --domain <检查域> --answers a.json"
         if inspect_ready else "",
         "「风险自检专用输出」稽查模拟问询式",
@@ -143,8 +157,8 @@ def plan(doc: dict) -> dict:
                         "command": "python subskills/tax-risk/scripts/tax_inspect.py --list --domain <检查域>",
                         "hand_to": "母技能 ② 向委托人补材料，取回答的出处与口径年度"})
 
-    # 4 内控生成（环节名与 SKILL ⑥ 那条粗体模块线逐字一致；无诊断就没有处方）
-    add(4, "内控生成", "tax_control", got["prior_diagnosis"],
+    # 5 内控生成（环节名与 SKILL ⑥ 那条粗体模块线逐字一致；无诊断就没有处方）
+    add(5, "内控生成", "tax_control", got["prior_diagnosis"],
         "python subskills/tax-risk/scripts/tax_control.py --diagnosis gaps.json" if got["prior_diagnosis"] else "",
         "六段式的「制度与流程」条件块",
         reason="未提供上一轮盘出的缺口",
@@ -187,7 +201,7 @@ def render_human(out: dict) -> str:
         for p in out["pending"]:
             lines.append(f"- {p['module']}：{p['command']} → {p['hand_to']}")
     else:
-        lines.append("待补：无——四块的输入材料都给齐了，仍逐块独立判定，不折合总分。")
+        lines.append("待补：无——五块的输入材料都给齐了，仍逐块独立判定，不折合总分。")
     lines.append("")
     lines.append("提示：中／高等级条目前要先落 CHECKPOINT（⑥ 的确认闸门）；"
                  "每条要带依据链与来源；各块条目各判各的，不折成总分或单一等级（⑦ 第 28 条）。")

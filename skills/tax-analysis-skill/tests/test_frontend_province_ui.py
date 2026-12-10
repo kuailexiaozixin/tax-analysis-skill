@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""省份控件归属与站点口径的契约用例。不联网、不开浏览器。
+"""省份控件归属与站点口径的契约用例。不开浏览器。
 
 判据与旧页时代一致，服务对象换成新页：省份**只许长在弹窗的「官方解读」页**，因为
 只有 `tax_server.search_interpretations()` 真按 `{province}.chinatax.gov.cn` 换站点；

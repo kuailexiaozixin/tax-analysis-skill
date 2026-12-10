@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""内控生成模块 `subskills/tax-risk/scripts/tax_control.py` 的离线用例。不联网、不调模型。
+"""内控生成模块 `subskills/tax-risk/scripts/tax_control.py` 的本地用例。不调模型。
 
 守的是七类失效路径，每类都带一条"打不红就是用例空了"的变异自检：
 
@@ -24,7 +24,7 @@
    要说明"不代表这些环节没有洞"。
 7. **文档与本表同源**：SKILL 快速索引行、⑥ 那一段、⑦ 第 25 条、六段式里的「制度与流程」
    条件块、归属表符号、README 的能力行与目录树行与测试行、注册表『谁在读』的每个路径、
-   门禁离线组点名本文件。
+   门禁本地组点名本文件。
 
 用法：`python tests/test_control.py`
 """
@@ -750,7 +750,7 @@ class TestDocHooks(unittest.TestCase):
     def test_gate_actually_runs_this_file(self):
         """门禁里点名本文件——写了用例却没进门禁，等于没写。
 
-        离线组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
+        本地组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
         """
         sys.path.insert(0, str(ROOT / "tests"))
         import run_all
@@ -758,7 +758,7 @@ class TestDocHooks(unittest.TestCase):
                           for _name, cmd in run_all.OFFLINE_GROUP
                           if not callable(cmd))
         self.assertIn("test_control.py", listed,
-                      "离线门禁没点名 tests/test_control.py，这份用例平时不跑")
+                      "本地门禁没点名 tests/test_control.py，这份用例平时不跑")
 
 
 if __name__ == "__main__":

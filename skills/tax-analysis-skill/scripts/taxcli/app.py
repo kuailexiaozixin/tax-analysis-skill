@@ -2,7 +2,7 @@
 
 命令按引擎主线编号组织，不把脚本名直接暴露给用户：
   ① classify  ② coverage  ③④ search  ⑥ analyze  ⑧ law
-  以及 calc / cases / check / templates 等离线工具。
+  以及 calc / cases / check / templates 等本地工具。
 
 调用形态：`python scripts/taxcli/app.py <命令> …`。参数取法与网页端同源，
 命令清单与用例见 `references/commands.md`。
@@ -46,7 +46,7 @@ ServiceError = svc.ServiceError
 
 app = typer.Typer(
     no_args_is_help=True,
-    help="税收政策分析引擎：判型、覆盖率、检索、法规阅读、分层底稿与离线工具。",
+    help="税收政策分析引擎：判型、覆盖率、检索、法规阅读、分层底稿与本地工具。",
 )
 law_app = typer.Typer(no_args_is_help=True, help="法规元数据、全文与官方解读。")
 analyze_app = typer.Typer(no_args_is_help=True, help="⑥ 分析：计划、取数、分层底稿。")
@@ -490,7 +490,7 @@ def _render_templates(rows: list[dict]) -> str:
 
 @app.command()
 def health(as_json: Annotated[bool, _JSON_OPTION] = False):
-    """不联网的健康检查：引擎根、税种数、骨架数、模板数。"""
+    """的健康检查：引擎根、税种数、骨架数、模板数。"""
     _run(svc.health, as_json, _render_health)
 
 
@@ -508,7 +508,7 @@ def classify(
     max_probes: Annotated[int, typer.Option("--max-probes", help="最多给几条追问")] = 3,
     as_json: Annotated[bool, _JSON_OPTION] = False,
 ):
-    """① 判型、前提缺口与探针（离线）。"""
+    """① 判型、前提缺口与探针（本地）。"""
     _run(lambda: svc.classify(question, max_probes=max_probes), as_json, _render_classify)
 
 
@@ -657,7 +657,7 @@ def analyze_plan(
     question: Annotated[str, typer.Argument(help="用户原话")],
     as_json: Annotated[bool, _JSON_OPTION] = False,
 ):
-    """⑥ 之前的检索计划（离线）。"""
+    """⑥ 之前的检索计划（本地）。"""
     _run(lambda: svc.analyze_plan(question), as_json, _render_plan)
 
 
@@ -872,7 +872,7 @@ def check_checkup(
     schema: Annotated[bool, typer.Option("--schema", help="只打印清单结构")] = False,
     as_json: Annotated[bool, _JSON_OPTION] = False,
 ):
-    """整体体检编排：读清单排出四块顺序与缺口（离线，不判风险、不折总分）。"""
+    """整体体检编排：读清单排出四块顺序与缺口（本地，不判风险、不折总分）。"""
     def body():
         if schema:
             return svc.checkup_schema()

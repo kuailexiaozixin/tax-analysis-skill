@@ -388,11 +388,14 @@ def _subset(rule: dict, name: str, rows: list, values: dict) -> list:
         return [r for r in rows if _has(r, sel["字段"])]
     want = values[sel["对参数"]]
     want = [str(x) for x in (want if isinstance(want, list) else [want])]
+    # 没交那一格的行不归进任何按取值筛的子集：空串不等于「不属于红冲」。
+    # 用「不属于」把未标注的行兜成「正常」，等于替企业说了它没发生过那件事。
+    given = [r for r in rows if _has(r, sel["字段"])]
     if sel["算"] == "属于":
-        return [r for r in rows if str(r.get(sel["字段"], "")) in want]
+        return [r for r in given if str(r.get(sel["字段"], "")) in want]
     if sel["算"] == "不属于":
-        return [r for r in rows if str(r.get(sel["字段"], "")) not in want]
-    return [r for r in rows if any(k in str(r.get(sel["字段"], "")) for k in want)]
+        return [r for r in given if str(r.get(sel["字段"], "")) not in want]
+    return [r for r in given if any(k in str(r.get(sel["字段"], "")) for k in want)]
 
 
 def _total(rows: list, column: str, where: str) -> Decimal:
@@ -899,7 +902,7 @@ def _read_json(path: str):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="账套巡检（离线，不联网，不含政策数值）")
+    ap = argparse.ArgumentParser(description="账套巡检（本地，不含政策数值）")
     ap.add_argument("--list", action="store_true", help="列规则、层、判据与待检回参数")
     ap.add_argument("--pending", action="store_true",
                     help="列还没检回的参数与检索词，交给 ③ 当取数清单")
@@ -923,9 +926,11 @@ def main(argv=None):
             print(f"  待检回参数：{'、'.join(p['名'] for p in r['参数'])}"
                   f"｜账套字段：{'、'.join(r['账套字段'])}")
         layers = {k: sum(1 for r in reg["规则"] if r["层"] == k) for k in CHECK_LAYERS}
+        empty = [k for k, v in layers.items() if not v]
         print(f"\n规则共 {len(reg['规则'])} 条；层分布 "
               + "｜".join(f"{k} {v}" for k, v in layers.items())
-              + "（calc 与 global 两层本表暂无落点，引擎已支持，加规则即生效）")
+              + f"（本表暂无落点的层：{'、'.join(empty) or '无'}，"
+              "引擎已支持，加规则即生效）")
         return 0
 
     params = _norm_params(_read_json(args.params)) if args.params else {}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""属性位、外链协议闸与请求取消面的契约用例。不联网、不开浏览器。
+"""属性位、外链协议闸与请求取消面的契约用例。不开浏览器。
 
 三件判据的服务对象换成新页后一条都没丢，只是实现从「页面 JS」变成「服务端组件 +
 htmx 属性」：
@@ -196,7 +196,7 @@ class TestGateRunsThisFile(unittest.TestCase):
                           for _name, cmd in run_all.OFFLINE_GROUP
                           if not callable(cmd))
         self.assertIn("test_frontend_attr_escape.py", listed,
-                      "tests/run_all.py 的离线组没点名 test_frontend_attr_escape.py，"
+                      "tests/run_all.py 的本地组没点名 test_frontend_attr_escape.py，"
                       "这一整份用例一次都不会跑")
 
 

@@ -168,10 +168,10 @@ def score_sufficient(item: dict, labels: dict) -> dict:
     treatment 要本体法、sta 专题看 fgk 检索词。那份清单与 ① 表格的「必需依据」、
     ② 的四根轴是同一件事的三个副本，改一处不会通知另外两处。现在必备项取自
     `data/evidence_requirements.json`（`tax_coverage.assess` 逐项判状态），
-    这里只保留**离线判得动的那一根可达性判据**：计划有没有为该题装配出打得到
+    这里只保留**本地判得动的那一根可达性判据**：计划有没有为该题装配出打得到
     依据层的检索词。ok 的口径与旧版一致，所以历史分数可比；变的是清单的出处。
 
-    离线手里没有检回的依据，所以依据要件一律记「待核」而不是「缺」——这两件事
+    本地手里没有检回的依据，所以依据要件一律记「待核」而不是「缺」——这两件事
     必须分开：待核是"这一轮还没检"，缺是"检了一圈没有这类材料"。要拿依据项打分，
     得走 eval_answer 那条有 `evidence_bundle` 的路，把清单原样喂进
     `tax_coverage.assess(evidence=...)`。
@@ -200,7 +200,7 @@ def score_sufficient(item: dict, labels: dict) -> dict:
             "覆盖率": cov["覆盖率"],
             "note": f"{t} 类必备 {len(need)} 项（{'、'.join(need)}）；{got}；"
                     f"题面缺的前提 {'、'.join(lack_axis) or '无'}，"
-                    f"离线判不了的 {len(to_verify)} 项记待核"}
+                    f"本地判不了的 {len(to_verify)} 项记待核"}
 
 
 def score_caveat(item: dict, labels: dict) -> dict:

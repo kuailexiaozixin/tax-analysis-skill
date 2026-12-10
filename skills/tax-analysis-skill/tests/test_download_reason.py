@@ -11,7 +11,7 @@
 4. 闸与复用契约不变：download_bytes 仍在 npc_gate 内取字节；
    _missing_attachment_reason 复用 fetch_detail（同一模块函数名，桩换它就能观测）。
 
-全部离线：桩 _request 与 fetch_detail，缓存走 TAX_CACHE_DIR（conftest 已设）。
+全部打桩执行：桩 _request 与 fetch_detail，缓存走 TAX_CACHE_DIR（conftest 已设）。
 """
 import contextlib
 import io

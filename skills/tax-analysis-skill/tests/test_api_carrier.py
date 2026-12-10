@@ -99,7 +99,7 @@ class TestStatusCodesAreReal(unittest.TestCase):
         # FastAPI 若在端点签名里声明同名路径参，会把它当必填 query：
         # `{"loc":["query","bbbs_id"],"type":"missing"}` + 422。26 条路由都不许这样。
         # 判据只看「响应体不是 query 校验的 422」，所以把这几条路由的取数打桩掉：
-        # 不打桩就等于让离线门禁真打一次 flk.npc.gov.cn（2026-12-01 实测漏过，
+        # 不打桩就等于让本地门禁真打一次 flk.npc.gov.cn（2026-12-01 实测漏过，
         # 表现为 InsecureRequestWarning），网络慢或对方限流时会把这条尺拖成假红。
         c = client()
         empty = lambda *a, **k: {"detail": {}, "results": [], "paragraphs": []}
@@ -117,7 +117,7 @@ class TestStatusCodesAreReal(unittest.TestCase):
                     self.assertNotIn('"query"', body,
                                      "路径参被当 query 校验了（%s）：%s"
                                      % (r.status_code, body[:120]))
-        # 路径参要真落到 handler：templates/<key> 是纯本地校验那条
+        # 路径参要真落到 handler：templates/<key> 是参数校验那条
         r = client().get("/api/analysis/templates/does-not-exist")
         self.assertEqual(404, r.status_code, r.text[:160])
         self.assertIn("does-not-exist", r.text,

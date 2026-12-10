@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tax_sync.ListSynchronizer 与 tax_gov_list 规范化的离线用例。不联网。
+"""tax_sync.ListSynchronizer 与 tax_gov_list 规范化的本地用例。。
 
 ListSynchronizer 的分页抓取靠 fetch_page 回调，测试直接注入一个可控的假
 fetch_page（从表里按页返回行、报 total），不打网络。tax_gov_list 的规范化靠
@@ -205,7 +205,7 @@ class TestListSynchronizer(unittest.TestCase):
 
 
 class TestSeedCitedCache(unittest.TestCase):
-    """清单索引 → 文号缓存的离线预热：批量种入，让 locate_cited_document 离线命中。"""
+    """清单索引 → 文号缓存的本地预热：批量种入，让 locate_cited_document 本地命中。"""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -438,7 +438,7 @@ class TestChannelSwitch(unittest.TestCase):
 
 
 class TestLookupFilterDomain(unittest.TestCase):
-    """离线 lookup 的 --aging 是精确等值比对，域外值与"库里没有"必须分开。
+    """本地 lookup 的 --aging 是精确等值比对，域外值与"库里没有"必须分开。
 
     写成 "有效" 或带空格的 "全文 有效" 时，筛出来是 0 条，而 0 条读起来像
     "这一栏没有现行有效的文件"。与检索面 build_filters 同一口径：域外值在取数前报错。

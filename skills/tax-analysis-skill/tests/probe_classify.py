@@ -2,8 +2,8 @@
 """判型探针：把"题面 → 判成哪一类、有多把握"打印出来，并统计整份评测集的分布。
 
 与 `probe_routing.py` 同一种东西，量的是另一根轴：路由管"这题去哪个源查"，
-这份管"这题被当成哪种问题"。两者都是确定性字符串匹配，所以纯离线就能跑，
-不联网、不调模型，改前改后各跑一次直接 diff。
+这份管"这题被当成哪种问题"。两者都是确定性字符串匹配，所以确定性匹配就能跑，
+不调模型，改前改后各跑一次直接 diff。
 
 为什么要单独有一份：判型错不会报错，只会让后面的检索计划换一套依据，
 而答出来的东西仍然像模像样。`confidence=0.30` 那一档是"词表一个信号都没抓到，
@@ -81,7 +81,7 @@ def probe_row(text: str) -> dict:
 
 
 def eval_classify_stats() -> dict:
-    """整份评测集走一遍判型，纯本地统计。读不到评测集就返回空统计。"""
+    """整份评测集走一遍判型，确定性统计。读不到评测集就返回空统计。"""
     path = EVAL_SET
     if not path.exists():
         return {"missing": str(path)}
@@ -163,10 +163,10 @@ def oracle_stats() -> dict:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="判型探针（离线）")
+    ap = argparse.ArgumentParser(description="判型探针（本地）")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--stats", action="store_true",
-                    help="附带整份评测集的离线判型分布")
+                    help="附带整份评测集的本地判型分布")
     ap.add_argument("--real", action="store_true", help="附带真实提问面板")
     ap.add_argument("--oracle", action="store_true",
                     help="附带'选项全为数值 ⇒ 该题在问算多少'这条独立标尺")
@@ -201,7 +201,7 @@ def main():
         if stats.get("missing"):
             print(f"\n评测集读不到：{stats['missing']}")
         else:
-            print(f"\n整份评测集离线判型：{stats['n']} 题，"
+            print(f"\n整份评测集本地判型：{stats['n']} 题，"
                   f"零信号兜底 {stats['fallback']} 题（{stats['fallback_rate']}%）")
             for t, c in sorted(stats["types"].items(), key=lambda kv: -kv[1]):
                 print(f"  {t}：{c}")

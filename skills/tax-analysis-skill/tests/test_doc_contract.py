@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""文档内部契约的离线用例。不联网、不开浏览器、不调模型。
+"""文档内部契约的本地用例。不开浏览器、不调模型。
 
 守的是七类结构问题——都不问内容对错，只问"改了一处有没有忘了另一处"：
 
@@ -993,8 +993,8 @@ class TestCheckupWiring(unittest.TestCase):
     也在这里钉归属：它跨四块，全文必须留在 ⑦，别处只许引编号。
     """
 
-    LINES = ["稽查模拟", "内控生成", "账套巡检", "多合同受理", "整体体检"]
-    MODULES = ["tax_intake", "tax_ledger", "tax_inspect", "tax_control"]
+    LINES = ["稽查模拟", "内控生成", "账套巡检", "发票清单巡检", "多合同受理", "整体体检"]
+    MODULES = ["tax_intake", "tax_ledger", "tax_invoice", "tax_inspect", "tax_control"]
 
     @classmethod
     def setUpClass(cls):
@@ -1015,8 +1015,8 @@ class TestCheckupWiring(unittest.TestCase):
     def test_plan_steps_are_the_four_engines_in_that_order(self):
         steps = self.out["steps"]
         self.assertEqual(self.MODULES, [s["module"] for s in steps],
-                         "checkup.py 的四块与 ⑥ 那四条模块线不等：编排线与文档分家")
-        self.assertEqual([1, 2, 3, 4], [s["order"] for s in steps])
+                         "checkup.py 的五块与 ⑥ 那五条模块线不等：编排线与文档分家")
+        self.assertEqual([1, 2, 3, 4, 5], [s["order"] for s in steps])
         for s in steps:
             self.assertIn(s["环节"], self.LINES, "环节名 %r 不在 ⑥ 的模块线里" % s["环节"])
 

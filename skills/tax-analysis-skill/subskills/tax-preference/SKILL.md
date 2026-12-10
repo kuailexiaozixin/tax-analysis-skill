@@ -6,13 +6,13 @@ description: |
   依据哪份文件、代码多少""这项优惠还在不在效"），或需要拿到优惠文件的**文号与减免性质
   代码**时使用。触发词：税收优惠、减免税、减免性质代码、免税、免征、减税、加计扣除、
   即征即退、优惠目录、能享受哪些减免。数据来自总局官网每月发布的《减免税政策代码目录》
-  xlsx，本地建索引后离线查询；同步走 plain HTTP，**不调用任何模型、不消耗任何额度**。
+  xlsx，本地建索引后本地查询；同步走 plain HTTP，**不调用任何模型、不消耗任何额度**。
   **不要 undertrigger**——问"有哪些优惠"却只靠关键词召回，凑不出一个去重的优惠全集。
 ---
 
 # 减免税政策代码目录（tax-preference）查询式子技能
 
-把总局每月发布的《减免税政策代码目录》xlsx 建成**本地索引**，之后离线查询。它补的是
+把总局每月发布的《减免税政策代码目录》xlsx 建成**本地索引**，之后本地查询。它补的是
 **优惠的封闭枚举**这一层：五个在线检索源按关键词召回单份文件，给不出"某税种/某主体
 名下所有现行优惠"这个去重、带官方减免性质代码的全集。
 
@@ -42,7 +42,7 @@ description: |
 python preference.py sync            # 抓目录直链 → 比版本 → 变了才下载重建
 python preference.py sync --check    # 只报有无新版本，不下载
 python preference.py sync --force    # 强制重下重建
-python preference.py query 研发 加计  # 离线查询（多词 AND）
+python preference.py query 研发 加计  # 本地查询（多词 AND）
 python preference.py query --code 01010503
 python preference.py query 小微 --type 企业所得税 --status 有效
 python preference.py list-types      # 列收入种类及条数

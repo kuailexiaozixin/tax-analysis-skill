@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""多合同受理层 `subskills/tax-risk/scripts/tax_intake.py` 的离线用例。不联网、不调模型。
+"""多合同受理层 `subskills/tax-risk/scripts/tax_intake.py` 的本地用例。不调模型。
 
 守的是九类失效路径，`validate()` 的每一处判据都配一次"把注册表改坏"的自检：
 改坏了却不报红，就是用例空了。
@@ -24,7 +24,7 @@
 9. **文档挂线**：SKILL 快速索引那两行的时点、② 的触发时点句、⑥ 那段与 ⑦ 第 27 条、
    模板条件块（十一格与四值结论与五种成因逐字在场、缺料时那句"本块未执行"还在、
    围栏外仍是九个小节）、README 与归属表与边界段、`tax_categories.md` 那一张历史称谓表
-   逐格等于注册表、注册表『谁在读』的每个路径都存在、门禁离线组点名本文件。
+   逐格等于注册表、注册表『谁在读』的每个路径都存在、门禁本地组点名本文件。
    文档里改一格而用例不报红，等于那一格没人核对。
 
 用法：`python tests/test_intake.py`
@@ -1273,7 +1273,7 @@ class TestDocsShareTheImplementation(unittest.TestCase):
         listed = " ".join(" ".join(map(str, cmd))
                           for _name, cmd in run_all.OFFLINE_GROUP if not callable(cmd))
         self.assertIn("test_intake.py", listed,
-                      "tests/run_all.py 的离线组没点名 test_intake.py，这一整份用例一次都不会跑")
+                      "tests/run_all.py 的本地组没点名 test_intake.py，这一整份用例一次都不会跑")
 
 
 if __name__ == "__main__":

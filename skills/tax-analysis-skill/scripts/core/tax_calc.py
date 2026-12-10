@@ -415,7 +415,7 @@ def _cli_params(args) -> dict:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="算式展开器（不联网、不含税率）")
+    ap = argparse.ArgumentParser(description="算式展开器（不含税率）")
     ap.add_argument("skeleton", nargs="?", help="骨架名，见 --list")
     ap.add_argument("--list", action="store_true", help="列出骨架与所需参数")
     ap.add_argument("--set", action="append", default=[], metavar="名=值",

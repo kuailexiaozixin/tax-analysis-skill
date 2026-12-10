@@ -227,7 +227,7 @@ def test_fgk_search():
 
 
 def test_sogou_antispider_is_reported():
-    """离线：搜狗把检索 302 到 /antispider/ 时必须报成 _blocked，不能当成 0 条命中。
+    """本地：搜狗把检索 302 到 /antispider/ 时必须报成 _blocked，不能当成 0 条命中。
 
     反爬页跟随后是 HTTP 200、约 5KB、一张结果卡都没有。若不识别，上层会回空
     列表并写出"该法规可能暂无公开的政策解读文件"——把限流说成了法规属性。
@@ -271,7 +271,7 @@ def test_sogou_antispider_is_reported():
 
 
 def test_interpretations_distinguish_blocked_from_empty():
-    """离线：search_interpretations 在全站被拦时要给 engine_error，且不进缓存。"""
+    """本地：search_interpretations 在全站被拦时要给 engine_error，且不进缓存。"""
     import tax_server
 
     saved = tax_server._search_one_source
@@ -672,7 +672,7 @@ def test_fgk_paging():
     翻页循环坏掉（只读首屏）时这一条就会退成 1 页 10 条，照样报红。
 
     翻页基准（search5 的 pageNum 从 0 起算，见 tax_web_search.search_chinatax）
-    由离线用例 test_routing_terms 钉住——那里打桩看真实发出去的参数，比在这里
+    由本地用例 test_routing_terms 钉住——那里打桩看真实发出去的参数，比在这里
     比对两屏内容稳定。
     """
     print("\n[Test] fgk paging: 取超过单页条数时必须续翻")
@@ -1391,7 +1391,7 @@ def test_aggregated_exact_flag():
 
 
 def test_aggregated_sort_date():
-    """离线：sort=date 时聚合结果跨源按公布日期降序，不再按权威度分层。
+    """本地：sort=date 时聚合结果跨源按公布日期降序，不再按权威度分层。
 
     默认那层排序把 NPC 整源顶在前面，用户勾了"只看最新"仍会拿到
     2024 年的法律排在 2026 年的总局公告之前——时间序必须真的生效。

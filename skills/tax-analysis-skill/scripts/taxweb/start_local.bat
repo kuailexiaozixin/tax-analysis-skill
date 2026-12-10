@@ -33,7 +33,7 @@ if %ERRORLEVEL% equ 0 goto :deps_ready
 echo Installing dependencies (first run only)...
 python -m pip install -r requirements.txt -q
 if %ERRORLEVEL% neq 0 (
-    echo [ERROR] Dependency install failed - offline or pip broken?
+    echo [ERROR] Dependency install failed - check network or pip?
     echo         Fix it manually:  python -m pip install -r requirements.txt
     pause
     exit /b 1

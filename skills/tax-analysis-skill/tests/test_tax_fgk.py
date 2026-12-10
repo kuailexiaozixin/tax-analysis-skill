@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tax_fgk.py 的离线用例：翻页上限、正文档/视频条目、缓存边界。
+"""tax_fgk.py 的本地用例：翻页上限、正文档/视频条目、缓存边界。
 
 与 test_tax_search.py 里的 test_fgk_* 分工不同：
 

@@ -29,10 +29,11 @@ version: "3.66.119"
 | 争议／追缴／要案例支持 | ⑥ 前 | `scripts/engines/tax_cases.py`（类案台账：来源等级与材料层级两根轴，不占 L1–L4 位次） |
 | 想知道检查人员会怎么问这一项、我还缺哪一份材料 | ⑥ 前 | `subskills/tax-risk/scripts/tax_inspect.py`（稽查模拟：六字段问询、三类证据缺口，不预测稽查结果）· `subskills/tax-risk/data/inspection_domains.json`（检查域与要点注册表） |
 | 账上有结构化行，想知道哪条限额超了、两个口径差多少 | ⑥ 前 | `subskills/tax-risk/scripts/tax_ledger.py`（账套巡检：四层判据、八要素风险条目，参数没检回整条停）· `subskills/tax-risk/data/ledger_rules.json`（规则注册表，不含政策数值） |
+| 手上是原始发票 Excel，想知道按月进销项／票种／客商集中度 | ⑥ 前 | `subskills/tax-risk/scripts/tax_invoice.py`（发票清单巡检：口径带来源、列名容错，只读文件不依赖平台）· `subskills/tax-risk/data/invoice_rules.json`（统计口径注册表，不含数值） |
 | 手上是一次交来的几份合同，要按维度收齐并连出合同链 | ② 前 | `subskills/tax-risk/scripts/tax_intake.py --blank/--intake`（多合同受理：九维度 × 要素 × 五件套，抽取的值必须带出处）· `subskills/tax-risk/data/contract_intake_template.json`（要素与线索注册表，不含政策数值） |
 | 合同写的与实际做的对不对得上 | ⑥ 前 | `subskills/tax-risk/scripts/tax_intake.py --reconcile`（按判断单元逐条核对，四值结论取自 `tax_inspect`；无法确认落成证据缺口）· 同一份注册表 |
 | 把已确认的检查缺口转成能执行的制度条文 | ⑥ 前 | `subskills/tax-risk/scripts/tax_control.py`（内控生成：九要素，没有诊断就没有处方）· `subskills/tax-risk/data/control_activities.json`（控制环节与活动注册表） |
-| 一次交来账套＋合同＋问询回答，要一份整体税务风险体检 | 编排四模块，串跑不折总分 | ⑥「整体体检」（`python subskills/tax-risk/scripts/checkup.py --manifest m.json` 出计划→受理→巡检→问询→整改；回 ③④⑧⑥，不预测稽查结果，不报应纳额） |
+| 一次交来账套＋发票＋合同＋问询回答，要一份整体税务风险体检 | 编排五模块，串跑不折总分 | ⑥「整体体检」（`python subskills/tax-risk/scripts/checkup.py --manifest m.json` 出计划→受理→账套巡检→发票巡检→问询→整改；回 ③④⑧⑥，不预测稽查结果，不报应纳额） |
 | 题面落在研发费用加计扣除／高企认定 | ③ 末 | `subskills/R&D-Expenses/`——这一层不是检索源，是**算分、归集与三套口径隔离的领域手册**（含模板、资料包草稿、`articles/` 第三方解读层与 policy 内国际准则原文层，后两者证据力均低于 policy／cases）；它给的数字不顶依据，引用的政策原文仍回 ③ 取、⑧ 定级 |
 | 想知道这类题必须有什么、现在还缺哪一项 | ② + ⑧ | `data/evidence_requirements.json`（必备项注册表）· `scripts/engines/tax_coverage.py`（逐条判状态并出覆盖率） |
 | 确认哪些事绝对不能做 | ⑦ | 本节全文（核心约束，不外搬） |
@@ -47,16 +48,16 @@ version: "3.66.119"
 一条命令拿主线底稿：
 
 ```bash
-python scripts/engines/tax_answer.py "<用户原话>" --plan               # 只判型，不联网
+python scripts/engines/tax_answer.py "<用户原话>" --plan               # 只判型
 python scripts/engines/tax_answer.py "<用户原话>" --answer --at <时点>  # 全流程底稿
 python scripts/engines/tax_aggregator.py "<关键词>" --size 10          # 六源聚合
-python tests/run_all.py                                        # 离线门禁，几秒出结果
+python tests/run_all.py                                        # 本地门禁，几秒出结果
 ```
 
 逐源命令与全部参数见 `references/commands.md`（NPC 的 `--exact`／`--scope`，chinatax 与 fgk
 共用的七组收窄维度开关，fgk 的 `--body`／`--pages`；缓存落点与测试侧设 `TAX_CACHE_DIR` 的时点也在
 那一节）；这三站在站点上到底怎么走、为什么回 0 条，属站点层细节，判据在各目录的 `SKILL.md` 与
-`NOTE.md`。已由代码保证的行为（文号缓存不许自证、NPC 下载只认白名单、离线守卫不许拿「异常有没有
+`NOTE.md`。已由代码保证的行为（文号缓存不许自证、NPC 下载只认白名单、请求守卫不许拿「异常有没有
 冒泡」当判据）逐条在 `references/source_defects.md`「由代码保证的源缺陷」，**别在本文档里手写一遍**。
 
 ---
@@ -64,7 +65,7 @@ python tests/run_all.py                                        # 离线门禁，
 ## 工作流程（必须严格遵循）
 
 ```
-用户提问 → ① 分析判定（问题类型 + 缺失前提，不联网，纯判定） → ② 前提补齐（缺关键前提先问，不猜）
+用户提问 → ① 分析判定（问题类型 + 缺失前提，纯判定） → ② 前提补齐（缺关键前提先问，不猜）
     ↓
 ③ 层级下挖 ＝ ④ 多源聚合 → 同一趟检索的两根轴：层级按效力深浅（L1 上位法 → L2 规章公告
     → L3 地方口径 → L4 实务案例），源按数据渠道；一趟走完，不分成两道工序各跑一遍
@@ -114,7 +115,7 @@ python tests/run_all.py                                        # 离线门禁，
 
 ```bash
 python scripts/core/tax_analyze.py "<用户原话>"                # 判定结果与理由
-python tests/probe_classify.py --stats --real --oracle    # 判型体检（离线）
+python tests/probe_classify.py --stats --real --oracle    # 判型体检（本地）
 ```
 
 ---
@@ -172,7 +173,7 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
   `resolve_tax_type` 归到税种再按 ⑨ 选词。
 - **L2 规章与公告**：总局配套公告给优惠条件、比例、时限。**必须翻页**——只读第 1 页会把「库里没有」
   错报成「确实没有」（逐页参数与值域见 `search_source/chinatax/`）。**要的是「整栏横截面」时改用清单源**
-  （`scripts/engines/tax_gov_list.py`，先 `sync --channel 栏名` 建索引再离线查；它不在 ④ 的六源里，按词召回
+  （`scripts/engines/tax_gov_list.py`，先 `sync --channel 栏名` 建索引再本地查；它不在 ④ 的六源里，按词召回
   的开放集合凑不出封闭清单，取回条目回 ⑧ 按同一根轴定级）。
 - **L3 地方口径**：省局与地方文件只在搜狗手机端站内搜索里，用 `--site <省>.chinatax.gov.cn`；反爬判据
   与预算熔断为什么按 600 秒 4 次设，在 `search_source/sogou/`，命令仍走 ④ 的 `sogou` 源。
@@ -200,7 +201,7 @@ python tests/probe_classify.py --stats --real --oracle    # 判型体检（离�
   【⑦ 第 21 条正文】**禁止用训练数据里的准则记忆补专业口径缺口**：准则与业务规则都在修订，
   接口 `docNo`、URL 里的 t 编号、页面「现行有效」标注都不跟着修订走；缺口只能靠那三个子技能
   实时取，引原文只引「规范名＋条款号」。
-- **优惠封闭枚举**：走 `subskills/tax-preference/`，先 `sync` 再离线穷举；给的就是税收依据本体，
+- **优惠封闭枚举**：走 `subskills/tax-preference/`，先 `sync` 再本地穷举；给的就是税收依据本体，
   文号取回后**回 ⑧ 定级、可当主依据**。
 - **立法过程文件**：判据只看题面用词（`tax_analyze.LEGISLATIVE_STAGES`），不占主依据，草案标明是转述。
 - **研发费用加计扣除／高企认定**：另读 `subskills/R&D-Expenses/`——算分、归集与三套口径隔离的领域
@@ -288,12 +289,17 @@ tax_cases.py "<主题>" --element <争议要素>`）。类案是**支持层不�
   交 ③。参数没检回、或检回没给来源的整条不执行记『待核』；判不动的三种成因各有各的动作，
   都不写成「通过」，也不许借邻近档顶位（⑦ 第 26 条）。落点「风险自检专用输出」的账套巡检条件块，
   八格与状态值域以那一节为准，不新增第 10 种形态。
+- **发票清单巡检**（手上是原始发票 Excel）：先 `python subskills/tax-risk/scripts/tax_invoice.py --pending`
+  取口径工作清单（哪列是金额、红冲算不算、集中度取几家都带检索词与 law_hint），再
+  `--invoice book.xlsx --params p.json` 聚成按月的进项/销项/票种/状态/客商统计。它只读用户给的文件，
+  不联网、不依赖平台，只出统计事实与口径引用，不判风险、不出税额；口径没回填或列找不到就整块
+  留在缺口里，不写成「没有发生」。落点「风险自检专用输出」的发票清单巡检条件块，不新增第 10 种形态。
 - **多合同受理**（一次交来几份合同，或判「合同写的与实际做的是否同一件事」）：先 `python
   subskills/tax-risk/scripts/tax_intake.py --blank` 出九维度 × 要素 × 五件套那张表，抽取的每条都要带『文件／位置／摘录』三格出处；
   合同链只到候选，`--confirm <边代号>` 才转已确认、替代边按要素落位，没有『整份失效』判定；对账按
   判断单元逐条比，『无法确认』落成证据缺口三类。落点同一式的多合同受理条件块，不新增第 10 种形态。
 - **整体体检**（一次交来多类材料，要体检报告与整改闭环）：先跑 `python subskills/tax-risk/scripts/checkup.py --manifest m.json`
-  出「哪几块现在能跑、缺的交给谁」（钉 ⑦ 第 25 条），再按上面四条模块线串跑受理→巡检→问询→整改；落点是四个既有条件块＋「风险自检专用输出」主格，
+  出「哪几块现在能跑、缺的交给谁」（钉 ⑦ 第 25 条），再按上面五条模块线串跑受理→账套巡检→发票巡检→问询→整改；落点是五个既有条件块＋「风险自检专用输出」主格，
   **不新增第 10 种形态**，条目各判各的不折合总分（⑦ 第 28 条）。单类材料仍走对应那条线。
 
 ---
@@ -455,9 +461,9 @@ repealed**；**期限两端都要与观察时点比过**（只比止期会把「
 | 微信公众号 (元宝搜索) | 实务解读、申报实操 | ⭐⭐ | 实时 | 元宝开放接口三档阶梯取数（主路要两枚头缺一不可），结果直连 `mp.weixin.qq.com`；聚合键 `wechat`。垂直档只出一页、相对日期标 `date_approx`、时间筛选由本地补做，通道形状与串行闸／闸内间隔的取值全在 `search_source/wechat/` |
 | 会计视野论坛（子技能 chenyiwei-bbs） | 陈版主实务答疑、监管处罚案例、准则衍生问答，附企业会计准则原文。**答会计口径，不是税收规定** | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 按批进库、间隔不固定，取「最近」时窗口可整段为空 | 公开 REST API 直连无 key；见 `search_source/chenyiwei-bbs/` |
 | 审计文库 MaoDocs（子技能 maodocs） | docs.maoyanqing.com 规范原文全文：企业/政府/小企业会计准则、审计准则、内控规范、资产评估准则、证监会适用指引。**答专业口径原文，不是税收规定** | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 实时（sitemap lastmod 到 2026-09-28） | 纯标准库直连静态站；见 `search_source/maodocs/` |
-| 深交所法律规则（子技能 szse-lawrules） | www.szse.cn/www/lawrules 目录：法律/行政法规/司法解释/证监会规章·指引·规范性文件/废止公告 + 十一类自律规则。**答证券交易场所口径与原文定位** | 专业口径 ⭐⭐⭐；税收依据 无 | 实时（当日枚举 890 条入索引：7 枚 SSR 通道求和 602 + 11 枚业务规则走站内列表接口 166 + 快照 122；2026-11-30 起业务规则那批不再需要浏览器，旧判作废） | 先 `build` 建索引再离线 `query`；见 `search_source/szse-lawrules/` |
-| 减免税政策代码目录（子技能 tax-preference） | 总局《减免税政策代码目录》xlsx：现行有效/已失效两栏、8 位减免性质代码、文号、优惠条款。**税收优惠的权威封闭枚举**，六源关键词召回给不出 | 税收依据 ⭐⭐⭐⭐（带文号，回 ⑧ 定级） | 官方每月定期更新（2015 年第 73 号公告） | 先 `sync` 重建索引再离线 `query`；四条边界见 `references/out_of_library_layers.md`「优惠封闭枚举：这一层不是专业口径，是税收依据本体」 |
-| 政策文件库清单（`scripts/engines/tax_gov_list.py`） | **与 chinatax 那行同站、不同接口**（按栏目爬全）：七个栏目的**封闭分页清单**，每条自带发文字号·效力等级·官方「时效性」状态·成文日期·税费类型·官方 url；也是 ⑧ 时效字段的来源 | 税收依据 ⭐⭐⭐⭐（带官方 url，回 ⑧ 定级） | 集合 diff | `sync` 建索引、`lookup`／`stats` 离线查；用在 ③ L2 的「整栏横截面」，**不在 ④ 六源聚合里**；时效取值有五种、其中两栏官方恒不录，边界记在 `references/source_defects.md`「由代码保证的源缺陷」 |
+| 深交所法律规则（子技能 szse-lawrules） | www.szse.cn/www/lawrules 目录：法律/行政法规/司法解释/证监会规章·指引·规范性文件/废止公告 + 十一类自律规则。**答证券交易场所口径与原文定位** | 专业口径 ⭐⭐⭐；税收依据 无 | 实时（当日枚举 890 条入索引：7 枚 SSR 通道求和 602 + 11 枚业务规则走站内列表接口 166 + 快照 122；2026-11-30 起业务规则那批不再需要浏览器，旧判作废） | 先 `build` 建索引再本地 `query`；见 `search_source/szse-lawrules/` |
+| 减免税政策代码目录（子技能 tax-preference） | 总局《减免税政策代码目录》xlsx：现行有效/已失效两栏、8 位减免性质代码、文号、优惠条款。**税收优惠的权威封闭枚举**，六源关键词召回给不出 | 税收依据 ⭐⭐⭐⭐（带文号，回 ⑧ 定级） | 官方每月定期更新（2015 年第 73 号公告） | 先 `sync` 重建索引再本地 `query`；四条边界见 `references/out_of_library_layers.md`「优惠封闭枚举：这一层不是专业口径，是税收依据本体」 |
+| 政策文件库清单（`scripts/engines/tax_gov_list.py`） | **与 chinatax 那行同站、不同接口**（按栏目爬全）：七个栏目的**封闭分页清单**，每条自带发文字号·效力等级·官方「时效性」状态·成文日期·税费类型·官方 url；也是 ⑧ 时效字段的来源 | 税收依据 ⭐⭐⭐⭐（带官方 url，回 ⑧ 定级） | 集合 diff | `sync` 建索引、`lookup`／`stats` 本地查；用在 ③ L2 的「整栏横截面」，**不在 ④ 六源聚合里**；时效取值有五种、其中两栏官方恒不录，边界记在 `references/source_defects.md`「由代码保证的源缺陷」 |
 
 ---
 
@@ -494,7 +500,7 @@ repealed**；**期限两端都要与观察时点比过**（只比止期会把「
 两 arm 对照与指纹机制全在 `references/evaluation.md`「答题正确率（eval_answer.py）— 主指标」。
 
 ```bash
-python tests/run_all.py                              # 离线门禁
+python tests/run_all.py                              # 本地门禁
 python tests/eval_analysis.py --sample 200 --labeled-only   # 诊断，不调模型
 python tests/eval_retrieval.py --validity ok         # 诊断，不调模型
 ```

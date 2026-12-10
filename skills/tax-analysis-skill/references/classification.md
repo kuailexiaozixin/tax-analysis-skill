@@ -1,7 +1,7 @@
 # 判型的可验算指标与实测依据
 
 > 本文件是 `SKILL.md` ① 判型层的证据下沉版。SKILL.md 只留九类判型表与判型规则；
-> "判得准不准、靠什么量出来、为什么这样设计"的实测数据在这里。全部离线、不调模型，
+> "判得准不准、靠什么量出来、为什么这样设计"的实测数据在这里。全部打桩执行、不调模型，
 > 探针在 `tests/probe_classify.py`。
 
 ## 目录
@@ -75,5 +75,5 @@
 ```bash
 python scripts/core/tax_analyze.py "<用户原话>"          # 看判定结果与理由
 python scripts/core/tax_analyze.py "<用户原话>" --json   # 机器可读
-python tests/probe_classify.py --stats --real --oracle   # 判型体检（离线）
+python tests/probe_classify.py --stats --real --oracle   # 判型体检（本地）
 ```

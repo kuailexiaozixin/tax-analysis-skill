@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""缓存落点出口（TAX_CACHE_DIR）的离线用例。
+"""缓存落点出口（TAX_CACHE_DIR）的本地用例。
 
 为什么有这枚出口：2026-11-24 用 .tmp-inspect/cache_write_footprint.py 逐文件实测，
 tests/test_source_defects.py **每跑一遍**就往用户真实 ~/.cache/tax-analysis-skill
@@ -16,7 +16,7 @@ tests/test_source_defects.py **每跑一遍**就往用户真实 ~/.cache/tax-ana
      （tax_detail._detail_cache 等）在导入那一刻就按当时的出口定型；
   4. clear() 依旧越不出自己的目录，也依旧只清自己的命名空间；
   5. tests/run_all.py 的门禁给每枚子进程都带上出口（兜住将来忘设的测试文件）。
-全程离线，不联网，不往用户真实目录写任何东西（只读计数）。
+确定性执行，不往用户真实目录写任何东西（只读计数）。
 """
 
 import json
@@ -273,7 +273,7 @@ TESTS = [
 
 def main():
     passed = 0
-    print(f"缓存落点出口用例（{len(TESTS)} 条，全离线）")
+    print(f"缓存落点出口用例（{len(TESTS)} 条，确定性执行）")
     for name, fn in TESTS:
         try:
             fn()

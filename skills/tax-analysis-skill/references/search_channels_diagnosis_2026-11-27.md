@@ -3,7 +3,7 @@
 - 诊断日期：2026-11-27
 - 诊断对象：`tax-analysis-skill`
 - 诊断范围：搜狗手机网页检索、元宝公众号检索、微信公众号正文读取
-- 诊断性质：只读检查、离线复现和低频受控实测；不修复代码，不提交，不推送
+- 诊断性质：只读检查、本地复现和低频受控实测；不修复代码，不提交，不推送
 - 报告基线：母技能工作树中未提交的 `search_source/wechat/tax_wechat.py`，SHA-256 为 `fae6e19fe3169c0de5181b28988bcad1bebbce9cbb451dd5022ebc14ab3ed461`
 
 > 本报告是诊断时点快照。诊断期间 `search_source/wechat/tax_wechat.py` 存在并发未提交改写，因此本文以函数名、类名和常量名定位代码，不依赖容易漂移的行号。若后续代码继续变化，应重新核对本文结论。
@@ -39,7 +39,7 @@
 - **保护机制不完整**：元宝握手绕闸，最小间隔不是跨进程保证，锁超时异常会穿透公共函数。
 - **工程一致性漂移**：测试仍按旧 GET-only 实现编写且会发真实请求，文档仍为 3.62.48，三个适配器运行时副本与母技能不一致。
 
-建议在发布或扩大使用前，优先修复结果语义和正文 URL 边界，再修复筛选传递与保护闸，最后重建离线测试并同步文档和运行时快照。
+建议在发布或扩大使用前，优先修复结果语义和正文 URL 边界，再修复筛选传递与保护闸，最后重建本地测试并同步文档和运行时快照。
 
 ## 二、范围、方法与证据等级
 
@@ -56,9 +56,9 @@
 ### 2.2 方法
 
 1. 静态阅读生产脚本、测试、探针、技能文档和运行时副本。
-2. 用合成 HTML、JSON 和 HTTP 替身进行离线复现，不访问真实站点。
+2. 用合成 HTML、JSON 和 HTTP 替身进行本地复现，不访问真实站点。
 3. 以单线程、低频方式对三个通道做受控真实探测，不绕过验证码或登录墙。
-4. 运行现有相关测试，检查其是否仍能作为离线门禁。
+4. 运行现有相关测试，检查其是否仍能作为本地门禁。
 5. 比对母技能与 API、CLI、MCP 三个适配器的运行时文件哈希。
 
 ### 2.3 证据等级
@@ -66,7 +66,7 @@
 | 等级 | 含义 | 本文用法 |
 |---|---|---|
 | A | 低频真实探测 | 证明诊断当日该样本可用，不证明限流阈值或长期稳定性 |
-| B | 离线可复现 | 用确定性输入证明代码存在某种错误行为 |
+| B | 可稳定复现 | 用确定性输入证明代码存在某种错误行为 |
 | C | 静态代码确认 | 从控制流和数据结构确认风险，未单独构造运行样本 |
 | D | 文档或哈希比对 | 证明版本、说明或运行时快照不一致 |
 
@@ -203,7 +203,7 @@ _partial_error=无
 
 但 `read_article()` 没有调用它，而是直接把入参交给 `requests.get()`。
 
-离线 HTTP 替身复现：
+本地 HTTP 替身复现：
 
 ```python
 W.read_article("http://127.0.0.1/private")
@@ -330,7 +330,7 @@ note="GET 回退有结果容器但一张卡都没解析出来"
 
 **证据等级**：B
 
-离线替身构造：
+本地替身构造：
 
 ```text
 垂直档：payload={"cards": [], "timings": {"search": 500}}
@@ -417,7 +417,7 @@ GET 回退：失败
 
 `time_filter` 只传给垂直档。综合档和 GET 回退没有接收或应用该参数。
 
-离线构造：
+本地构造：
 
 ```text
 垂直档失败
@@ -498,7 +498,7 @@ size=1
 sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 ```
 
-离线记录：
+本地记录：
 
 ```json
 {
@@ -529,7 +529,7 @@ sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 
 `_last_yuanbao_at` 是进程内全局变量。文件锁只保证同一时刻一个请求，不保证跨进程间隔。
 
-两个独立进程离线探针：
+两个独立进程本地探针：
 
 ```json
 {
@@ -576,7 +576,7 @@ sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 
 `SerialGate` 等待超时时抛 `TimeoutError`。元宝请求封装只捕获 `requests.RequestException`；搜狗 `_fetch()` 只捕获 `_Unavailable` 和 `requests.RequestException`。
 
-闸替身抛 `TimeoutError("lock timeout")` 的离线结果：
+闸替身抛 `TimeoutError("lock timeout")` 的本地结果：
 
 ```json
 {
@@ -610,7 +610,7 @@ sess.get(YUANBAO_APPROVE, params=params, timeout=TIMEOUT, verify=False)
 
 `_read_capped()` 只在下一轮循环开始时检查 `total >= MAX_BODY_BYTES`。如果最后一个 chunk 使总量跨过上限，且之后没有下一个 chunk，`truncated` 可能仍为 `False`。
 
-离线输入：
+本地输入：
 
 ```text
 MAX_BODY_BYTES=4194304
@@ -670,7 +670,7 @@ MAX_BODY_BYTES=4194304
 - 握手响应没有显式关闭。
 - `read_article()` 响应没有显式关闭。
 
-离线记录：
+本地记录：
 
 ```json
 {"session_closed": false}
@@ -690,7 +690,7 @@ MAX_BODY_BYTES=4194304
 
 **位置**：`search_source/wechat/tax_wechat.py` 的 `search_wechat()`、`_vertical_search()`、`_plain_search()`
 
-已离线复现：
+已本地复现：
 
 ```text
 size=1.5   -> TypeError
@@ -754,7 +754,7 @@ python -m pytest tests/test_source_defects.py -k "Sogou or Wechat or Yuanbao" -q
 - 测试结果受当日站点状态影响；
 - 运行耗时 266 秒；
 - 真实 URL 不含测试桩期待的 `k=`，导致 `fake_read()` 抛 `IndexError`；
-- 当前测试不能作为离线门禁。
+- 当前测试不能作为本地门禁。
 
 ### 7.3 失败分类
 
@@ -841,7 +841,7 @@ python -m pytest tests/test_source_defects.py -k "Sogou or Wechat or Yuanbao" -q
 
 ### 10.4 第四批：测试、文档与快照
 
-1. 重建元宝离线测试，禁止真实 POST。
+1. 重建元宝本地测试，禁止真实 POST。
 2. 为所有已复现缺陷增加可证伪用例并做变异验证。
 3. 更新探针，使其覆盖三档 POST 和握手。
 4. 同步版本、CHANGELOG、README、子技能文档和来源缺陷台账。
@@ -909,6 +909,6 @@ sha256sum search_source/wechat/tax_wechat.py search_source/sogou/tax_sogou.py \
 
 当前三个通道在诊断当日均能取得样本结果，但工作树中的元宝实现尚未完成测试、文档和适配器同步，且存在多项会改变结果语义的确定性问题。
 
-建议按“结果语义与安全边界 → 筛选与保护闸 → 资源与正文完整性 → 测试与发布同步”的顺序处理。修复完成后，先运行零真实网络请求的离线契约测试，再做一次低频三通道受控实测，最后核对三个适配器哈希和文档版本。
+建议按“结果语义与安全边界 → 筛选与保护闸 → 资源与正文完整性 → 测试与发布同步”的顺序处理。修复完成后，先运行零真实网络请求的本地契约测试，再做一次低频三通道受控实测，最后核对三个适配器哈希和文档版本。
 
 本报告不构成修复完成或发布授权。本轮未修改生产代码、未提交、未推送。

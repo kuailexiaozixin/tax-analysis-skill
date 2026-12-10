@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """中国税务报网络报（数字报）第七源的常驻测试（3.62.23 起）。
 
-全部离线：真站的形状是 2026-11-24 那次只读勘察抄下来的（.tmp-inspect/netpaper-probe23*.txt
+全部打桩执行：真站的形状是 2026-11-24 那次只读勘察抄下来的（.tmp-inspect/netpaper-probe23*.txt
 与 paper-href.txt），这里喂给抽取器，不再打站。
 
 钉住的四件事，都是这一轮实测出来的：
@@ -698,7 +698,7 @@ class TestNoLiveCallInImport(unittest.TestCase):
     def test_listed_in_the_offline_gate(self):
         """写了用例却没进门禁，等于没写。新测试文件一律自带这条守卫。
 
-        离线组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
+        本地组第一项是在本进程里跑的编译函数，不是 argv，所以先过掉 callable。
         """
         sys.path.insert(0, str(HERE))
         import run_all
@@ -706,7 +706,7 @@ class TestNoLiveCallInImport(unittest.TestCase):
                           for _name, cmd in run_all.OFFLINE_GROUP
                           if not callable(cmd))
         self.assertIn("test_paper_source.py", listed,
-                      "tests/run_all.py 的离线组没点名 test_paper_source.py，"
+                      "tests/run_all.py 的本地组没点名 test_paper_source.py，"
                       "这一整份用例一次都不会跑")
 
     def test_module_imports_no_network(self):

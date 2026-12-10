@@ -384,7 +384,7 @@ def _parse_vertical_cards(payload: dict) -> tuple[list[dict], int]:
         vm = data.get("vm") or {}
         title = _strip_hl(str(vm.get("title") or "")).strip()
         # 只认 jumpUrl：`host` 是频道首页（http://mp.weixin.qq.com），能过白名单却
-        # 点不进任何一篇文章。2026-11-27 离线自测暴露：卡片缺 jumpUrl 时旧写法把首页
+        # 点不进任何一篇文章。2026-11-27 本地自测暴露：卡片缺 jumpUrl 时旧写法把首页
         # 当文章直链交付出去，下游 read_article 取回来的不是正文。
         link = _safe_mp_link(str(vm.get("jumpUrl") or ""))
         if not link:
@@ -423,7 +423,7 @@ def _approve_handshake(sess: "requests.Session", payload: dict) -> None:
     token = payload.get("antispiderToken")
     if token:
         params["token"] = token
-    # 旧写法裸 `sess.get` 绕开串行闸、也不关响应（离线复现 direct_get_calls=1 /
+    # 旧写法裸 `sess.get` 绕开串行闸、也不关响应（本地复现 direct_get_calls=1 /
     # response_closed=false）。它也是一发真请求，占了同一份频次预算就必须走闸。
     try:
         response = _yuanbao_get(sess, YUANBAO_APPROVE, params=params)
@@ -773,7 +773,7 @@ def search_wechat(keyword: str, size: int = 5, read_body: bool = False,
                 payload, why = _vertical_search(sess, keyword, time_filter)
         except TimeoutError:
             # 串行闸等不到（TAX_YUANBAO_LOCK_TIMEOUT 到点）：收成失败信封，不许穿透
-            # 公共函数（2026-11-27 修报告 §5.10，离线复现 TimeoutError: lock timeout）。
+            # 公共函数（2026-11-27 修报告 §5.10，本地复现 TimeoutError: lock timeout）。
             payload, why = None, _GATE_TIMEOUT_NOTE
         if payload is not None:
             parsed, bad_link = _parse_vertical_cards(payload)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""离线目录的"内容版本 diff 同步器"。
+"""目录的"内容版本 diff 同步器"。
 
 为什么不用日期判新旧：官方 xlsx/清单直链的版本节点每月都变、文件名里带的
 日期只是录入项。真正可靠的新旧信号是**资源直链本身变没变**（现抓 → 与
@@ -351,7 +351,7 @@ def _emit(res: dict, as_json: bool) -> int:
 
 def main(argv=None) -> int:
     import argparse
-    ap = argparse.ArgumentParser(description="离线目录内容版本 diff 同步器")
+    ap = argparse.ArgumentParser(description="目录内容版本 diff 同步器")
     ap.add_argument("--source", help="已注册的数据源名")
     ap.add_argument("--check", action="store_true", help="只检查不下载")
     ap.add_argument("--force", action="store_true", help="强制重新下载")

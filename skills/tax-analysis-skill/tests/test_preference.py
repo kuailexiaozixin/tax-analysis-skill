@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tax-preference 子技能 preference.py 的离线用例。不联网、不读真实索引。
+"""tax-preference 子技能 preference.py 的本地用例。不读真实索引。
 
 覆盖纯逻辑：文号/标题抽取、AND 打分、状态与税种过滤、build_index 解析。
 build_index 用一个临时合成 xlsx 打样本，不碰官网、不覆盖真实 preference_index.json。

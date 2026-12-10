@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """统一测试入口 —— 一键门禁。
 
-默认只跑**离线组**：不碰网络，几秒出结果，改完代码随手就能跑。
+默认只跑**本地组**：不碰网络，几秒出结果，改完代码随手就能跑。
 加 `--online` 才带上联网 e2e 组（要打 NPC、总局、搜狗、税屋这些
 真实站点，受网络和对方限流影响，不适合当"每次必过"的门禁）。
 
 用法：
-    python tests/run_all.py              # 离线门禁（默认）
-    python tests/run_all.py --online     # 离线 + 联网都跑
+    python tests/run_all.py              # 本地门禁（默认）
+    python tests/run_all.py --online     # 本地 + 联网都跑
     python tests/run_all.py --list       # 只列有哪些组，不执行
 
 退出码：全过 0，有失败 1——可以直接挂到 CI 或 git hook 上。
@@ -33,7 +33,7 @@ PY = sys.executable
 
 # 门禁整程共用一枚临时缓存目录，经 TAX_CACHE_DIR 传进每个子进程。
 # 为什么放这儿：2026-11-24 逐文件实测（.tmp-inspect/cache_write_per_file.py，
-# 31 枚离线文件）——只有 test_source_defects.py 会往用户真实缓存漏条目
+# 31 枚本地文件）——只有 test_source_defects.py 会往用户真实缓存漏条目
 # （每跑一遍 +2 枚 uuid 键详情档，只增不减），test_tax_search.py 那句
 # CacheManager(enabled=True).clear() 更直接拿默认命名空间清用户盘。
 # 各测试文件自己会在头部设这枚出口（挡住 python tests/test_x.py 直跑与
@@ -49,7 +49,7 @@ def _gate_env():
         GATE_CACHE_DIR = tempfile.mkdtemp(prefix="tax-gate-cache-")
     env = dict(os.environ)
     env["TAX_CACHE_DIR"] = GATE_CACHE_DIR
-    # 3.63.7：离线守卫量的是「getaddrinfo/connect 打了谁」；若开发机挂着
+    # 3.63.7：请求守卫量的是「getaddrinfo/connect 打了谁」；若开发机挂着
     # 系统代理（注册表 WinINET，requests 的 trust_env 会读到），被测代码
     # 拨号对象会变成 127.0.0.1:<代理端口>——回环地址被判 local、不当违规
     # 抛出，于是守卫段抛的是第一道「tried to resolve」话术，用例里那句
@@ -119,26 +119,26 @@ def _compile_all():
     return False, (r.stderr or r.stdout or "").strip()
 
 
-# 离线组：只依赖本地代码与打桩，跑得快、结果稳，适合做"每次必过"的门禁
+# 本地组：只依赖本地代码与打桩，跑得快、结果稳，适合做"每次必过"的门禁
 OFFLINE_GROUP = [
     ("语法编译（scripts + tests）", _compile_all),
     ("文档-代码契约（CLI 参数是否真的存在）", [PY, str(TESTS_DIR / "check_doc_cli.py")]),
     ("文档契约规则自检（片段级检查确实有效）", [PY, str(TESTS_DIR / "test_check_doc_cli.py")]),
     ("统一请求层守门（禁止绕过 tax_http）", [PY, str(TESTS_DIR / "test_http_layer.py")]),
-    ("算式展开器离线用例（零硬编码/参数清单/两式互验/已知答案/缺参数报全）",
+    ("算式展开器本地用例（零硬编码/参数清单/两式互验/已知答案/缺参数报全）",
      [PY, str(TESTS_DIR / "test_calc.py")]),
     ("证据覆盖率注册表契约（表与代码同源、四状态判得动、一处表三处消费）",
      [PY, str(TESTS_DIR / "test_evidence_coverage.py")]),
     ("研发三套口径对照回归（基准唯一/取值合原文/八行齐全/隔离纪律在场）",
      [PY, str(TESTS_DIR / "test_rd_calibers.py")]),
-    ("fgk 离线用例（翻页/正文/缓存）", [PY, str(TESTS_DIR / "test_tax_fgk.py")]),
+    ("fgk 本地用例（翻页/正文/缓存）", [PY, str(TESTS_DIR / "test_tax_fgk.py")]),
     ("fgk 清单落盘完整性用例（失败轮不写盘、旧残缺不回放、合法零命中仍缓存）",
      [PY, str(TESTS_DIR / "test_fgk_cache_completeness.py")]),
-    ("同步器离线用例（直链diff/小内容守卫/内容hash复用）",
+    ("同步器本地用例（直链diff/小内容守卫/内容hash复用）",
      [PY, str(TESTS_DIR / "test_tax_sync.py")]),
     ("文号链接缓存用例（官方域判据/缓存闭环/非官方不落库）",
      [PY, str(TESTS_DIR / "test_tax_cited.py")]),
-    ("减免税目录子技能用例（抽取/AND打分/建索引/离线查）",
+    ("减免税目录子技能用例（抽取/AND打分/建索引/本地查）",
      [PY, str(TESTS_DIR / "test_preference.py")]),
     ("时效性分类状态判据用例（部分失效不误判为废止/枚举语义）",
      [PY, str(TESTS_DIR / "test_judge_validity.py")]),
@@ -152,7 +152,7 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_cache_dir_exit.py")]),
     ("下载地址三档与格式白名单（不混报缺件、不猜扩展名）",
      [PY, str(TESTS_DIR / "test_download_reason.py")]),
-    ("离线守卫（连接器真拦得住、点名定位路自带桩）",
+    ("请求守卫（连接器真拦得住、点名定位路自带桩）",
      [PY, str(TESTS_DIR / "test_offline_guard.py")]),
     ("数字报第七源（版面抽取/四档状态/缓存键与复用）",
      [PY, str(TESTS_DIR / "test_paper_source.py")]),
@@ -179,8 +179,10 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_inspect.py")]),
     ("内控生成用例（注册表形状与九要素/门槛两侧/缺口匹配/覆盖诚实/命令行/文档挂线）",
      [PY, str(TESTS_DIR / "test_control.py")]),
-    ("账套巡检用例（注册表形状与漂移/零数字/四层边界/六种已知答案/三种判不动/覆盖诚实/命令行/文档挂线）",
+    ("账套巡检用例（注册表形状与漂移/零数字/四层边界/各规则已知答案/三种判不动/覆盖诚实/命令行/文档挂线）",
      [PY, str(TESTS_DIR / "test_ledger.py")]),
+    ("发票清单巡检用例（注册表形状与漂移/零数字/列名容错/五种已知答案/判不动非没发生/统计不越界/命令行/文档挂线）",
+     [PY, str(TESTS_DIR / "test_invoice.py")]),
     ("多合同受理用例（十九张清单同源/零数字/出处三格/合同链只做候选/五种成因/覆盖诚实/命令行/文档挂线）",
      [PY, str(TESTS_DIR / "test_intake.py")]),
     ("评测集规则用例", [PY, str(TESTS_DIR / "test_eval_set.py")]),
@@ -202,9 +204,9 @@ OFFLINE_GROUP = [
      [PY, str(TESTS_DIR / "test_cli_embedded.py")]),
     ("MCP端（内嵌）（裸脚本直跑/20 工具 3 资源 11 prompt 目录齐全/错误 [code] 形/联网边界在发请求前/参数逐枚转达）",
      [PY, str(TESTS_DIR / "test_mcp_embedded.py")]),
-    ("整体体检编排用例（四块齐全/空材料报未执行/禁收口话术/零分数/不联网不写盘/认不出的材料项报错）",
+    ("整体体检编排用例（五块齐全/空材料报未执行/禁收口话术/零分数/不写盘/认不出的材料项报错）",
      [PY, str(TESTS_DIR / "test_risk_checkup.py")]),
-    ("文档指针落地用例（README/SKILL/references/十一源/两棵子技能树递归在内 521 枚反引号指针逐个验存在，含一枚变异自钉）",
+    ("文档指针落地用例（README/SKILL/references/十一源/两棵子技能树递归在内 564 枚反引号指针逐个验存在，含一枚变异自钉）",
      [PY, str(TESTS_DIR / "test_doc_pointers.py")]),
     ("文档内部契约用例（目录锚点/⑥形态清单/前向指针/归属表符号/⑦红线归属登记表/子技能指针小节）",
      [PY, str(TESTS_DIR / "test_doc_contract.py")]),
@@ -250,7 +252,7 @@ def main():
     ap.add_argument("--list", action="store_true", help="只列出有哪些组，不执行")
     args = ap.parse_args()
 
-    groups = [("离线组（默认，不联网）", OFFLINE_GROUP)]
+    groups = [("本地组（默认）", OFFLINE_GROUP)]
     if args.online:
         groups.append(("联网组（真打外部站点）", ONLINE_GROUP))
 

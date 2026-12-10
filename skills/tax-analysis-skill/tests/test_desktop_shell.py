@@ -4,7 +4,7 @@
 测试拖成 20 秒的猜谜。窗口那一面在 2026-12-01 用 `.tmp-inspect/run63win.py`
 真跑过：document.title 读到「规则的起点 — 税务问题分析与依据核查」、
 `getElementById('searchInput')` 为真、关窗后进程 2.2 秒内干净退出。这里
-钉的是那次的判据里可以离线复现的部分。
+钉的是那次的判据里可以本地复现的部分。
 
 不测的东西：WebView2 存在性（属环境，不该由代码尺判）、真多窗弹出（属真机，
 测不出）、以及桥方法的真跑（属 GUI 线程）。js_api 这一面由 3.66.44 起钉在
@@ -265,7 +265,7 @@ class TestShellOpensInApp(unittest.TestCase):
 
     三件套：①settings 的 False 在 create_window 之前设；②桥只认 http(s)；
     ③页面脚本与桥两头对齐（拦 _blank、调 open_in_app）。真新窗弹出只能真机
-    验（GUI 线程），这里钉可离线复现的判据。
+    验（GUI 线程），这里钉可本地复现的判据。
     """
 
     def _src(self):

@@ -84,7 +84,7 @@
   （公开 REST，匿名访问，不调模型；它也能附带给企业准则原文，但取原文优先走 maodocs，
   静态、可复现、不吃第三方接口）。
 - 要**证券交易场所自律规则、或某部门规章/规范性文件在交易所官网的原文定位** →
-  `search_source/szse-lawrules/`（www.szse.cn/www/lawrules，先 `build` 建本地索引再离线
+  `search_source/szse-lawrules/`（www.szse.cn/www/lawrules，先 `build` 建本地索引再本地
   `query`；法律/行政法规/司法解释/证监会规章·指引·规范性文件/废止公告走标准库直连，
   十一类"本所业务规则"走浏览器渲染，都不调模型）。
 
@@ -121,12 +121,12 @@ python search_source/maodocs/maodocs.py search cas "长期股权投资"   # 会�
 python search_source/maodocs/maodocs.py fetch "https://docs.maoyanqing.com/accounting/ent/cas/02.html"
 ```
 
-szse-lawrules 三条命令（脚本在 `search_source/szse-lawrules/szse.py`；先 `build` 建索引，之后离线 `query`）：
+szse-lawrules 三条命令（脚本在 `search_source/szse-lawrules/szse.py`；先 `build` 建索引，之后本地 `query`）：
 
 ```bash
 # 1) 建本地索引（SSR 七通道 + 业务规则十一通道走 /api/search/content，890 条含 --snapshot 的落地页快照）
 python search_source/szse-lawrules/szse.py build --snapshot
-# 2) 离线按关键词查，命中给"规则名+发布日期+原文链接+所属分类"
+# 2) 本地按关键词查，命中给"规则名+发布日期+原文链接+所属分类"
 python search_source/szse-lawrules/szse.py query 回购 --limit 10
 # 3) 取某一条原文（HTML 直连取正文；PDF/DOC 附件只回链接）
 python search_source/szse-lawrules/szse.py fetch "http://www.szse.cn/lawrules/rule/trade/current/t20260424_620190.html"
@@ -147,7 +147,7 @@ tax-preference 三条命令（脚本在 `subskills/tax-preference/preference.py`
 ```bash
 # 1) 抓目录直链→比版本→变了才下载重建（--check 只报有无新版；--force 强制重下）
 python subskills/tax-preference/preference.py sync
-# 2) 离线查询：多词 AND；可按税种/大类/状态过滤，或按减免性质代码精确反查
+# 2) 本地查询：多词 AND；可按税种/大类/状态过滤，或按减免性质代码精确反查
 python subskills/tax-preference/preference.py query 研发 加计 --type 企业所得税
 python subskills/tax-preference/preference.py query --code 01010503
 # 3) 列收入种类及条数，用于浏览某税种覆盖面

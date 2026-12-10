@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""限流记录实测台账的契约用例。不联网，只读文档与源码。
+"""限流记录实测台账的契约用例。只读文档与源码。
 
 台账要解决的事：闸与退避是照"某年并行被限流过"建的，而站点风控会变。记录一旦
 没有再量的日期，读的人分不清它说的是今天的站点还是当时的站点。所以这里钉三件事：
@@ -332,7 +332,7 @@ class TestProbeShapeLabels(unittest.TestCase):
     def test_read_probe_declares_no_redirect_following(self):
         """正文入口探针与 `read_article` 同形：不跟随跳转（零出网断言）。
 
-        `_wechat_read_call` 要先真检索一次才有签名地址，离线用例不能调它，
+        `_wechat_read_call` 要先真检索一次才有签名地址，本地用例不能调它，
         所以这里钉源码：那枚 `allow_redirects` 必须在。
         """
         src = (ROOT / "tests" / "probe_rate_limit.py").read_text(encoding="utf-8")

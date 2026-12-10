@@ -13,9 +13,9 @@
 所以每一轮都要取全文。这个顺序住在编排层里，不该让每次调用重新想。
 
 三段产物：
-  plan    该查什么、查几轮、每轮用什么源（不联网，纯判定）
+  plan    该查什么、查几轮、每轮用什么源（纯判定）
   gather  真去检索并定级（联网，按 plan 执行）
-  answer  在 gather 基础上把依据分层、标出限制条件（不联网）
+  answer  在 gather 基础上把依据分层、标出限制条件
 
 Usage:
   python tax_answer.py "研发费用加计扣除比例是多少" --plan
@@ -60,7 +60,7 @@ import tax_web_search as W
 import tax_wechat as WX
 
 # 文号→官方链接缓存的路径覆盖（None 走默认 ~/.cache/.../cited_links.json）。
-# 存在只是为了让离线用例把缓存指到临时文件，不把真实 home 写脏。
+# 存在只是为了让本地用例把缓存指到临时文件，不把真实 home 写脏。
 CITED_CACHE_PATH = None
 
 # 每类问题要走哪几轮检索。轮次编号从 1 起，ordered 类必须按序。
@@ -151,7 +151,7 @@ ROUND_TIMEOUT = 90.0
 
 
 def build_plan(question: str) -> dict:
-    """只做判定与编排，不联网。
+    """只做判定与编排。
 
     Returns:
         tax_analyze.analyze 的返回 + {"rounds":[...]} + {"probes":[...]}。
@@ -508,10 +508,10 @@ def locate_cited_document(title: str, size: int = 6) -> tuple[list, list, str]:
         if hit["url"]:
             # 缓存标题里带着**另一枚**文号 ⇒ 这条地址是从"引用了这枚文号的另一份
             # 文件"身上核实下来的，不是这份的原文链接，一律不采信。
-            # 但"标题抽不出文号"不等于指向别的文件：实测离线清单 1892 条带文号键的
+            # 但"标题抽不出文号"不等于指向别的文件：实测本地清单 1892 条带文号键的
             # 记录，题面能抽出文号的是 **0** 条（文号单独存在「发文字号」字段里），
             # 站点标题普遍不带文号。所以空文号不作判断、交给下面的 title_identity
-            # 现判——写成 `cached_dn == dn` 会把整个离线预热闭环一次误杀。
+            # 现判——写成 `cached_dn == dn` 会把整个本地预热闭环一次误杀。
             cached_dn = TT.doc_number_of(hit["title"])
             poisoned = bool(cached_dn) and cached_dn != dn
             ident = (TT.title_identity(TT.strip_doc_numbers(title),
@@ -784,7 +784,7 @@ def check_practice_citations(rows: list, at: str = "", lookup=None,
     Args:
         rows: gather 取回的条目列表，原地标注；只动 `_is_practice_row` 认出的那些。
         at: 观察时点，用来判那份文件在题面时点是否还在效。
-        lookup: 文号→库的取数函数，返回与 `FGK.search_fgk` 同形的 dict；离线用例打桩用。
+        lookup: 文号→库的取数函数，返回与 `FGK.search_fgk` 同形的 dict；本地用例打桩用。
         limit: 本次最多发几轮真实核对。同一个文号只查一次，命中缓存的不计数。
 
     Returns:
@@ -913,7 +913,7 @@ def gather(question: str, at: str = "", read_body: bool = True,
         max_per_round: 每轮每源最多取几条，调试时用来压时间。
         check_citations: 是否把实务材料援引的文号回官方库核对。这一项要发
             真实检索（每次答案至多 `OFFICIAL_LOOKUP_LIMIT` 个文号），
-            离线用例与只想要底稿时传 False。
+            本地用例与只想要底稿时传 False。
 
     Returns:
         plan 字段 + {"evidence":[定级后的依据], "rounds_done":[...],
@@ -1093,7 +1093,7 @@ _CITED_IDENTITY_LABEL = {"same": "标题字面同一",
 
 
 def compose(plan: dict) -> dict:
-    """在 gather 底稿上做依据分层与结论骨架，不联网、不编造结论。
+    """在 gather 底稿上做依据分层与结论骨架、不编造结论。
 
     它不替代模型写答案，而是按角色把底稿分成「主依据 / 其余法定依据 /
     执行口径与实务认定 / 待核对线索」四栏，再把时效问题、未问的前提和取数
@@ -1505,7 +1505,7 @@ def main():
 
     p = argparse.ArgumentParser(description="税务问题分析编排")
     p.add_argument("question", help="用户原话")
-    p.add_argument("--plan", action="store_true", help="只出检索计划，不联网")
+    p.add_argument("--plan", action="store_true", help="只出检索计划")
     p.add_argument("--gather", action="store_true", help="执行检索并定级")
     p.add_argument("--answer", action="store_true", help="检索并组织依据分层")
     p.add_argument("--at", default="", help="观察时点 YYYY-MM-DD")

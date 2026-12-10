@@ -1,4 +1,4 @@
-"""离线守卫：号称离线的用例，一次真实连接都不许发生。
+"""请求守卫：号称确定性执行的用例，一次真实连接都不许发生。
 
 起因（2026-11-24 实测）。审计工具 `.tmp-inspect/netblock_plugin.py` 第一版只在
 异常**冒泡到用例层**时记违规，而本项目生产代码普遍把网络异常吞成 `_error`
@@ -6,7 +6,7 @@
 不带插件跑时 urllib3 明明白白抛出
 `InsecureRequestWarning: Unverified HTTPS request is being made to host
 'www.chinatax.gov.cn'`，耗时 2.51s；掐断后同一用例涨到 14.32s、18 次 connect
-尝试（重试退避）。**"零违规"是探测器的盲点，不是测试真的离线。**
+尝试（重试退避）。**"零违规"是探测器的盲点，不是测试真的本地。**
 
 漏出来的那处缺陷也顺带量到了根：`TestRoundFailureIsNotSilent
 .test_draft_round_uses_draft_term_not_short_term` 的题面点了《税收征管法》的名，
@@ -35,7 +35,7 @@ if SCRIPTS not in sys.path:
 
 
 class OffNetworkAttempt(BaseException):
-    """本应离线的代码段里发生了真实连接/DNS 解析。
+    """本应确定性执行的代码段里发生了真实连接/DNS 解析。
 
     故意派生自 `BaseException` 而**不是** `Exception`：项目里每一层取数都是
     `except Exception`（把网络故障收成 `_error` 字符串，那正是被测行为），
@@ -117,7 +117,7 @@ def assert_offline(allow_local=False):
         outside = [h for h in tried if not is_local(h[4:] if h.startswith("dns:") else h)]
         if outside:
             raise OffNetworkAttempt(
-                "这一段本应离线，却尝试了 %d 次真实连接：%s"
+                "这一段本应确定性执行，却尝试了 %d 次真实连接：%s"
                 % (len(outside), sorted(set(outside))))
 
 
@@ -212,7 +212,7 @@ class TestGatherStaysOffline(unittest.TestCase):
 
         这条路在 `gather` 的轮次循环之前，`_FETCHERS` 全桩上也挡不住——
         2026-11-24 那枚用例就是这么漏出 18 次真连的。哪天点名定位改成走
-        `_FETCHERS` 或 gather 有了默认离线开关，这一条会因为抓不到连接而红：
+        `_FETCHERS` 或 gather 有了默认本地开关，这一条会因为抓不到连接而红：
         那时该改的是桩清单（以及上一条），别把这条删掉。
 
         断言认「resolve 与 connect 两种话术都算抓住」：挂着系统代理的机器
@@ -247,7 +247,7 @@ class TestGatherStaysOffline(unittest.TestCase):
 
 TESTS = [
     ("守卫自身可用", TestGuardMechanism),
-    ("gather 桩法离线", TestGatherStaysOffline),
+    ("gather 桩法本地", TestGatherStaysOffline),
 ]
 
 

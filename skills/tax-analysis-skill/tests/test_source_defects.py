@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""⑩「源缺陷」六条的离线用例。不联网、不开浏览器。
+"""⑩「源缺陷」六条的本地用例。不开浏览器。
 
 这六条是人肉规则——程序解决不了、用的时候要留神：
 
@@ -43,7 +43,7 @@ for _n in ("core", "engines", "service"):
         sys.path.insert(0, str(_p))
 
 # 本文件的缓存必须落在临时目录，不能落在用户真实 ~/.cache/tax-analysis-skill。
-# 2026-11-24 逐文件实测（.tmp-inspect/cache_write_per_file.py，31 枚离线测试）：
+# 2026-11-24 逐文件实测（.tmp-inspect/cache_write_per_file.py，31 枚本地测试）：
 # 只有本文件会往用户盘漏条目——每跑一遍新增 2 枚详情档（id 形如 SHARED-OK-<12hex>
 # 与 SHARED-NOCACHE-<12hex>），因为 _detail_call 的 bbbs_id 带 uuid 每次不同：
 # id 必须每次不同（否则上一轮缓存冒充本轮结果），于是污染只增不减，盘上已积 167 枚。
@@ -1211,7 +1211,7 @@ class TestWechatCaptchaGate(unittest.TestCase):
         self.assertNotIn("appmsgcaptcha", calls["url"])
 
 
-# ── 3.62.49 三档阶梯的离线驱动 ─────────────────────────────────────────────
+# ── 3.62.49 三档阶梯的本地驱动 ─────────────────────────────────────────────
 NEXT_PAGE_URL = "https://so.qq.com/searchweb/api/search/next-page"
 ISEARCH_URL = "https://so.qq.com/isearch?tab=weixin_article&query=x"
 ARTICLE_URL = "https://mp.weixin.qq.com/s?__biz=MzA&idx=1"
@@ -1275,7 +1275,7 @@ def _cards_payload(cards, search_ms=744, has_more=False):
 
 def _wx_run(get_html="", get_url=ISEARCH_URL, get_status=200, vertical=None, plain=None,
             keyword="某词", size=3, gate_timeout=False, calls=None, **kw):
-    """离线跑一遍 `search_wechat`：两枚闸内帮手一起替。
+    """本地跑一遍 `search_wechat`：两枚闸内帮手一起替。
 
     `vertical`/`plain` 不给就是熔断形（这一档没拿到货）；给了就是这一档的真响应。
     `calls` 传一个列表，逐发填 `{"method","url","kwargs"}`——注意 approve 握手那一发
@@ -1807,7 +1807,7 @@ class TestWechatLadderShapes(unittest.TestCase):
 
 
 class TestWechatReadArticleUrlBoundary(unittest.TestCase):
-    """报告 §5.1：正文那一发的 URL 边界——离线复现里 `http://127.0.0.1/private` 真的发了请求。"""
+    """报告 §5.1：正文那一发的 URL 边界——本地复现里 `http://127.0.0.1/private` 真的发了请求。"""
 
     def _capture(self):
         calls = []
@@ -4292,7 +4292,7 @@ class TestSogouWebSearch(unittest.TestCase):
                     "url": self.WEB, "headers": {}, "content": b""})()
                 with mock.patch.object(SOG, "_get", return_value=response) as hit, \
                         mock.patch.object(SOG.time, "sleep") as wait:
-                    _, _, error, blocked = SOG._fetch("离线查询")
+                    _, _, error, blocked = SOG._fetch("本地查询")
                 expected = SOG.MAX_RETRIES if status >= 500 else 1
                 self.assertEqual(expected, hit.call_count)
                 self.assertEqual(expected - 1, wait.call_count)
@@ -4305,7 +4305,7 @@ class TestSogouWebSearch(unittest.TestCase):
         with mock.patch.object(SOG, "_get", side_effect=[
                 SOG.requests.ConnectionError("offline"), response]) as hit, \
                 mock.patch.object(SOG.time, "sleep") as wait:
-            html, _, error, blocked = SOG._fetch("离线查询")
+            html, _, error, blocked = SOG._fetch("本地查询")
         self.assertEqual(("ok", "", False), (html, error, blocked))
         self.assertEqual(2, hit.call_count)
         wait.assert_called_once_with(1.5)
@@ -5936,7 +5936,7 @@ class TestShui5RepealNote(unittest.TestCase):
 
 # ── ③ L4 中国税网：检索契约、同稿合并、老地址判定与定层不把关 ──────────────
 # 这一站的可用面全长在站点自己那一边（参数名、翻页基准、地址分界、注释标记写几遍），
-# 所以用例全部离线：假会话按 URL 交出事先搭好的内容，发出去的参数留在会话上回读。
+# 所以用例全部打桩执行：假会话按 URL 交出事先搭好的内容，发出去的参数留在会话上回读。
 CTAX_SEARCH = CT.SEARCH_ENDPOINTS[0]
 CTAX_NEW_URL = "https://www.ctaxnews.com.cn/policy/2023-02/10/content_1016514.html"
 CTAX_OLD_URL = "http://www.ctaxnews.com.cn/2020-06/01/content_966206.html"
@@ -6020,7 +6020,7 @@ def _ctax_article_page(body="<p>正文第一段。</p><p>第二段</p>", props=N
 
 
 class _CtaxOffline(unittest.TestCase):
-    """共用：把站点侧的礼节性限速在离线用例里等掉。"""
+    """共用：把站点侧的礼节性限速在本地用例里等掉。"""
 
     def setUp(self):
         p = mock.patch.object(CT.time, "sleep")
@@ -7551,7 +7551,7 @@ class TestFlkTotalIsNotTheEchoedHitCount(unittest.TestCase):
 
 # ── 同一专题的多枚词一轮发：WAF 与正文连读都只付一次 ────────────────────────
 class _Shui5BatchOffline(unittest.TestCase):
-    """打桩到网络边界（搜狗／站内／正文页），不联网、不开浏览器。
+    """打桩到网络边界（搜狗／站内／正文页）、不开浏览器。
 
     改前的形状：CLI 只收一枚词，同一专题的三枚词要发三次进程，站内检索与正文
     连读各自过一次 WAF（`read_articles` 的 docstring 记的是浏览器预热 5.9~7.0 秒）。
@@ -8168,7 +8168,7 @@ class TestUnifiedExitMarkerContract(unittest.TestCase):
         """契约族这一枚钉的是 GET 兜底页型 ⇒ 主路两发 POST 必须回熔断形。
 
         2026-11-27：只替 `_yuanbao_get` 的旧桩会让 POST 真的打出去（报告 §7「不 hermetic」），
-        于是这一族名义离线、实际吃网络与频控。
+        于是这一族名义本地、实际吃网络与频控。
         """
         fake = _WxSession(_WxResp(html, ISEARCH_URL, 200))
         old = (W._yuanbao_get, W._yuanbao_post, W.DEAD_COOLDOWN)

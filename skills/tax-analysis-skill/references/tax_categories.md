@@ -7,7 +7,7 @@
 > 按每一个 `authority="overseas"` 专题各取一轮，取不到就点名报出是哪一项）。
 > [历史税种称谓到现行税种的衔接](#历史税种称谓到现行税种的衔接)那一节例外：它的代码侧
 > 来源是 `tax_intake.historical()`（注册表 `subskills/tax-risk/data/contract_intake_template.json`），
-> 离线用例 `tests/test_intake.py` 逐条比对，不联网。
+> 本地用例 `tests/test_intake.py` 逐条比对。
 
 ## 目录
 

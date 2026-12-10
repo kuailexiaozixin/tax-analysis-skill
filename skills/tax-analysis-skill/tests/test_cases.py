@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""类案检索（`scripts/engines/tax_cases.py`）的离线用例。不联网：取数一律走注入的出口。
+"""类案检索（`scripts/engines/tax_cases.py`）的本地用例。：取数一律走注入的出口。
 
 这一层要防的错法有六类，每类各有一组用例：
 
@@ -30,7 +30,7 @@
 所以 `TestOrthogonality` 单独钉：案例既不进 `tax_evidence.LEGAL_RANK`，
 也不 import 那个模块。
 
-用法：`python tests/test_cases.py`（或经 `tests/run_all.py` 的离线门禁）。
+用法：`python tests/test_cases.py`（或经 `tests/run_all.py` 的本地门禁）。
 """
 
 import contextlib

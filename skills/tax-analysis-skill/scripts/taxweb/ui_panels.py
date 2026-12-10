@@ -512,7 +512,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
     pane = pane if pane in dict(WB_PANES) else "analysis"
     if pane == "analysis":
         fields = [
-            P("① 判型与 ⑤ 计划不联网；⑤ 取证与 ⑥ 成稿底稿会发真实检索，慢的时候"
+            P("① 判型与 ⑤ 计划；⑤ 取证与 ⑥ 成稿底稿会发真实检索，慢的时候"
               "先看每轮条数。", cls="wb-hint"),
             Label("要分析的税务问题", cls="wb-label"),
             Textarea(esc(state.get("question") or ""), name="question", rows="3"),
@@ -628,7 +628,7 @@ def wb_fragment(pane="analysis", state=None, template_keys=(), result=None,
             body = json.dumps({"document": state.get("blank_document") or {}},
                               ensure_ascii=False, indent=2)
         fields = [
-            P("五组检查工具都只吃一份 JSON 请求体，纯离线。运行一次的输出可以喂"
+            P("五组检查工具都只吃一份 JSON 请求体，按请求体直接计算。运行一次的输出可以喂"
               "给下一组：稽查问询的整个输出放进内控生成的 diagnosis——不用手摘，"
               "点下面那枚「问询→内控链跑」就是同一份请求体先跑问询再跑内控。",
               cls="wb-hint"),

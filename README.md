@@ -23,15 +23,120 @@
 
 ### 核心原则
 
+只有一种顺序——**工作流的时间顺序**。全仓两份文档（本 README 与 `SKILL.md`）都按它编排，正文从上到下即执行先后：
+
 ```
-用户提问 → 意图识别 → 实时 API 搜索 → 格式化输出
-                                    ↓
-                  永远不凭训练数据直接给出税收政策答案
+用户提问 → ① 判型 → ② 补齐前提 → ③ 层级下挖 ＝ ④ 多源聚合
+                                      ↓
+                          ⑧ 依据定级 → ⑥ 分层作答
 ```
+
+⑦ 禁止行为是开工前先读、横切全程的约束；⑨–⑬ 是映射、源缺陷、数据源、网页与评测的收尾参考，不插入主线。
+完整判据见 `SKILL.md`「工作流程」一节——**永远不凭训练数据直接给出税收政策答案**。
 
 ---
 
-## 二、系统架构
+## 二、快速开始
+
+### 安装
+
+```bash
+# 1. 安装依赖
+pip install -r requirements.txt
+
+# 2. 启动服务（在项目根目录下执行）
+#    要带桌面窗口：双击 scripts\taxweb\start_local.bat，或 python scripts/taxweb/shell.py
+#    只起服务不开窗：python scripts/taxweb/app.py
+python scripts/taxweb/app.py
+
+# 3. 打开浏览器（一律 127.0.0.1，不用 localhost——见 fasthtml-desktop 的寻址铁律）
+# http://127.0.0.1:5080
+```
+
+### 外部模型调用（默认关闭）
+
+「AI 解读」和评测的 blind 组都要问模型，而问模型花的是模型通道所属账号的额度，
+不是本技能配置的通道。所以这两处默认不走：不探测本机装了哪个 CLI，只认环境变量。
+
+```bash
+# Windows（PowerShell）；其他系统把 $env: 换成 export
+$env:TAX_ENABLE_PAID_LLM = "1"                 # 显式同意计费
+$env:TAX_LLM_CMD = "C:\path\to\model.cmd"      # 模型 CLI 的绝对路径，必须存在
+$env:TAX_LLM_TIMEOUT = "120"                   # 可选，单次调用超时秒数，默认 120
+```
+
+两个变量不设或只设其一，服务端 `/api/ai-interpret` 直接返回 503 并把原因写在响应里，
+一次调用都不会发起。`/api/health` 的 `paid_llm` 字段随时可读当前开关状态。
+批量评测还要在起跑前逐题算出付费调用次数并要求输入 `yes`（或传 `--yes`），
+中途遇到额度类报错（HTTP 402、insufficient balance、余额不足等）立即停止整批并取消排队任务。
+
+### 命令行搜索
+
+```bash
+# 政策查询
+python search_source/npc-flk/tax_search.py "增值税" --status 3 --size 20
+
+# 标题检索 + 按日期排序
+python search_source/npc-flk/tax_search.py "加计扣除" --sort date
+
+# 精确查找
+python search_source/npc-flk/tax_search.py "中华人民共和国企业所得税法" --exact
+
+# 获取法规详情
+python scripts/engines/tax_detail.py --info <法规ID>
+
+# 多源聚合搜索
+python scripts/engines/tax_aggregator.py "小微企业优惠" --size 10
+
+# 搜索官方解读
+python search_source/chinatax/tax_web_search.py "增值税" --size 10
+
+# 把检索结果 JSON 格式化成 Markdown（stdin 收 JSON、stdout 出 markdown）
+# 只给检索路用：主线（tax_answer.py --answer）自己打印四段式，不经这一步
+python scripts/core/tax_formatter.py --intent policy_lookup < result.json
+```
+
+`tax_formatter.py` 的 stdin 需要一份带下列字段的 JSON：`keyword` / `total` 必填，
+`scope` 与 `search_type` 会原样印在"搜索范围"那行，`results` 里每条至少要有
+`title` 与 `id`（其余字段留空即不显示）：
+
+```json
+{
+  "keyword": "增值税",
+  "total": 1062,
+  "scope": "全文模糊",
+  "search_type": "现行有效",
+  "results": [
+    {
+      "title": "中华人民共和国增值税法",
+      "id": "abc123",
+      "status_code": 3,
+      "publish_date": "2024-12-25",
+      "effective_date": "2026-01-01"
+    }
+  ]
+}
+```
+
+加 `--mode aggregated` 则改吃多源结构：`keyword` + `npc` 对象 + `chinatax` / `sogou` /
+`shui5` / `wechat` 四个数组（后三个数组里的条目用 `_source` 标来源）。两种模式的输入输出
+都实测跑通、退出码 0。
+
+### 作为技能使用
+
+把 `SKILL.md` 所在的目录放进技能目录即被自动发现。对话中直接提问：
+
+```
+"小微企业增值税有什么优惠？"
+"研发费用加计扣除比例是多少？"
+"金税四期有哪些风险指标？"
+```
+
+宿主会激活本技能，按 SKILL.md 的主线实时检索国家法规库与税务总局后再回答。
+
+---
+
+## 三、系统架构
 
 ```
 前端  taxweb/ui.py + ui_panels.py（FastHTML 组件现拼；页面在 / 与 /ui 同一份）
@@ -173,7 +278,7 @@
 
 ---
 
-## 三、核心功能模块
+## 四、核心功能模块
 
 ### 1. 实时法规检索
 
@@ -246,7 +351,46 @@ Step 4: 补充条件  →  纳税人类型(小规模/一般/小微/高新) + 时
 
 ---
 
-## 四、API 接口一览
+## 五、数据源与时效性
+
+| 数据源 | 覆盖范围 | 权威度 | 更新频率 | 访问方式 |
+|--------|---------|--------|---------|---------|
+| **NPC 国家法规库** | 法律、行政法规、地方法规、司法解释。不收国际税收专题与税收征管细则 | ⭐⭐⭐⭐⭐ | 实时同步 | `POST flk.npc.gov.cn` API。分类编号只认叶节点、两棵树 22 枚编号撞号、`total` 随 `pageSize`/`pageNum` 换值，站点机制与实测台账在 `search_source/npc-flk/` |
+| **www.chinatax.gov.cn** | 国家税务总局公告、政策解读、操作指南 | ⭐⭐⭐⭐ | 实时 | search5 JSON API。收窄维度给越界值回 0 条不发错误码（2026-11-27 行业那一维接进 `--industry`，值域按页面控件十一档拦）、成文日期裸日期那一发改的是集合不是区间（值域与逐发读数在 `search_source/chinatax/`） |
+| **mof.gov.cn** | 财政部公告、财税联合发文 | ⭐⭐⭐⭐ | 实时 | 搜狗 `site:` 搜索 |
+| **fgk.chinatax.gov.cn** | 税务总局法规库结构化内容。国际税收、转让定价、税务行政处罚的依据都在这里 | ⭐⭐⭐⭐ | 实时 | search5 JSON API 翻页（每页固定 10 条）+ 详情页。税率表与执行期限只在详情页、随文申报表只在清单层附件链接里，两域分工与正文容器在 `search_source/chinatax/` |
+| **gov.cn** | 国务院政策发布、答记者问 | ⭐⭐⭐⭐⭐ | 实时 | 搜狗 `site:` 搜索 |
+| **税屋 shui5.cn** | 实务解读、专栏、答疑（正文可取） | ⭐⭐⭐ | 实时 | 两条检索通道（搜狗 `site:` 与站内原生；搜狗被反爬时自动回退站内，站内可按栏目、发布日期区间、匹配域限定并取全，`--find-doc` 按文号定位）+ 浏览器过 WAF 后连读；站点机制与实测台账在 `search_source/shui5/` |
+| **中国税网 ctaxnews.com.cn**（子技能 ctaxnews） | 中国税务报社站：政策转载、政策解读、税案通报、地方税收法规、报刊专栏。登载件不是法定依据，被它登的那份文件才是；`tax_evidence.rank_of` 按标题形态把转载件算成原文件的位阶，`PRACTICE_SOURCES` 里没有这一站，所以依据链的 url 要自己写官方那份 | 实务解读 ⭐⭐⭐ | 实时 | 开放 JSON `GET /xy/Search.do`，`search_source/ctaxnews/tax_ctax.py` 直连：无凭据、不启浏览器、不调模型；可按栏目、发布日期区间、匹配域限定并翻页取全，`--find-doc` 按文号定位并把一稿多栏并成一条，`--list` 不检索按栏目列表页取清单；域名后不足四段路径的行只有题录（2023-02 前的旧地址），四段那一批可取正文；站点机制与实测台账在 `search_source/ctaxnews/`，**④ 默认名单里的第 6 源**（源键 `ctax`，日期按发布日期下推到服务端） |
+| **微信公众号 (元宝搜索)** | 实务解读、申报实操 | ⭐⭐ | 实时 | `GET so.qq.com/isearch?tab=weixin_article` 返回 SSR HTML，结果直连 `mp.weixin.qq.com/s`；无翻页，`size` 只截当页；保护与页型分诊见 `search_source/wechat/` |
+| **bbs.auditdog.cn**（子技能 chenyiwei-bbs） | 陈版主实务答疑、监管处罚案例、准则衍生问答，附带企业会计准则原文。补的是专业口径那一层，不答税法 | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 按批进库、间隔不固定（2026-10-18 实测 `recent` 的 1／2／3 天窗口全回 0 条，读数见 `search_source/chenyiwei-bbs/NOTE.md`） | 公开 REST API，`curl` 直连，无 key；操作手册在 `search_source/chenyiwei-bbs/` |
+| **docs.maoyanqing.com**（子技能 maodocs） | 审计文库 MaoDocs：企业/政府/小企业会计准则、注协审计准则、企业内控规范、资产评估准则、证监会监管规则适用指引的**逐条原文全文**。补专业口径原文，不答税法 | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 实时（sitemap 整站 Last-Modified 2026-11-24、页面级 lastmod 至 2026-11-11，2026-11-26 复量） | 纯标准库直连静态站，无 WAF、无浏览器、无 key（但**连读过量会掐 TLS**，按 host 计不按路径计，批量取文按 26 秒单发——2026-11-30 实测）；脚本与手册在 `search_source/maodocs/` |
+| **www.szse.cn**（子技能 szse-lawrules） | 深交所「法律规则」栏目：法律/行政法规/司法解释/证监会规章·指引·规范性文件/废止公告＋十一类"本所业务规则"自律规则的**目录与原文定位**。补证券交易场所口径，不答税法 | 专业口径 ⭐⭐⭐；税收依据 无 | 实时（当日枚举 890 条入索引：7 枚 SSR 通道求和 602 + 11 枚业务规则走站内列表接口 166 + 快照 122；2026-11-30 起业务规则那批不再需要浏览器，旧判作废） | 先 `build` 建本地索引再本地 `query`；三类通道全部标准库直连（业务规则走 `/api/search/content`，`scripts/core/tax_browser` 只作兜底），无 key、不调模型；脚本与手册在 `search_source/szse-lawrules/` |
+| **减免税政策代码目录**（子技能 tax-preference） | 总局《减免税政策代码目录》xlsx：现行有效/已失效两栏、8 位减免性质代码、收入种类·政策大类、文号、优惠条款。**税收优惠的权威封闭枚举**——按税种/大类列全某主体名下有哪些现行优惠，是六源关键词召回凑不出的 | 税收依据 ⭐⭐⭐⭐（带文号，回 ⑧ 定级） | 官方每月更新（国家税务总局公告 2015 年第 73 号）；本地 `sync` 抓直链比版本 | 先 `sync` 下载重建 `preference_index.json`，再本地 `query`/`list-types`；同步复用 `scripts/engines/tax_sync.py`，plain HTTP、无 key、不调模型；脚本与手册在 `subskills/tax-preference/` |
+| **研发费用加计扣除与高企认定合规**（子技能 R&D-Expenses） | 研发费用税务合规的**领域分析知识库**（非抓取源）：高企认定评分自检（八条一票否决 + 四项指标 71 分达标）、加计扣除归集与测算（六类费用/其他费用 10% 限额/委托研发 80%/境外 2/3/负面清单）、口径隔离与差异协同（会计／高企／加计三套为科目级基准，另有 R&D 统计与 IPO 披露两套扩展口径）、2026 穿透式监管与稽查应对、内控制度/流程/表单模板与加计/高企/IPO 三套资料包。补六源给不了的**规则计算与模板产出**那一层 | 领域规则 ⭐⭐⭐⭐（以官方政策文件为基础，另含公开稽查案例）；税收依据 无（引用政策原文时仍回 ⑧ 定级） | 静态随技能提供，政策更新时人工维护 | 本地直接使用；手册与规则在 `subskills/R&D-Expenses/` |
+| **chinatax.gov.cn 政策文件库清单**（`scripts/engines/tax_gov_list.py`） | 七个栏目（税务规范性文件 1925／财税文件 1532／其他文件 488／法律 75／行政法规 65／国务院文件 35／税务部门规章 86，2026-10-04 实测 total）的**封闭分页清单**，每条自带发文字号·效力等级·**时效性分类状态**·成文日期·税费类型·官方 url。补 search5 关键词召回给不了的"某栏目全部现行文件"横截面，也是 ⑧ 时效判定的官方时效性字段来源；财税文件（1532 条）与其他文件（488 条）两栏官方不填时效性，整栏翻到底 0 条真值 | 税收依据 ⭐⭐⭐⭐（带官方 url，回 ⑧ 定级） | 集合 diff（`tax_sync.ListSynchronizer`：按 url+时效性+文号+标题算集合 SHA1，时效性翻转会检出重建） | `sync [--channel 名]` 抓全建 `data/sync/chinatax-list/`（索引只有一份，切栏会强制重建到所请求栏目），`lookup`/`stats` 本地查（`--aging` 只认那五种，域外值取数前报错），`seed-cache` 批量预热文号→官方链接缓存，`missing` 出待补链接工作清单；`stats` 带出该栏官方栏目页直链（页面名不统一，规章是 `list.html`，故 `CHANNEL_PAGES` 逐条录不拼接）。用在 ③ L2 的"整栏横截面"，不在 ④ 六源聚合里；plain HTTP POST、无 cookie、不调模型 |
+
+### 缓存策略
+
+**NPC 检索 / fgk 清单缓存默认关**；**详情元数据默认开**，**搜狗整页检索元数据默认开**，**税屋站内清单默认开（3.62.52）**。
+磁盘缓存只存清单 / 元数据，**正文永不缓存**；搜狗命中保留原 `searched_at`，不视为本次联网取数。
+
+| 数据类型 | 缓存 | 说明 |
+|---------|------|------|
+| NPC 法规检索结果 | 可选，**5 分钟** TTL（`tax_search.py --cache`） | 政策随时更新，默认实时 |
+| 税务总局法规库清单（fgk） | 可选，**1 小时** TTL（`tax_fgk.py --cache`） | 只缓存清单（标题/文号/日期/URL）；**正文每次现拉** |
+| 搜狗手机端检索元数据 | **默认开**，**30 分钟** TTL（`tax_sogou.py`） | 缓存整页标题/直链/日期/完整摘要、不存正文；不按 size 分键，size 只截输出，命中带 `_from_cache`，失败不缓存；`TAX_SOGOU_CACHE=0` 仅关缓存、不关保护 |
+| 税屋站内检索清单 | **默认开**，**10 分钟** TTL（`tax_shui5.py`） | 只存站内那一路取回的清单（标题/URL/日期/栏目/总条数），**不存正文、不存 WAF 凭据**；键含检索词与全部限定**也含 size**（这一路 size 决定翻页深度，不像搜狗那样整页取回再截）；断供与失败一轮不落盘、盘上的坏档案读侧拒收；`TAX_SHUI5_CACHE=0` 关读写 |
+| 详情元数据 | **默认开**，**1 小时** TTL（`tax_detail.py`） | 详情接口慢、元数据变动频率低；命令行与服务端共用同一份磁盘缓存 |
+| DOCX / PDF 全文 | **不缓存**，每次现下 | 体积大，且必须保证是现行版本 |
+| 服务端进程内全文缓存 | `tax_server.py` 的 `/api/text` | 仅在服务运行期间复用，重启即失效；官方解读不另存组合结果，复用搜狗取数层的 30 分钟缓存 |
+
+共享磁盘缓存靠 `_ns` 区分 `search` / `fgk` / `detail` / `sogou` / `shui5` 命名空间。
+已有的 `--cache-stats` / `--cache-clear` 只作用于各自那一份；搜狗 CLI 不提供这两个参数。
+
+---
+
+## 六、API 接口一览
 
 ### 后端端点
 
@@ -353,177 +497,7 @@ GET /api/text/ff808181927b083b0193fd65a0eb02cb
 
 ---
 
-## 五、数据源与时效性
-
-| 数据源 | 覆盖范围 | 权威度 | 更新频率 | 访问方式 |
-|--------|---------|--------|---------|---------|
-| **NPC 国家法规库** | 法律、行政法规、地方法规、司法解释。不收国际税收专题与税收征管细则 | ⭐⭐⭐⭐⭐ | 实时同步 | `POST flk.npc.gov.cn` API。分类编号只认叶节点、两棵树 22 枚编号撞号、`total` 随 `pageSize`/`pageNum` 换值，站点机制与实测台账在 `search_source/npc-flk/` |
-| **www.chinatax.gov.cn** | 国家税务总局公告、政策解读、操作指南 | ⭐⭐⭐⭐ | 实时 | search5 JSON API。收窄维度给越界值回 0 条不发错误码（2026-11-27 行业那一维接进 `--industry`，值域按页面控件十一档拦）、成文日期裸日期那一发改的是集合不是区间（值域与逐发读数在 `search_source/chinatax/`） |
-| **mof.gov.cn** | 财政部公告、财税联合发文 | ⭐⭐⭐⭐ | 实时 | 搜狗 `site:` 搜索 |
-| **fgk.chinatax.gov.cn** | 税务总局法规库结构化内容。国际税收、转让定价、税务行政处罚的依据都在这里 | ⭐⭐⭐⭐ | 实时 | search5 JSON API 翻页（每页固定 10 条）+ 详情页。税率表与执行期限只在详情页、随文申报表只在清单层附件链接里，两域分工与正文容器在 `search_source/chinatax/` |
-| **gov.cn** | 国务院政策发布、答记者问 | ⭐⭐⭐⭐⭐ | 实时 | 搜狗 `site:` 搜索 |
-| **税屋 shui5.cn** | 实务解读、专栏、答疑（正文可取） | ⭐⭐⭐ | 实时 | 两条检索通道（搜狗 `site:` 与站内原生；搜狗被反爬时自动回退站内，站内可按栏目、发布日期区间、匹配域限定并取全，`--find-doc` 按文号定位）+ 浏览器过 WAF 后连读；站点机制与实测台账在 `search_source/shui5/` |
-| **中国税网 ctaxnews.com.cn**（子技能 ctaxnews） | 中国税务报社站：政策转载、政策解读、税案通报、地方税收法规、报刊专栏。登载件不是法定依据，被它登的那份文件才是；`tax_evidence.rank_of` 按标题形态把转载件算成原文件的位阶，`PRACTICE_SOURCES` 里没有这一站，所以依据链的 url 要自己写官方那份 | 实务解读 ⭐⭐⭐ | 实时 | 开放 JSON `GET /xy/Search.do`，`search_source/ctaxnews/tax_ctax.py` 直连：无凭据、不启浏览器、不调模型；可按栏目、发布日期区间、匹配域限定并翻页取全，`--find-doc` 按文号定位并把一稿多栏并成一条，`--list` 不检索按栏目列表页取清单；域名后不足四段路径的行只有题录（2023-02 前的旧地址），四段那一批可取正文；站点机制与实测台账在 `search_source/ctaxnews/`，**④ 默认名单里的第 6 源**（源键 `ctax`，日期按发布日期下推到服务端） |
-| **微信公众号 (元宝搜索)** | 实务解读、申报实操 | ⭐⭐ | 实时 | `GET so.qq.com/isearch?tab=weixin_article` 返回 SSR HTML，结果直连 `mp.weixin.qq.com/s`；无翻页，`size` 只截当页；保护与页型分诊见 `search_source/wechat/` |
-| **bbs.auditdog.cn**（子技能 chenyiwei-bbs） | 陈版主实务答疑、监管处罚案例、准则衍生问答，附带企业会计准则原文。补的是专业口径那一层，不答税法 | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 按批进库、间隔不固定（2026-10-18 实测 `recent` 的 1／2／3 天窗口全回 0 条，读数见 `search_source/chenyiwei-bbs/NOTE.md`） | 公开 REST API，`curl` 直连，无 key；操作手册在 `search_source/chenyiwei-bbs/` |
-| **docs.maoyanqing.com**（子技能 maodocs） | 审计文库 MaoDocs：企业/政府/小企业会计准则、注协审计准则、企业内控规范、资产评估准则、证监会监管规则适用指引的**逐条原文全文**。补专业口径原文，不答税法 | 专业口径 ⭐⭐⭐⭐；税收依据 无 | 实时（sitemap 整站 Last-Modified 2026-11-24、页面级 lastmod 至 2026-11-11，2026-11-26 复量） | 纯标准库直连静态站，无 WAF、无浏览器、无 key（但**连读过量会掐 TLS**，按 host 计不按路径计，批量取文按 26 秒单发——2026-11-30 实测）；脚本与手册在 `search_source/maodocs/` |
-| **www.szse.cn**（子技能 szse-lawrules） | 深交所「法律规则」栏目：法律/行政法规/司法解释/证监会规章·指引·规范性文件/废止公告＋十一类"本所业务规则"自律规则的**目录与原文定位**。补证券交易场所口径，不答税法 | 专业口径 ⭐⭐⭐；税收依据 无 | 实时（当日枚举 890 条入索引：7 枚 SSR 通道求和 602 + 11 枚业务规则走站内列表接口 166 + 快照 122；2026-11-30 起业务规则那批不再需要浏览器，旧判作废） | 先 `build` 建本地索引再本地 `query`；三类通道全部标准库直连（业务规则走 `/api/search/content`，`scripts/core/tax_browser` 只作兜底），无 key、不调模型；脚本与手册在 `search_source/szse-lawrules/` |
-| **减免税政策代码目录**（子技能 tax-preference） | 总局《减免税政策代码目录》xlsx：现行有效/已失效两栏、8 位减免性质代码、收入种类·政策大类、文号、优惠条款。**税收优惠的权威封闭枚举**——按税种/大类列全某主体名下有哪些现行优惠，是六源关键词召回凑不出的 | 税收依据 ⭐⭐⭐⭐（带文号，回 ⑧ 定级） | 官方每月更新（国家税务总局公告 2015 年第 73 号）；本地 `sync` 抓直链比版本 | 先 `sync` 下载重建 `preference_index.json`，再本地 `query`/`list-types`；同步复用 `scripts/engines/tax_sync.py`，plain HTTP、无 key、不调模型；脚本与手册在 `subskills/tax-preference/` |
-| **研发费用加计扣除与高企认定合规**（子技能 R&D-Expenses） | 研发费用税务合规的**领域分析知识库**（非抓取源）：高企认定评分自检（八条一票否决 + 四项指标 71 分达标）、加计扣除归集与测算（六类费用/其他费用 10% 限额/委托研发 80%/境外 2/3/负面清单）、口径隔离与差异协同（会计／高企／加计三套为科目级基准，另有 R&D 统计与 IPO 披露两套扩展口径）、2026 穿透式监管与稽查应对、内控制度/流程/表单模板与加计/高企/IPO 三套资料包。补六源给不了的**规则计算与模板产出**那一层 | 领域规则 ⭐⭐⭐⭐（以官方政策文件为基础，另含公开稽查案例）；税收依据 无（引用政策原文时仍回 ⑧ 定级） | 静态随技能提供，政策更新时人工维护 | 本地直接使用；手册与规则在 `subskills/R&D-Expenses/` |
-| **chinatax.gov.cn 政策文件库清单**（`scripts/engines/tax_gov_list.py`） | 七个栏目（税务规范性文件 1925／财税文件 1532／其他文件 488／法律 75／行政法规 65／国务院文件 35／税务部门规章 86，2026-10-04 实测 total）的**封闭分页清单**，每条自带发文字号·效力等级·**时效性分类状态**·成文日期·税费类型·官方 url。补 search5 关键词召回给不了的"某栏目全部现行文件"横截面，也是 ⑧ 时效判定的官方时效性字段来源；财税文件（1532 条）与其他文件（488 条）两栏官方不填时效性，整栏翻到底 0 条真值 | 税收依据 ⭐⭐⭐⭐（带官方 url，回 ⑧ 定级） | 集合 diff（`tax_sync.ListSynchronizer`：按 url+时效性+文号+标题算集合 SHA1，时效性翻转会检出重建） | `sync [--channel 名]` 抓全建 `data/sync/chinatax-list/`（索引只有一份，切栏会强制重建到所请求栏目），`lookup`/`stats` 本地查（`--aging` 只认那五种，域外值取数前报错），`seed-cache` 批量预热文号→官方链接缓存，`missing` 出待补链接工作清单；`stats` 带出该栏官方栏目页直链（页面名不统一，规章是 `list.html`，故 `CHANNEL_PAGES` 逐条录不拼接）。用在 ③ L2 的"整栏横截面"，不在 ④ 六源聚合里；plain HTTP POST、无 cookie、不调模型 |
-
-### 缓存策略
-
-**NPC 检索 / fgk 清单缓存默认关**；**详情元数据默认开**，**搜狗整页检索元数据默认开**，**税屋站内清单默认开（3.62.52）**。
-磁盘缓存只存清单 / 元数据，**正文永不缓存**；搜狗命中保留原 `searched_at`，不视为本次联网取数。
-
-| 数据类型 | 缓存 | 说明 |
-|---------|------|------|
-| NPC 法规检索结果 | 可选，**5 分钟** TTL（`tax_search.py --cache`） | 政策随时更新，默认实时 |
-| 税务总局法规库清单（fgk） | 可选，**1 小时** TTL（`tax_fgk.py --cache`） | 只缓存清单（标题/文号/日期/URL）；**正文每次现拉** |
-| 搜狗手机端检索元数据 | **默认开**，**30 分钟** TTL（`tax_sogou.py`） | 缓存整页标题/直链/日期/完整摘要、不存正文；不按 size 分键，size 只截输出，命中带 `_from_cache`，失败不缓存；`TAX_SOGOU_CACHE=0` 仅关缓存、不关保护 |
-| 税屋站内检索清单 | **默认开**，**10 分钟** TTL（`tax_shui5.py`） | 只存站内那一路取回的清单（标题/URL/日期/栏目/总条数），**不存正文、不存 WAF 凭据**；键含检索词与全部限定**也含 size**（这一路 size 决定翻页深度，不像搜狗那样整页取回再截）；断供与失败一轮不落盘、盘上的坏档案读侧拒收；`TAX_SHUI5_CACHE=0` 关读写 |
-| 详情元数据 | **默认开**，**1 小时** TTL（`tax_detail.py`） | 详情接口慢、元数据变动频率低；命令行与服务端共用同一份磁盘缓存 |
-| DOCX / PDF 全文 | **不缓存**，每次现下 | 体积大，且必须保证是现行版本 |
-| 服务端进程内全文缓存 | `tax_server.py` 的 `/api/text` | 仅在服务运行期间复用，重启即失效；官方解读不另存组合结果，复用搜狗取数层的 30 分钟缓存 |
-
-共享磁盘缓存靠 `_ns` 区分 `search` / `fgk` / `detail` / `sogou` / `shui5` 命名空间。
-已有的 `--cache-stats` / `--cache-clear` 只作用于各自那一份；搜狗 CLI 不提供这两个参数。
-
----
-
-## 六、与同类项目的对比
-
-| 维度 | tax-policy-knowledge | npc-law-db | **tax-analysis-skill** |
-|------|---------------------|------------|----------------------|
-| 架构 | 纯静态知识库 | API + 脚本引擎 | **API + 脚本引擎 + 前端 Demo** |
-| 数据新鲜度 | 静态（依赖手动更新） | 实时 API | **实时 API + 多源聚合** |
-| 用户意图理解 | 关键词匹配表 | 无（通用搜索） | **AI 意图分类 + 4 步引导面板** |
-| 法规原文展示 | 无 | 命令输出 | **前端 Tab 弹窗 + 关键词高亮** |
-| 政策解读 | 静态问答示例 | 无 | **搜狗 全网搜官方解读 + AI 兜底** |
-| 风险指引 | 内嵌指标表 | 无 | **搜索提示框架 + 实时验证** |
-| 前端界面 | 无 | 无 | **完整 Web Demo** |
-| 代码量 | 0（纯 Markdown） | 检索脚本为主 | **检索/分析层 + 单文件前端，逐文件职责见「代码构成」表** |
-
----
-
-## 七、技术栈
-
-| 层级 | 技术 | 用途 |
-|------|------|------|
-| **后端框架** | FastAPI + uvicorn（ASGI） | REST API 服务；45 条路由原生挂载（`scripts/service/tax_server.py` 的路由体经 `scripts/taxweb/webapi.py` 载体层托底；其中 `/ui/wb/{step}` 是一枚通配，步骤名在 handler 里对两张表校验），`scripts/taxweb/start_local.bat`／桌面壳也走这一台 |
-| **HTTP 客户端** | requests + urllib3 | NPC API、税务总局 search5、搜狗手机端、元宝、Jina Reader |
-| **文档解析** | Python stdlib (zipfile + ElementTree) | DOCX → 纯文本提取（零依赖） |
-| **并发搜索** | concurrent.futures (ThreadPoolExecutor) | 多源并行查询 |
-| **搜索引擎** | 搜狗手机端 (m.sogou.com) HTMLParser；公众号检索走元宝 `so.qq.com/isearch?tab=weixin_article` | .gov.cn、地方站点、税屋与微信公众号的检索 |
-| **前端** | FastHTML 装配骨架 ＋ 页面内纯 JS（零构建、零外部脚本） | 搜索界面 + 引导面板 + 法规弹窗；页面只有一枚内联 `<script>`，应用 JS 不拆成框架组件 |
-| **AI 解读** | 外部模型 CLI（subprocess，经付费闸门） | 法规通俗化解读生成；默认关闭，需显式设置 `TAX_ENABLE_PAID_LLM=1` 与 `TAX_LLM_CMD` |
-| **测试** | Python unittest 模式 | 本地用例（拦截页判别、时效判档、去重键）+ 联网端到端用例 |
-| **依赖** | requests, urllib3, fastapi, python-fasthtml, typer, fastmcp, pywebview, uvicorn | requirements.txt 八行：检索两枚＋服务与四端六枚 |
-
----
-
-## 八、快速开始
-
-### 安装
-
-```bash
-# 1. 安装依赖
-pip install -r requirements.txt
-
-# 2. 启动服务（在项目根目录下执行）
-#    要带桌面窗口：双击 scripts\taxweb\start_local.bat，或 python scripts/taxweb/shell.py
-#    只起服务不开窗：python scripts/taxweb/app.py
-python scripts/taxweb/app.py
-
-# 3. 打开浏览器（一律 127.0.0.1，不用 localhost——见 fasthtml-desktop 的寻址铁律）
-# http://127.0.0.1:5080
-```
-
-### 外部模型调用（默认关闭）
-
-「AI 解读」和评测的 blind 组都要问模型，而问模型花的是模型通道所属账号的额度，
-不是本技能配置的通道。所以这两处默认不走：不探测本机装了哪个 CLI，只认环境变量。
-
-```bash
-# Windows（PowerShell）；其他系统把 $env: 换成 export
-$env:TAX_ENABLE_PAID_LLM = "1"                 # 显式同意计费
-$env:TAX_LLM_CMD = "C:\path\to\model.cmd"      # 模型 CLI 的绝对路径，必须存在
-$env:TAX_LLM_TIMEOUT = "120"                   # 可选，单次调用超时秒数，默认 120
-```
-
-两个变量不设或只设其一，服务端 `/api/ai-interpret` 直接返回 503 并把原因写在响应里，
-一次调用都不会发起。`/api/health` 的 `paid_llm` 字段随时可读当前开关状态。
-批量评测还要在起跑前逐题算出付费调用次数并要求输入 `yes`（或传 `--yes`），
-中途遇到额度类报错（HTTP 402、insufficient balance、余额不足等）立即停止整批并取消排队任务。
-
-### 命令行搜索
-
-```bash
-# 政策查询
-python search_source/npc-flk/tax_search.py "增值税" --status 3 --size 20
-
-# 标题检索 + 按日期排序
-python search_source/npc-flk/tax_search.py "加计扣除" --sort date
-
-# 精确查找
-python search_source/npc-flk/tax_search.py "中华人民共和国企业所得税法" --exact
-
-# 获取法规详情
-python scripts/engines/tax_detail.py --info <法规ID>
-
-# 多源聚合搜索
-python scripts/engines/tax_aggregator.py "小微企业优惠" --size 10
-
-# 搜索官方解读
-python search_source/chinatax/tax_web_search.py "增值税" --size 10
-
-# 把检索结果 JSON 格式化成 Markdown（stdin 收 JSON、stdout 出 markdown）
-# 只给检索路用：主线（tax_answer.py --answer）自己打印四段式，不经这一步
-python scripts/core/tax_formatter.py --intent policy_lookup < result.json
-```
-
-`tax_formatter.py` 的 stdin 需要一份带下列字段的 JSON：`keyword` / `total` 必填，
-`scope` 与 `search_type` 会原样印在"搜索范围"那行，`results` 里每条至少要有
-`title` 与 `id`（其余字段留空即不显示）：
-
-```json
-{
-  "keyword": "增值税",
-  "total": 1062,
-  "scope": "全文模糊",
-  "search_type": "现行有效",
-  "results": [
-    {
-      "title": "中华人民共和国增值税法",
-      "id": "abc123",
-      "status_code": 3,
-      "publish_date": "2024-12-25",
-      "effective_date": "2026-01-01"
-    }
-  ]
-}
-```
-
-加 `--mode aggregated` 则改吃多源结构：`keyword` + `npc` 对象 + `chinatax` / `sogou` /
-`shui5` / `wechat` 四个数组（后三个数组里的条目用 `_source` 标来源）。两种模式的输入输出
-都实测跑通、退出码 0。
-
-### 作为技能使用
-
-把 `SKILL.md` 所在的目录放进技能目录即被自动发现。对话中直接提问：
-
-```
-"小微企业增值税有什么优惠？"
-"研发费用加计扣除比例是多少？"
-"金税四期有哪些风险指标？"
-```
-
-宿主会激活本技能，按 SKILL.md 的主线实时检索国家法规库与税务总局后再回答。
-
----
-
-## 九、项目目录结构
+## 七、项目目录结构
 
 ```
 tax-analysis-skill/
@@ -706,29 +680,23 @@ python tests/build_eval_set.py --verify          # 本地数据与清单逐项�
 
 ---
 
-## 十、设计决策记录
+## 八、技术栈
 
-| # | 决策 | 选择 | 理由 |
-|---|------|------|------|
-| 1 | 主数据源 | NPC 国家法规库 API | 权威性最高，覆盖法律/行政法规/司法解释，实测 14 个税种全部可查且本体法排在首位 |
-| 2 | 数据新鲜度策略 | NPC 检索／fgk 清单默认无缓存；搜狗整页元数据默认缓存 30 分钟 | 搜狗命中保留原 `searched_at`，不当成本次联网结果；正文不缓存 |
-| 3 | 搜索策略 | 标题精确 → 标题模糊（重排）→ 正文（重排）→ chinatax | NPC 标题与正文两种检索都按发布时间返回，必须本地重排 |
-| 4 | 默认时效筛选 | 仅现行有效（sxx=3） | 用户 99% 不需要看已废止的法律 |
-| 5 | 官方解读搜索 | 搜狗手机端 `site:`：默认 chinatax.gov.cn、mof.gov.cn、www.gov.cn 每站 1 问 | 默认 3 站有序查询，不再独立查 fgk；父域检索不保证法规库召回，显式 fgk／省局保留。只复用取数层 30 分钟缓存，到期重查；移除无期限组合缓存与 15 秒线程等待上限。冷却立即报错；本地验证不等于线上放行保证 |
-| 6 | AI 解读引擎 | 使用者自配的外部模型 CLI，默认关闭 | 技能会被分发出去，任何"自动发现本机已装的模型命令"都会让接收方在不知情时产生调用费用；改为只认环境变量、不设默认，闸门未开时接口返回 503 |
-| 7 | DOCX 解析 | Python stdlib (zipfile+ET) | 零 pip 依赖，不需要 python-docx |
-| 8 | 前端技术 | 旧页骨架与样式已由 FastHTML/Python 数据表装配（应用 JS 仍是文件段，逐字节判据还钉着）；新页 `/ui` 从零起手：源码零 HTML/CSS/JS，交互走声明式 htmx＋服务端片段 | 无构建步骤，且不改写那枚内联应用 JS——六枚前端尺钉的是它的逐行字面与零余量计数，重排等于推翻契约。首页从「直发文件」改成「装配后交付」是为了让页面层真的用上 FastHTML，同时把交付物锁成逐字节相同（`tests/test_frontend_pages.py`） |
-| 9 | 服务载体 | 45 条路由在 `tax_server.py` 里原生登记（`@app.get`／`@app.post`），只有三件事交给 `scripts/taxweb/webapi.py`：`request` 代理、元组→真状态码、错误话术 | 3.63.0 换载体时先写了一层旧栈形状的兼容层保平（双栈对跑 48 档逐字段零分歧）；3.64.0 按用户令把那层整体退役，路由逐条改原生，`jsonify` 换成 `as_json`（只作语义锚，不转换）。裸契约不变（真状态码＋`{"error":"…"}`），校验话术逐条原样。判据见 `references/compatibility.md` |
-| 10 | 技能格式 | SKILL.md + frontmatter | 宿主自动发现和激活，不需要额外注册步骤 |
-| 11 | 安全约束 | 禁止行为清单 + 强制免责与时间戳 | 税收领域法律风险高，必须限制 AI 自由发挥；条目见 SKILL.md ⑦ |
-| 12 | 模型调用计费 | 默认关闭，双环境变量显式开启 | 见「八、快速开始 → 外部模型调用」；判定集中在 `tax_llm.channel()`，两处调用点共用 |
-| 13 | 源专属模块的落点 | 一源一目录：`search_source/<源>/` 装该源的脚本、数据表、SKILL.md 与 NOTE.md | 子技能要能单独分发就得自带脚本与数据，不能再回头够 `scripts/` 与 `data/`；跨源共享层（`tax_http`／`tax_cache`／`tax_browser`／`tax_terms`）仍留 `scripts/`，模块名与 import 名不变，入口经 `tax_srcpath.install()` 挂载 |
-| 14 | 整体体检的编排落点 | 一份确定性脚本 `subskills/tax-risk/scripts/checkup.py` 出「跑哪几块、缺的交给谁」，判风险仍由那四个引擎各自做 | ⑥ 那四条模块线各判一类材料，一次交来多类时读者要的是顺序而不是新判据。编排若只写在散文里，线与线之间的先后与「缺材料怎么出口」没人核对；写成脚本后它有 20 条尺兜着（空材料必须报未执行、不许出收口话术、除年份外零数字），且命令行与四引擎 argparse 由 `test_doc_contract.py` 逐枚比对。反过来说它**不**碰 `data/` 注册表也不碰 ⑧ 的三根轴——把判定塞进编排器就等于给体检另立一套判据，那正是要防的 |
-| 15 | 风险层四引擎与编排器的落点 | 共置进 `subskills/tax-risk/`（脚本入 `scripts/`、四张注册表入 `data/`、指标词表入 `references/`），跨块共用的 `tax_calc.py`／`tax_cases.py`／`tax_coverage.py`／`output_templates.md`／`tax_srcpath.py` 一律留母技能；四端入口的 import 名一字未改，靠 `tax_srcpath.subskill_script_dirs()` 多挂一层路径解析 | 判据是「谁 import 它」而不是「谁叙述它」——只有这四块用的脚本与表就该随这一层走，读者翻风险这一层不必在三个目录间找；而把被别的入口直接 import 的共享件一起搬，等于在两边各维护一份，正是 3.62.62 那次迁移立下的同一条界线。import 名不改是刻意的：改就要动 45 条路由与 129 处打桩面，那是把一次目录整理做成一次重构。挂载口径三处必须同批（`scripts/core/tax_srcpath.py`／`tests/conftest.py`／`tests/run_all.py`），少一处时红点会出现在与病因无关的用例上 |
+| 层级 | 技术 | 用途 |
+|------|------|------|
+| **后端框架** | FastAPI + uvicorn（ASGI） | REST API 服务；45 条路由原生挂载（`scripts/service/tax_server.py` 的路由体经 `scripts/taxweb/webapi.py` 载体层托底；其中 `/ui/wb/{step}` 是一枚通配，步骤名在 handler 里对两张表校验），`scripts/taxweb/start_local.bat`／桌面壳也走这一台 |
+| **HTTP 客户端** | requests + urllib3 | NPC API、税务总局 search5、搜狗手机端、元宝、Jina Reader |
+| **文档解析** | Python stdlib (zipfile + ElementTree) | DOCX → 纯文本提取（零依赖） |
+| **并发搜索** | concurrent.futures (ThreadPoolExecutor) | 多源并行查询 |
+| **搜索引擎** | 搜狗手机端 (m.sogou.com) HTMLParser；公众号检索走元宝 `so.qq.com/isearch?tab=weixin_article` | .gov.cn、地方站点、税屋与微信公众号的检索 |
+| **前端** | FastHTML 装配骨架 ＋ 页面内纯 JS（零构建、零外部脚本） | 搜索界面 + 引导面板 + 法规弹窗；页面只有一枚内联 `<script>`，应用 JS 不拆成框架组件 |
+| **AI 解读** | 外部模型 CLI（subprocess，经付费闸门） | 法规通俗化解读生成；默认关闭，需显式设置 `TAX_ENABLE_PAID_LLM=1` 与 `TAX_LLM_CMD` |
+| **测试** | Python unittest 模式 | 本地用例（拦截页判别、时效判档、去重键）+ 联网端到端用例 |
+| **依赖** | requests, urllib3, fastapi, python-fasthtml, typer, fastmcp, pywebview, uvicorn | requirements.txt 八行：检索两枚＋服务与四端六枚 |
 
 ---
 
-## 十一、测试覆盖
+## 九、测试覆盖
 
 ```bash
 python tests/run_all.py            # 本地门禁：全部打桩执行用例，几秒出结果
@@ -751,6 +719,43 @@ python tests/run_all.py --online   # 追加联网 e2e（慢，且受对方限流
   时效字段是否齐全、拦截页是否被识别为失败而非空结果），不断言条数。
 
 `test_eval_set.py` 覆盖评测集的时效判档、跨库去重键、范围剔除规则与税种分类表同步。
+
+---
+
+## 十、与同类项目的对比
+
+| 维度 | tax-policy-knowledge | npc-law-db | **tax-analysis-skill** |
+|------|---------------------|------------|----------------------|
+| 架构 | 纯静态知识库 | API + 脚本引擎 | **API + 脚本引擎 + 前端 Demo** |
+| 数据新鲜度 | 静态（依赖手动更新） | 实时 API | **实时 API + 多源聚合** |
+| 用户意图理解 | 关键词匹配表 | 无（通用搜索） | **AI 意图分类 + 4 步引导面板** |
+| 法规原文展示 | 无 | 命令输出 | **前端 Tab 弹窗 + 关键词高亮** |
+| 政策解读 | 静态问答示例 | 无 | **搜狗 全网搜官方解读 + AI 兜底** |
+| 风险指引 | 内嵌指标表 | 无 | **搜索提示框架 + 实时验证** |
+| 前端界面 | 无 | 无 | **完整 Web Demo** |
+| 代码量 | 0（纯 Markdown） | 检索脚本为主 | **检索/分析层 + 单文件前端，逐文件职责见「代码构成」表** |
+
+---
+
+## 十一、设计决策记录
+
+| # | 决策 | 选择 | 理由 |
+|---|------|------|------|
+| 1 | 主数据源 | NPC 国家法规库 API | 权威性最高，覆盖法律/行政法规/司法解释，实测 14 个税种全部可查且本体法排在首位 |
+| 2 | 数据新鲜度策略 | NPC 检索／fgk 清单默认无缓存；搜狗整页元数据默认缓存 30 分钟 | 搜狗命中保留原 `searched_at`，不当成本次联网结果；正文不缓存 |
+| 3 | 搜索策略 | 标题精确 → 标题模糊（重排）→ 正文（重排）→ chinatax | NPC 标题与正文两种检索都按发布时间返回，必须本地重排 |
+| 4 | 默认时效筛选 | 仅现行有效（sxx=3） | 用户 99% 不需要看已废止的法律 |
+| 5 | 官方解读搜索 | 搜狗手机端 `site:`：默认 chinatax.gov.cn、mof.gov.cn、www.gov.cn 每站 1 问 | 默认 3 站有序查询，不再独立查 fgk；父域检索不保证法规库召回，显式 fgk／省局保留。只复用取数层 30 分钟缓存，到期重查；移除无期限组合缓存与 15 秒线程等待上限。冷却立即报错；本地验证不等于线上放行保证 |
+| 6 | AI 解读引擎 | 使用者自配的外部模型 CLI，默认关闭 | 技能会被分发出去，任何"自动发现本机已装的模型命令"都会让接收方在不知情时产生调用费用；改为只认环境变量、不设默认，闸门未开时接口返回 503 |
+| 7 | DOCX 解析 | Python stdlib (zipfile+ET) | 零 pip 依赖，不需要 python-docx |
+| 8 | 前端技术 | 旧页骨架与样式已由 FastHTML/Python 数据表装配（应用 JS 仍是文件段，逐字节判据还钉着）；新页 `/ui` 从零起手：源码零 HTML/CSS/JS，交互走声明式 htmx＋服务端片段 | 无构建步骤，且不改写那枚内联应用 JS——六枚前端尺钉的是它的逐行字面与零余量计数，重排等于推翻契约。首页从「直发文件」改成「装配后交付」是为了让页面层真的用上 FastHTML，同时把交付物锁成逐字节相同（`tests/test_frontend_pages.py`） |
+| 9 | 服务载体 | 45 条路由在 `tax_server.py` 里原生登记（`@app.get`／`@app.post`），只有三件事交给 `scripts/taxweb/webapi.py`：`request` 代理、元组→真状态码、错误话术 | 3.63.0 换载体时先写了一层旧栈形状的兼容层保平（双栈对跑 48 档逐字段零分歧）；3.64.0 按用户令把那层整体退役，路由逐条改原生，`jsonify` 换成 `as_json`（只作语义锚，不转换）。裸契约不变（真状态码＋`{"error":"…"}`），校验话术逐条原样。判据见 `references/compatibility.md` |
+| 10 | 技能格式 | SKILL.md + frontmatter | 宿主自动发现和激活，不需要额外注册步骤 |
+| 11 | 安全约束 | 禁止行为清单 + 强制免责与时间戳 | 税收领域法律风险高，必须限制 AI 自由发挥；条目见 SKILL.md ⑦ |
+| 12 | 模型调用计费 | 默认关闭，双环境变量显式开启 | 见「二、快速开始 → 外部模型调用」；判定集中在 `tax_llm.channel()`，两处调用点共用 |
+| 13 | 源专属模块的落点 | 一源一目录：`search_source/<源>/` 装该源的脚本、数据表、SKILL.md 与 NOTE.md | 子技能要能单独分发就得自带脚本与数据，不能再回头够 `scripts/` 与 `data/`；跨源共享层（`tax_http`／`tax_cache`／`tax_browser`／`tax_terms`）仍留 `scripts/`，模块名与 import 名不变，入口经 `tax_srcpath.install()` 挂载 |
+| 14 | 整体体检的编排落点 | 一份确定性脚本 `subskills/tax-risk/scripts/checkup.py` 出「跑哪几块、缺的交给谁」，判风险仍由那四个引擎各自做 | ⑥ 那四条模块线各判一类材料，一次交来多类时读者要的是顺序而不是新判据。编排若只写在散文里，线与线之间的先后与「缺材料怎么出口」没人核对；写成脚本后它有 20 条尺兜着（空材料必须报未执行、不许出收口话术、除年份外零数字），且命令行与四引擎 argparse 由 `test_doc_contract.py` 逐枚比对。反过来说它**不**碰 `data/` 注册表也不碰 ⑧ 的三根轴——把判定塞进编排器就等于给体检另立一套判据，那正是要防的 |
+| 15 | 风险层四引擎与编排器的落点 | 共置进 `subskills/tax-risk/`（脚本入 `scripts/`、四张注册表入 `data/`、指标词表入 `references/`），跨块共用的 `tax_calc.py`／`tax_cases.py`／`tax_coverage.py`／`output_templates.md`／`tax_srcpath.py` 一律留母技能；四端入口的 import 名一字未改，靠 `tax_srcpath.subskill_script_dirs()` 多挂一层路径解析 | 判据是「谁 import 它」而不是「谁叙述它」——只有这四块用的脚本与表就该随这一层走，读者翻风险这一层不必在三个目录间找；而把被别的入口直接 import 的共享件一起搬，等于在两边各维护一份，正是 3.62.62 那次迁移立下的同一条界线。import 名不改是刻意的：改就要动 45 条路由与 129 处打桩面，那是把一次目录整理做成一次重构。挂载口径三处必须同批（`scripts/core/tax_srcpath.py`／`tests/conftest.py`／`tests/run_all.py`），少一处时红点会出现在与病因无关的用例上 |
 
 ---
 

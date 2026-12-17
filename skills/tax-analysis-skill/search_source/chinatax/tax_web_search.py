@@ -37,7 +37,8 @@ import os as _SP_OS
 import sys as _SP_SYS
 _SP_SELF = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
 _SP_ROOT = _SP_OS.path.dirname(_SP_OS.path.dirname(_SP_SELF))
-for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
+for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts", "core"),
+              _SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
     if _SP_OS.path.isdir(_SP_P) and _SP_P not in _SP_SYS.path:
         _SP_SYS.path.insert(0, _SP_P)
 try:

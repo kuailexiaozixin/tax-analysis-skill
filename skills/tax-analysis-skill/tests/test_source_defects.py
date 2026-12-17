@@ -4413,6 +4413,29 @@ class TestSogouWebSearch(unittest.TestCase):
         self.assertFalse(seen["allow_redirects"])
         self.assertGreater(SOG._read_state()["blocked_until"], time.time())
 
+    def test_captcha_wap_sh2_redirect_is_blocked_not_plain_redirect(self):
+        """2026-12-17 实测：手机 site: 检索被 302 到 /captcha/?antip=wap_sh2。
+
+        旧的 wap_hd 三枚认不出这一形态，会被误读成「跳转到非检索页」(blocked=False、
+        不熔断、下一轮接着打)。识别到验证码即判 blocked 并熔断，是合规退避——不跟随、
+        不破解。wap_sh 是前缀，wap_sh2 / wap_sh3 形态一并覆盖。
+        """
+        seen = {}
+
+        class Sess:
+            def get(self, url, **kw):
+                seen.update(kw)
+                return type("R", (), {
+                    "status_code": 302,
+                    "url": "https://m.sogou.com/web/searchList.jsp?keyword=x",
+                    "headers": {"Location": "/captcha/?m=1&antip=wap_sh2&from=%2Fweb%2FsearchList.jsp"},
+                })()
+
+        SOG._get(Sess(), self.WEB)
+        self.assertFalse(seen["allow_redirects"])
+        self.assertGreater(SOG._read_state()["blocked_until"], time.time(),
+                           "验证码跳转必须触发熔断，不能当普通跳转放行")
+
     def test_active_breaker_refuses_before_any_request(self):
         SOG._write_state({"blocked_until": time.time() + 120})
         with mock.patch("requests.Session.get",

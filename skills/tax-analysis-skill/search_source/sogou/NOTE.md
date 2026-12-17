@@ -12,7 +12,7 @@
 
 ## 二、反爬与验证页的判据
 
-- **反爬页是 200**（跟随跳转以后），所以判据看 `Location` 与最终地址，不看状态码。标记三枚：`/antispider/`、`antip=web_hd`、`antip=wap_hd`。
+- **反爬页是 200**（跟随跳转以后），所以判据看 `Location` 与最终地址，不看状态码。标记五枚：`/antispider/`、`antip=web_hd`、`antip=wap_hd`，以及 2026-12-17 实测补的 `/captcha/`、`antip=wap_sh`（手机端 site: 检索被 302 到 `/captcha/?m=1&antip=wap_sh2`，旧三枚认不出、会漏标 blocked；补上后识别到验证码即熔断停手，是合规退避，不跟随、不破解）。
 - 不跟随反爬跳转：跟随本身就是再一次请求，而且会把 302 变成 200，读起来像成功。发现跳转指向反爬就直接落熔断。
 - **反爬不重试**（`MAX_RETRIES=2` 只给网络异常与 5xx 用）：重发只会把封禁时间拖长。
 - 200 的验证码页另判：`_looks_like_verify_page` 先看有没有结果块（`vrwrap`，或 `vrResult` 解析后有真结果），有结果就不按验证码判；再看前 6000 字节里 `antispider` / `seccodeImage` / （`验证码` 且不含零结果标记）。摘要里出现"验证码"三个字不能当判据。

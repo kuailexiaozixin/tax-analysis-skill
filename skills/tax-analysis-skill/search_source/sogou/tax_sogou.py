@@ -30,7 +30,8 @@ import os as _SP_OS
 import sys as _SP_SYS
 _SP_SELF = _SP_OS.path.dirname(_SP_OS.path.abspath(__file__))
 _SP_ROOT = _SP_OS.path.dirname(_SP_OS.path.dirname(_SP_SELF))
-for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
+for _SP_P in (_SP_OS.path.join(_SP_ROOT, "scripts", "core"),
+              _SP_OS.path.join(_SP_ROOT, "scripts"), _SP_SELF):
     if _SP_OS.path.isdir(_SP_P) and _SP_P not in _SP_SYS.path:
         _SP_SYS.path.insert(0, _SP_P)
 try:
@@ -75,7 +76,12 @@ _cache = tax_cache.CacheManager(
     enabled=os.getenv("TAX_SOGOU_CACHE", "1") != "0", namespace="sogou")
 
 # 反爬页的落点；HTTP 状态仍是 200，所以判据看原地址的 Location 与最终地址。
-_ANTISPIDER_MARKS = ("/antispider/", "antip=web_hd", "antip=wap_hd")
+# 2026-12-17 实测：手机端 site: 检索被 302 到 `/captcha/?m=1&antip=wap_sh2`，
+# 旧的 wap_hd 那一枚认不出这一形态，会被误读成「跳转到非检索页」而漏标 blocked
+# （不熔断、下一轮接着打）。这里补 `/captcha/` 与 `antip=wap_sh` 两枚前缀——
+# 识别到验证码就熔断停手，是合规退避，不涉及破解或跟随验证页。
+_ANTISPIDER_MARKS = ("/antispider/", "antip=web_hd", "antip=wap_hd",
+                     "/captcha/", "antip=wap_sh")
 # 零结果页的文案（"站内没有找到能和“…”匹配的内容"）。有结果块时不按它判，
 # 免得摘要里出现同一句话被误读成 0 条。
 _NO_RESULT_MARK = "没有找到"

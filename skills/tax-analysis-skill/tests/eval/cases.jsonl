@@ -1,0 +1,12 @@
+{"key":"vat_basic","query":"增值税","expected_tax_type":"增值税","expected_terms":["增值税"],"forbidden":["主席令"]}
+{"key":"offshore_trust_iit","query":"离岸信托 个人所得税","expected_tax_type":"个人所得税","expected_terms":["离岸信托","个人所得税"],"forbidden":[]}
+{"key":"tax_single_char","query":"税","expected_tax_type":"","expected_terms":["税"],"forbidden":[]}
+{"key":"vat_small_taxpayer","query":"增值税小规模纳税人减免","expected_tax_type":"增值税","expected_terms":["小规模纳税人","增值税"],"forbidden":[]}
+{"key":"vat_law","query":"中华人民共和国增值税法","expected_tax_type":"增值税","expected_terms":["增值税法"],"forbidden":[]}
+{"key":"iit_special_deduction","query":"个人所得税专项附加扣除","expected_tax_type":"个人所得税","expected_terms":["专项附加扣除","个人所得税"],"forbidden":[]}
+{"key":"cit_rd_super_deduction","query":"研发费用加计扣除","expected_tax_type":"企业所得税","expected_terms":["研发费用","加计扣除"],"forbidden":[]}
+{"key":"stamp_duty","query":"印花税税率","expected_tax_type":"印花税","expected_terms":["印花税"],"forbidden":[]}
+{"key":"tariff","query":"关税完税价格","expected_tax_type":"关税","expected_terms":["关税"],"forbidden":[]}
+{"key":"vat_refund","query":"留抵退税","expected_tax_type":"增值税","expected_terms":["留抵退税"],"forbidden":[]}
+{"key":"consumption_tax","query":"消费税征税范围","expected_tax_type":"消费税","expected_terms":["消费税"],"forbidden":[]}
+{"key":"deed_tax","query":"契税优惠政策","expected_tax_type":"契税","expected_terms":["契税"],"forbidden":[]}

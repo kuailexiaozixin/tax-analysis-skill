@@ -1,0 +1,8 @@
+{
+  "app_name": "税法依据实时检索",
+  "entry": "main.py",
+  "use_venv": true,
+  "auto_install": true,
+  "startup_note": "启动后会自动弹出「税法依据实时检索」窗口，直接输入关键词即可检索；关闭窗口即退出，无需其他操作。",
+  "pip_index": "https://pypi.org/simple"
+}

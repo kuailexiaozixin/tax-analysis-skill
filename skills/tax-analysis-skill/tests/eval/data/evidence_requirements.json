@@ -1,0 +1,9 @@
+{
+  "_comment": "题型 → 必备依据项注册表（唯一修改源）。eval_analysis.py 的 sufficient 诊断从这里读取清单，打分函数自己不留副本；删一项，诊断输出的必备清单必须跟着少一项（tests/unit/test_eval_analysis.py::test_scorer_reads_the_table 钉住）。",
+  "option_judge": ["本体法条文", "时效标注"],
+  "policy_query": ["本体法条文", "时效标注", "适用条件"],
+  "liability": ["本体法条文", "纳税主体", "征税对象", "税率", "征管条款"],
+  "entitlement": ["本体法条文", "优惠条件", "申请程序", "征管条款"],
+  "risk": ["处罚依据", "行为要件", "处罚幅度", "征管条款"],
+  "treatment": ["本体法条文", "计税方法", "税率", "征管条款"]
+}

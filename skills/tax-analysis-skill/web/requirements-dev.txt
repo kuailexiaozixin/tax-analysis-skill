@@ -1,0 +1,3 @@
+# 离线门禁与测试依赖（不进入普通用户一键启动安装路径）
+-r requirements.txt
+pytest>=8.0

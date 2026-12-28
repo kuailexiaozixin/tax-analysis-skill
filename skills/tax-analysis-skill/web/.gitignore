@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 本地运行产物
+启动诊断.log
+.sesskey
+.pytest_cache/
+.env
+*.log

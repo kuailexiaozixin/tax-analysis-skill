@@ -1,0 +1,9 @@
+# 税法依据实时检索 — 运行时依赖（由 launcher.py 在项目 .venv 中检查/安装）
+python-fasthtml>=0.15.0
+uvicorn>=0.30
+python-multipart>=0.0.9
+pywebview>=6.0
+playwright>=1.50
+requests>=2.31
+beautifulsoup4>=4.12
+pythonnet>=3.0

@@ -1,3 +1,6 @@
-# MANIFEST.json 里的 SHA-256 是按磁盘字节算的，检出时改了行尾就会对不上。
-# Windows 上 core.autocrlf=true 会把 LF 换成 CRLF，所以全树强制 LF。
+# 全树统一 LF：脚本与 tests/eval/data/MANIFEST.json 的 SHA-256 按磁盘字节校验，
+# 检出时若被 core.autocrlf 转成 CRLF 就会对不上。
 * text=auto eol=lf
+
+# Windows 批处理必须 CRLF（web/启动.bat 当前 10/10 CRLF）。
+*.bat text eol=crlf

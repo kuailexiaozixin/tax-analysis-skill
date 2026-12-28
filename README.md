@@ -14,7 +14,7 @@ gh skill install kuailexiaozixin/tax-analysis-skill tax-analysis-skill --pin v3.
 
 ## 文件夹名称对照（仓库虚拟树 ↔ 本地安装目录）
 
-仓库为 `gh skill` 发布采用 `skills/tax-analysis-skill/` 虚拟文件树；本地安装目录保持 root 结构。**除 `topics/` ↔ `subskills/` 外，所有文件夹名称一一对应，不要混用**：
+仓库为 `gh skill` 发布采用 `skills/tax-analysis-skill/` 虚拟文件树；本地安装目录保持 root 结构。**除仓库外层的 `skills/tax-analysis-skill/` 前缀外，所有文件夹名称与本地安装目录完全一致**：
 
 | 仓库路径 | 本地安装目录 | 说明 |
 |---|---|---|
@@ -22,11 +22,10 @@ gh skill install kuailexiaozixin/tax-analysis-skill tax-analysis-skill --pin v3.
 | `skills/tax-analysis-skill/references/` | `references/` | 阶段一～三方法论、检索策略、架构与契约等展开文档 |
 | `skills/tax-analysis-skill/scripts/` | `scripts/` | 共享底座（`core/` `fetch/` `aggregate/` `contracts/` `quality/`）与门禁 `gate.py` |
 | `skills/tax-analysis-skill/search_source/` | `search_source/` | 各数据源适配层（`chinatax` `flk` `ctaxnews` `mof` `shui5` `wechat` `local_tax`） |
-| `skills/tax-analysis-skill/subskills/` | `topics/` | 专题知识目录（**名称映射：`topics/` → `subskills/`**） |
+| `skills/tax-analysis-skill/topics/` | `topics/` | 专题知识目录（名称与本地一致） |
 | `skills/tax-analysis-skill/tests/` | `tests/` | 单元/契约/Web/源码/评测/浏览器等测试与数据 |
 | `skills/tax-analysis-skill/web/` | `web/` | 本地 Web 应用（入口、启动器、`config/` `core/` `ui/` 三层） |
-| `skills/tax-analysis-skill/data/` | — | 历史评测占位（`data/eval/MANIFEST.json`、`data/eval/raw/.gitkeep`），无业务数据 |
-| `README.md` | — | 仓库根唯一 README，不在 `skills/` 内 |
+| `README.md` | `README.md` | 仓库根唯一 README，不在 `skills/` 内，本地与仓库同内容 |
 
 ## 分析工作流
 

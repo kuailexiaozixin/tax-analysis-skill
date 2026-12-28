@@ -1,2 +1,0 @@
-* text=auto eol=lf
-run_tests.bat text eol=crlf

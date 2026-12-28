@@ -6,8 +6,8 @@
 
 ```bash
 gh skill install kuailexiaozixin/tax-analysis-skill
-# 锁定版本
-gh skill install kuailexiaozixin/tax-analysis-skill tax-analysis-skill --pin v3.66.122
+# 锁定版本（具体版本号见仓库 Releases）
+# gh skill install kuailexiaozixin/tax-analysis-skill tax-analysis-skill --pin <tag>
 ```
 
 安装后技能目录为 root 结构（见下表「本地安装目录」列），不要把它整体挪进 `skills/`，以免破坏宿主加载。

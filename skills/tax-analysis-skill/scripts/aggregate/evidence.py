@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""阶段三证据工程化：条文相关筛选、引文溯源审计、确定性门禁与有界复核状态。
+
+零新增依赖、零磁盘 I/O、零全局状态；输入输出均为普通字典，直接对齐统一信封行字段。
+法律解释、效力层级认定、规范冲突取舍与结论形成仍归 Agent，本模块只守客观边界。
+"""
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from scripts.aggregate.structured_text import split_articles
+from scripts.core.normalize import DOC_NUM_RE, norm_doc_num
+
+_CJK = r"\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+_CJK_RUN = re.compile(f"[{_CJK}]+")
+_TOKEN = re.compile(f"[{_CJK}]+|[a-z0-9]+", re.I)
+_TRACKING = frozenset("fbclid gclid dclid gbraid wbraid mc_cid mc_eid msclkid igshid".split())
+_URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+_CODE_RE = re.compile(r"`[^`]*`")
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_META = ("uid", "source", "authority_tier", "title", "doc_no", "doc_no_norm",
+         "doc_num", "status", "url", "date", "fetched_at")
+
+
+def _tokenize(text: str) -> list[str]:
+    """CJK 连续串切重叠二元字组（单字保留），英文与数字按词切分。"""
+    out: list[str] = []
+    for run in _TOKEN.findall(str(text or "").lower()):
+        if _CJK_RUN.fullmatch(run):
+            out += [run] if len(run) == 1 else [run[i:i + 2] for i in range(len(run) - 1)]
+        else:
+            out.append(run)
+    return out
+
+
+def _bm25_scores(query: str, passages: list[str], k1: float = 1.5, b: float = 0.75) -> list[float]:
+    """IDF 由本批候选块自计算的 BM25；无外部语料、无模型。"""
+    docs = [Counter(_tokenize(p)) for p in passages]
+    if not docs:
+        return []
+    terms = set(_tokenize(query))
+    if not terms:
+        return [0.0] * len(docs)
+    avg = sum(sum(d.values()) for d in docs) / len(docs) or 1.0
+    df = {t: sum(1 for d in docs if t in d) for t in terms}
+    idf = {t: math.log((len(docs) - n + 0.5) / (n + 0.5) + 1) for t, n in df.items()}
+    return [sum(idf[t] * d.get(t, 0) * (k1 + 1) /
+                (d.get(t, 0) + k1 * (1 - b + b * sum(d.values()) / avg)) for t in terms)
+            for d in docs]
+
+
+def _chunks(sources: list[dict]) -> list[dict]:
+    """有正文按条号切块；检索行按 title+doc_no+snippet 形成单块。"""
+    out: list[dict] = []
+    for row in sources or []:
+        if not isinstance(row, dict):
+            continue
+        meta = {k: row.get(k, "") for k in _META}
+        body = str(row.get("body") or row.get("text") or "")
+        if body:
+            pos = 0
+            for sec in split_articles(body):
+                if sec["text"].strip():
+                    out.append({**meta, "no": sec["no"], "anchor": sec["anchor"],
+                                "start": pos, "text": sec["text"]})
+                pos += len(sec["text"]) + 1
+        else:
+            text = " ".join(str(row.get(k) or "") for k in ("title", "doc_no", "snippet"))
+            if text.strip():
+                out.append({**meta, "no": "", "anchor": "", "start": 0, "text": text})
+    return out
+
+
+def select_evidence(question: str, sources: list[dict], *, limit: int = 10,
+                    relative_threshold: float = 0.5) -> dict:
+    """按争点问题从已核验法源中筛选条文块，附不含正文的选择回执。"""
+    rows = [r for r in sources or [] if isinstance(r, dict)]
+    chunks = _chunks(rows)
+    had_content = any(str(r.get("body") or r.get("text") or
+                           " ".join(str(r.get(k) or "") for k in ("title", "doc_no", "snippet"))).strip()
+                      for r in rows)
+    reason = "NO_DOCUMENTS" if not rows else ("NO_CONTENT" if not had_content else None)
+    scores = _bm25_scores(question, [c["text"] for c in chunks])
+    best = max(scores, default=0.0)
+    ranked = sorted(range(len(chunks)), key=lambda i: (-scores[i], i))
+    keep = [i for i in ranked if scores[i] >= relative_threshold * best][:max(0, limit)] if best > 0 else []
+    reason = reason or ("NO_CHUNKS_SELECTED" if not keep else None)
+    selected = [{"uid": chunks[i]["uid"], "doc_no": chunks[i]["doc_no"], "no": chunks[i]["no"],
+                 "anchor": chunks[i]["anchor"], "rank": rank, "start": chunks[i]["start"],
+                 "length": len(chunks[i]["text"]), "score": round(scores[i], 3)}
+                for rank, i in enumerate(keep, 1)]
+    return {"rows": [chunks[i] for i in keep], "selected": selected, "reason_code": reason,
+            "candidate_chunks": len(chunks), "selected_chunks": len(keep),
+            "context_chars": sum(len(chunks[i]["text"]) for i in keep)}
+
+
+def _canonical_url(url: str) -> str:
+    """规范化 URL 以便比对：协议统一 https、去大小写/默认端口/fragment/尾斜杠/追踪参数。"""
+    raw = str(url or "").strip()
+    try:
+        p = urlsplit(raw)
+        if p.scheme.lower() not in ("http", "https") or not p.hostname:
+            return raw
+        host = p.hostname.lower().rstrip(".")
+        port = p.port
+        netloc = host if port is None or port in (80, 443) else f"{host}:{port}"
+        q = sorted((k, v) for k, v in parse_qsl(p.query, keep_blank_values=True)
+                   if not k.lower().startswith("utm_") and k.lower() not in _TRACKING)
+        return urlunsplit(("https", netloc, p.path.rstrip("/"), urlencode(q), ""))
+    except ValueError:
+        return raw
+
+
+def _blank_code(text: str) -> str:
+    """剔除围栏代码块、行内代码，避免把示例代码误判为引用。"""
+    clean = _CODE_RE.sub(" ", str(text or ""))
+    fence, out = "", []
+    for line in clean.splitlines():
+        m = _FENCE_RE.match(line)
+        if m:
+            mark = m.group(1)[0]
+            fence = "" if fence == mark else mark
+        elif not fence:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _extract_citations(draft: str) -> tuple[list[str], list[str]]:
+    clean = _blank_code(draft)
+    docs = list(dict.fromkeys(m.group() for m in DOC_NUM_RE.finditer(clean)))
+    urls = list(dict.fromkeys(m.group(0).rstrip(".,;:!?") for m in _URL_RE.finditer(clean)))
+    return docs, urls
+
+
+def audit_citations(draft: str, sources: list[dict]) -> dict:
+    """比对分析稿中的文号与 URL 是否均出自本次实时取证清单。"""
+    rows = [r for r in sources or [] if isinstance(r, dict)]
+    known_docs: dict[str, str] = {}
+    known_urls: dict[str, str] = {}
+    for r in rows:
+        for k in ("doc_no", "doc_no_norm", "doc_num"):
+            key = norm_doc_num(r.get(k))
+            if key:
+                known_docs.setdefault(key, str(r.get("doc_no") or r.get(k)).strip())
+        for m in DOC_NUM_RE.finditer(str(r.get("title") or "") + " " + str(r.get("snippet") or "")):
+            known_docs.setdefault(norm_doc_num(m.group()), m.group())
+        if r.get("url"):
+            known_urls.setdefault(_canonical_url(r.get("url")), str(r["url"]).strip())
+    cited_docs, cited_urls = _extract_citations(draft)
+    ver_docs = [d for d in cited_docs if norm_doc_num(d) in known_docs]
+    unv_docs = [d for d in cited_docs if norm_doc_num(d) not in known_docs]
+    ver_urls = [u for u in cited_urls if _canonical_url(u) in known_urls]
+    unv_urls = [u for u in cited_urls if _canonical_url(u) not in known_urls]
+    used_docs = {norm_doc_num(d) for d in cited_docs}
+    used_urls = {_canonical_url(u) for u in cited_urls}
+    uncited = list(dict.fromkeys(
+        str(r.get("doc_no") or r.get("url") or "").strip() for r in rows
+        if str(r.get("doc_no") or r.get("url") or "").strip()
+        and not any(norm_doc_num(r.get(k)) in used_docs for k in ("doc_no", "doc_no_norm", "doc_num"))
+        and _canonical_url(r.get("url")) not in used_urls))
+    total = len(cited_docs) + len(cited_urls)
+    return {"cited_doc_nos": cited_docs, "verified_doc_nos": ver_docs, "unverified_doc_nos": unv_docs,
+            "cited_urls": cited_urls, "verified_urls": ver_urls, "unverified_urls": unv_urls,
+            "uncited_sources": uncited,
+            "verification_rate": (len(ver_docs) + len(ver_urls)) / total if total else 1.0}
+
+
+def publication_errors(draft: str, sources: list[dict]) -> list[str]:
+    """确定性门禁：交付要件齐备、引用不越界、不把失效/未生效文件作现行依据。"""
+    text = str(draft or "")
+    errors = [f"缺少交付要件「{label}」" for label in ("结论", "依据", "限制条件", "来源") if label not in text]
+    if not _DATE_RE.search(text):
+        errors.append("缺少取证时间（YYYY-MM-DD）")
+    aud = audit_citations(text, sources)
+    bad = aud["unverified_doc_nos"] + aud["unverified_urls"]
+    if bad:
+        errors.append("存在未取证引用：" + "、".join(bad[:10]))
+    by_doc = {norm_doc_num(r.get("doc_no") or r.get("doc_no_norm") or r.get("doc_num")): r
+              for r in sources or [] if isinstance(r, dict)}
+    for d in aud["verified_doc_nos"]:
+        row = by_doc.get(norm_doc_num(d)) or {}
+        if row.get("status") in ("repealed", "not_yet_effective"):
+            errors.append(f"不得将已废止/尚未生效文件作为现行依据：{d}")
+    return errors
+
+
+def review_state(state: dict | None = None, *, passed: bool = False,
+                 targeted_retry: bool = False, improved: bool = True,
+                 channel_unavailable: bool = False) -> dict:
+    """有界复核状态（仅会话内存态）：达到上限显式给出 stop_reason，不死循环。"""
+    s = {"round": 0, "max_rounds": 2, "targeted_retries": 0,
+         "max_targeted_retries": 3, "stop_reason": None, **(state or {})}
+    if passed:
+        s["stop_reason"] = "passed"
+    elif channel_unavailable:
+        s["stop_reason"] = "channel_unavailable"
+    elif targeted_retry:
+        if s["targeted_retries"] >= s["max_targeted_retries"]:
+            s["stop_reason"] = "retry_limit"
+        else:
+            s["targeted_retries"] += 1
+    elif s["stop_reason"] is None:
+        if s["round"] >= s["max_rounds"]:
+            s["stop_reason"] = "round_limit"
+        elif not improved:
+            s["stop_reason"] = "no_improvement"
+        else:
+            s["round"] += 1
+    return s

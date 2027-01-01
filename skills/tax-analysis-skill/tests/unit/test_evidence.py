@@ -142,3 +142,38 @@ def test_bounded_review_state_stops_at_limit():
     stopped = E.review_state({"round": 1, "targeted_retries": 3, "stop_reason": None},
                              targeted_retry=True)
     assert stopped["targeted_retries"] == 3 and stopped["stop_reason"] == "retry_limit"
+
+
+def test_abstain_on_no_usable_evidence_only_for_empty_reasons():
+    out = E.abstain("NO_CHUNKS_SELECTED", "小微企业贷款利息免征增值税")
+    assert "小微企业贷款利息免征增值税" in out and "缺口清单" in out
+    assert "结论：" not in out
+    assert E.abstain(None, "增值税") == ""
+    assert E.abstain("other", "增值税") == ""
+
+
+def test_assertion_basis_binds_each_citation_to_doc_no_and_article():
+    sources = [_source("财政部 税务总局公告2023年第16号", "小微企业"),
+               _source("国家税务总局公告2025年第17号", "预缴申报")]
+    assert E.publication_errors(_draft(), sources) == []
+    missing_article = _draft().replace("第一条。", "。")
+    assert any("条文" in e for e in E.publication_errors(missing_article, sources))
+    missing_doc = _draft().replace("财政部 税务总局公告2023年第16号", "")
+    assert any("文号" in e for e in E.publication_errors(missing_doc, sources))
+    two_lines = _draft().replace(
+        "依据：财政部 税务总局公告2023年第16号第一条。",
+        "依据：财政部 税务总局公告2023年第16号第一条；国家税务总局公告2025年第17号。")
+    assert any("国家税务总局公告2025年第17号" in e for e in E.publication_errors(two_lines, sources))
+
+
+def test_semantic_delivery_keys_parse_and_assemble_without_misalignment():
+    parsed = E.delivery_sections(_draft())
+    assert set(parsed) == {"结论", "依据", "限制条件", "来源"}
+    assert "2027-01-01" in parsed["来源"]
+    assembled = E.assemble_delivery({"来源": "法规库", "结论": "免征增值税",
+                                     "限制条件": "", "依据": "公告2023年第16号第一条"})
+    assert assembled.index("**结论**") < assembled.index("**依据**") < assembled.index("**来源**")
+    assert "**限制条件**" not in assembled and "None" not in assembled
+    prose = "讨论结论的形成过程。依据材料如下，限制条件待补，来源见清单。"
+    assert any("结论" in e for e in E.publication_errors(prose, []))
+

@@ -22,6 +22,11 @@ _URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 _FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 _CODE_RE = re.compile(r"`[^`]*`")
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DELIVERY_KEYS = ("结论", "依据", "限制条件", "来源", "取证时间", "待核实事项", "追问")
+_SECTION_RE = re.compile(r"^(?:#{2,3}\s*|\*\*)?(" + "|".join(_DELIVERY_KEYS) +
+                         r")(?:\*\*)?\s*[：:]?\s*(.*)$")
+_ARTICLE_LOC = re.compile(r"第[一二三四五六七八九十百千零〇\d]+[条款项]|[一二三四五六七八九十]+、")
+NO_EVIDENCE = frozenset({"NO_DOCUMENTS", "NO_CONTENT", "NO_CHUNKS_SELECTED"})
 _META = ("uid", "source", "authority_tier", "title", "doc_no", "doc_no_norm",
          "doc_num", "status", "url", "date", "fetched_at")
 
@@ -169,10 +174,41 @@ def audit_citations(draft: str, sources: list[dict]) -> dict:
             "verification_rate": (len(ver_docs) + len(ver_urls)) / total if total else 1.0}
 
 
+def abstain(reason_code: str, query: str = "") -> str:
+    """无可用条文证据时返回弃答文本；不猜测原因、不形成结论段。"""
+    if reason_code not in NO_EVIDENCE:
+        return ""
+    return (f"未能就「{query or '本问题'}」给出可追溯的税法答复：本次取证无可用条文证据，"
+            "详见缺口清单；不作无材料推断。")
+
+
+def delivery_sections(text: str) -> dict[str, str]:
+    """按语义键提取交付段落；只认显式键行，避免正文顺带提及被当成要件。"""
+    out: dict[str, str] = {}
+    for line in str(text or "").splitlines():
+        line = line.strip()
+        m = _SECTION_RE.match(line)
+        if m:
+            key, body = m.group(1), m.group(2).strip()
+            out[key] = (out.get(key, "") + " " + body).strip()
+        elif out and line:
+            key = next(reversed(out))
+            out[key] = (out[key] + " " + line).strip()
+    return out
+
+
+def assemble_delivery(parts: dict) -> str:
+    """按语义键顺序装配交付文本；空槽位直接省略，不按位置占位、不错位。"""
+    return "\n\n".join(f"**{k}**：{str(parts[k]).strip()}" for k in _DELIVERY_KEYS
+                      if str(parts.get(k) or "").strip())
+
+
 def publication_errors(draft: str, sources: list[dict]) -> list[str]:
-    """确定性门禁：交付要件齐备、引用不越界、不把失效/未生效文件作现行依据。"""
+    """确定性门禁：要件齐备、逐项依据落到实取文号与条文、引用不越界、不误用失效依据。"""
+    sections = delivery_sections(draft)
     text = str(draft or "")
-    errors = [f"缺少交付要件「{label}」" for label in ("结论", "依据", "限制条件", "来源") if label not in text]
+    errors = [f"缺少交付要件「{label}」" for label in ("结论", "依据", "限制条件", "来源")
+              if not sections.get(label)]
     if not _DATE_RE.search(text):
         errors.append("缺少取证时间（YYYY-MM-DD）")
     aud = audit_citations(text, sources)
@@ -185,6 +221,14 @@ def publication_errors(draft: str, sources: list[dict]) -> list[str]:
         row = by_doc.get(norm_doc_num(d)) or {}
         if row.get("status") in ("repealed", "not_yet_effective"):
             errors.append(f"不得将已废止/尚未生效文件作为现行依据：{d}")
+    for item in re.split(r"[；;]", sections.get("依据", "")):
+        if not item.strip():
+            continue
+        m = DOC_NUM_RE.search(item)
+        if m and not _ARTICLE_LOC.search(item):
+            errors.append(f"依据未落到条文定位：{m.group()}")
+        elif _ARTICLE_LOC.search(item) and not m:
+            errors.append(f"依据未落到已取证文号：{item.strip()[:40]}")
     return errors
 
 

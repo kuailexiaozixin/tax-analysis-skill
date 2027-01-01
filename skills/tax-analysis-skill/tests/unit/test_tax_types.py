@@ -43,3 +43,11 @@ def test_every_type_has_metadata():
         assert info["aliases"], f"{name} 缺别名"
         assert "priority" in info and isinstance(info["priority"], int)
         assert "parent_law" in info
+
+
+def test_statutory_taxes_fully_covered():
+    """我国现行 18 个法定税种全部在册：耕地占用税/船舶吨税/烟叶税补全。"""
+    for name in ("耕地占用税", "船舶吨税", "烟叶税"):
+        r = T.resolve_tax_type(name)
+        assert r and r["type"] == name, name + " 未注册为税种"
+        assert r["parent_law"], name + " 缺母法"

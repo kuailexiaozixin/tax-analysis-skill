@@ -4,65 +4,132 @@
 本壳与具体站点无关：URL 由调用方（各搜索源 fetch.py）传入，不预设任何站点。
 取数经 scripts/fetch/_engine.py 进程内 CDP 附着本壳。
 壳须保持运行：worker 崩溃由引擎重建、连接断开由引擎重连；仅壳进程死亡时需重开。
-端口默认 9333。
+端口默认 9333，由 pywebview 的 REMOTE_DEBUGGING_PORT 单处配置。
 
 形态固定为 pywebview 独立应用（WinForms + WebView2 控件），严禁启动 Edge 浏览器。
-本机 WebView2 159 的沙箱会阻断渲染进程启动，表现为窗口白屏且页面级 CDP 全部超时；
-仅在运行时命中该已知受影响主版本时，才通过 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
-**条件注入** --no-sandbox（安全降级，禁止无条件关闭沙箱；可用 TAX_WEBVIEW_NO_SANDBOX=0/1
-显式关闭/开启）。CDP origin 收敛为固定本地 http://127.0.0.1，不用通配符。
+CDP origin 收敛为固定本地 http://127.0.0.1，不用通配符；保持 WebView2 沙箱启用。
+WebView2 Runtime 159 的官方发布说明涉及 app-managed Fixed Version 部署的 ACL 要求，
+不能据此推断 Evergreen Runtime 159 必然白屏；遇到白屏须按进程启动错误、ACL、运行时版本、
+宿主权限和页面级 CDP 求值分别取证，不得按主版本号关闭沙箱。
 """
 
 import argparse
 import os
 import socket
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 
-_WEBVIEW2_CLIENTS_KEY = (
-    r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients"
-    r"\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-)
-# 已知会阻断 WebView2 渲染进程的沙箱缺陷主版本（本机实测 159.0.4402.78 白屏）
-_SANDBOX_BROKEN_RUNTIME_MAJOR = 159
 _CDP_ALLOWED_ORIGIN = "http://127.0.0.1"
+_NO_SANDBOX_FLAG = "--no-sandbox"
+_BLOCKED_EXIT = 77      # 探测到沙箱阻断时的专用退出码，启动器据此降级重跑
+_CACHE_MARK = "sandbox_blocked"
 
 
-def _webview2_runtime_major() -> int | None:
-    """从注册表读取 WebView2 Runtime 主版本号；不可判定时返回 None（不降级）。"""
-    if os.name != "nt":
-        return None
+def _webview2_targets(port: int, timeout: float = 2.0) -> list[dict]:
+    """读取 CDP 目标列表；不可达返回空表（不视为阻断证据）。"""
+    import json
+    import urllib.request
+
     try:
-        import winreg
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _WEBVIEW2_CLIENTS_KEY) as k:
-            pv, _ = winreg.QueryValueEx(k, "pv")
-        return int(str(pv).split(".")[0])
-    except (OSError, ValueError, TypeError):
-        return None
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
 
 
-def _needs_no_sandbox() -> bool:
-    """仅对已知受影响版本条件注入 --no-sandbox；环境变量 TAX_WEBVIEW_NO_SANDBOX 可覆写。"""
-    override = (os.environ.get("TAX_WEBVIEW_NO_SANDBOX") or "").strip().lower()
-    if override == "1":
-        return True
-    if override == "0":
-        return False
-    return _webview2_runtime_major() == _SANDBOX_BROKEN_RUNTIME_MAJOR
+def _renderer_blocked(port: int = 9333) -> bool:
+    """运行态判据：WebView2 目标已建但 renderer 未起（target.pid 为空）即为沙箱阻断。
 
-
-def webview_env(port: int) -> dict[str, str]:
-    """WebView2 初始化前注入的浏览器参数（必须在 WebView2 控件创建前设置）。
-
-    --remote-allow-origins 收敛到固定本地 origin，避免任意本机页面经 CDP 操控窗口；
-    --no-sandbox 仅在命中已知缺陷版本时条件注入，属于安全降级而非默认配置。
+    只看真实 CDP 目标状态，不读 Runtime 版本；无目标/端点不可达时返回 False（默认安全配置）。
     """
-    args = f"--remote-debugging-port={port} --remote-allow-origins={_CDP_ALLOWED_ORIGIN}"
-    if _needs_no_sandbox():
-        args += " --no-sandbox"
+    targets = [t for t in _webview2_targets(port) if t.get("type") == "page"]
+    if not targets:
+        return False
+    return all(not t.get("pid") for t in targets)
+
+
+def _cache_file() -> Path:
+    return Path(_storage_override() or _default_storage()) / _CACHE_MARK
+
+
+def _storage_override() -> str:
+    return (os.environ.get("TAX_WEBVIEW_DATA_DIR") or "").strip()
+
+
+def _default_storage() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return str(Path(base) / "tax-analysis-skill" / "webview2")
+
+
+def sandbox_blocked_cached() -> bool:
+    """上次启动是否判出沙箱阻断（落盘记忆，避免每次重新探测；无文件视为 False）。"""
+    try:
+        return _cache_file().exists()
+    except OSError:
+        return False
+
+
+def remember_sandbox_blocked(blocked: bool) -> None:
+    """记录运行态判定；解除阻断后删除记忆，回到默认安全配置。"""
+    try:
+        path = _cache_file()
+        if blocked:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("1", encoding="utf-8")
+        elif path.exists():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def _watch_renderer(window=None, port: int = 9333, deadline: float = 12.0,
+                    settle: float = 3.0) -> None:
+    """主窗起来后有界轮询 CDP 目标状态，按层判定，不再盲等固定时长。
+
+    目标出现且 renderer 已归属 → 正常，清除历史阻断记忆；
+    目标已建但 renderer 归属持续缺失超过 settle 秒 → 判沙箱阻断：记账并以
+    退出码 77 结束，交启动器降级重跑（已显式降级的进程只记账不退出，防死循环）；
+    截止时间内始终无目标 → 无证据不下结论，不改动既有记忆。
+    """
+    deadline, settle = max(deadline, 0.0), max(settle, 0.0)
+    end = time.monotonic() + deadline
+    blocked_since: float | None = None
+    while True:
+        targets = [t for t in _webview2_targets(port) if t.get("type") == "page"]
+        if targets and _renderer_blocked(port):
+            blocked_since = time.monotonic() if blocked_since is None else blocked_since
+            if time.monotonic() - blocked_since >= settle:
+                remember_sandbox_blocked(True)
+                if os.environ.get("TAX_WEBVIEW_NO_SANDBOX") != "1":
+                    print("[shell] WebView2 渲染进程未启动（沙箱阻断），交由启动器降级重试",
+                          file=sys.stderr)
+                    os._exit(_BLOCKED_EXIT)  # 立即退出：主窗已白屏，留着也无用
+                return
+        elif targets:
+            remember_sandbox_blocked(False)  # renderer 已归属：正常，顺带清历史记忆
+            return
+        if time.monotonic() >= end:
+            print(f"[shell] {deadline:.0f}s 内未见 CDP 目标，跳过沙箱判定（保持既有配置）",
+                  file=sys.stderr)
+            return
+        time.sleep(0.5)
+
+
+def webview_env(no_sandbox: bool = False) -> dict[str, str]:
+    """WebView2 初始化前注入的浏览器参数。
+
+    端口交给 webview.settings["REMOTE_DEBUGGING_PORT"]，此处只收敛 origin；
+    沙箱降级只在探测确认渲染进程起不来时才由调用方传 no_sandbox=True。
+    """
     env = dict(os.environ)
-    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = args
+    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+        f"--remote-allow-origins={_CDP_ALLOWED_ORIGIN}"
+        + (f" {_NO_SANDBOX_FLAG}" if no_sandbox else "")
+    )
     return env
 
 
@@ -129,15 +196,17 @@ def main(api=None, text_select: bool = True, *, url: str | None = None,
 
     import webview
 
-    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = webview_env(cdp_port)[
+    override = (os.environ.get("TAX_WEBVIEW_NO_SANDBOX") or "").strip().lower()
+    no_sandbox = override == "1" if override in ("0", "1") else sandbox_blocked_cached()
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = webview_env(no_sandbox)[
         "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
     ]
     webview.settings["REMOTE_DEBUGGING_PORT"] = cdp_port
     # 外链不交由系统浏览器，全部在应用内窗口打开。
     webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
     webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
-    webview.create_window(win_title, target_url, hidden=not is_visible,
-                          js_api=api, text_select=text_select)
+    win = webview.create_window(win_title, target_url, hidden=not is_visible,
+                                js_api=api, text_select=text_select)
     if hasattr(api, "precreate_window"):
         # 预建原文窗口：首次点击若从 JS API 回调里同步 create_window 会与 pywebview 死锁
         api.precreate_window()
@@ -145,7 +214,11 @@ def main(api=None, text_select: bool = True, *, url: str | None = None,
     # private_mode=False：关闭窗口时 pywebview 不再 rmtree 整个 WebView2 用户数据目录
     # （批量删除会被安全策略拦截，导致 FormClosed CLR 回调抛出 PythonException: 1 弹窗），
     # 同时保留用户态 cookie / 登录态，下次启动沿用。
-    webview.start(gui="edgechromium", storage_path=_storage_path(), private_mode=False)
+    if is_visible:
+        webview.start(gui="edgechromium", storage_path=_storage_path(), private_mode=False,
+                      func=lambda: _watch_renderer(win, cdp_port))
+    else:
+        webview.start(gui="edgechromium", storage_path=_storage_path(), private_mode=False)
     return 0
 
 

@@ -235,8 +235,46 @@ def main() -> None:
     for act in ia.choices.values():
         add_out_argument(act)
 
+    # 「我要查」八项服务统一入口（入口页 n810346/index.html）
+    want = sub.add_parser("wantcheck", help="总局「我要查」八项服务统一入口")
+    wa = want.add_subparsers(dest="action", required=True)
+    wa.add_parser("list", help="八项服务元数据（离线）")
+    wa.add_parser("index", help="实测总局栏目页八项入口与直链")
+    wa.add_parser("policy", help="政策法规库（转 flk 实时检索入口）")
+    wa.add_parser("invoice", help="发票查验（验证码人工识读边界）")
+    for key in ("credit_a", "major_violation"):
+        p = wa.add_parser(key, help=("纳税信用A级纳税人名单" if key == "credit_a" else "重大税收违法案件查询"))
+        p.add_argument("--region", default="", help="按省份名称筛选省级入口")
+    ta = wa.add_parser("tax_agent", help="涉税专业服务机构查询（12366 公告栏实时取数）")
+    ta.add_argument("--tab", default="tsc5",
+                    choices=["tsc5", "supervised", "dishonest", "unregistered"], help="公告栏页签")
+    ta.add_argument("--keyword", default="", help="机构名称/法定代表人")
+    ta.add_argument("--org-type", default="", choices=["", "01", "02", "03", "04", "05", "06", "99"],
+                    help="机构类别代码")
+    ta.add_argument("--region", default="", help="省份名称（映射地区代码）")
+    ta.add_argument("--region-code", default="", help="地区代码（如 135000000）")
+    ta.add_argument("--page", type=int, default=1, help="页码（1 基）")
+    er = wa.add_parser("export_refund", help="出口退税率查询（商品代码/名称）")
+    er.add_argument("--code", default="", help="商品代码")
+    er.add_argument("--name", default="", help="商品名称")
+    er.add_argument("--page", type=int, default=0, help="起始页（0 基）")
+    er.add_argument("--pages", type=int, default=1, help="抓取页数")
+    cf = wa.add_parser("cit_filing", help="企业所得税申报事项目录（PDF 实时解析）")
+    cf.add_argument("--keyword", default="", help="事项关键词（多词空格取 AND）")
+    cf.add_argument("--table-no", default="", help="表号（如 3）")
+    cf.add_argument("--section", default="", help="章节关键词")
+    ec = wa.add_parser("exemption_codes", help="减免税政策代码目录（xlsx 实时解析）")
+    ec.add_argument("keyword", nargs="?", default="", help="关键词（多词空格取 AND）")
+    ec.add_argument("--keyword", dest="keyword_flag", default="", help="关键词（等价位置参数）")
+    ec.add_argument("--code", default="", help="减免性质代码")
+    ec.add_argument("--type", default="", help="收入种类（如 增值税）")
+    ec.add_argument("--status", choices=["", "有效", "失效"], default="", help="条目时效")
+    for act in wa.choices.values():
+        add_out_argument(act)
+
     init_cli(ap, sub)
     ns = ap.parse_args()
+    setattr(ns, "keyword", getattr(ns, "keyword", "") or getattr(ns, "keyword_flag", ""))
     out = getattr(ns, "out", None)
 
     try:
@@ -278,6 +316,20 @@ def main() -> None:
         elif ns.mode == "incentive":
             from incentive import fetch_incentive
             data = fetch_incentive(**vars(ns))
+        elif ns.mode == "wantcheck":
+            from wantcheck import fetch_index, fetch_service
+            from wantcheck_spec import service_list
+            if ns.action == "list":
+                data = {"mode": "wantcheck", "action": "list", "status": "ok",
+                        "confirmed_empty": False, "rows": service_list(),
+                        "provenance": {"endpoint": "https://www.chinatax.gov.cn/chinatax/n810346/index.html"}}
+            elif ns.action == "index":
+                data = fetch_index()
+            else:
+                data = fetch_service(ns.action, **{
+                    k: getattr(ns, k, "") for k in (
+                        "region", "keyword", "code", "name", "type", "status",
+                        "tab", "org_type", "region_code", "page", "pages", "table_no", "section")})
         else:  # assoc
             cfg = {"articleId": ns.article_id.strip(), "assocApi": ASSOC_API}
             data = _fetch(_INP_ASSOC, cfg)

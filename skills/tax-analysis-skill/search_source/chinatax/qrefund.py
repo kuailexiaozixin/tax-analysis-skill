@@ -1,28 +1,25 @@
 #!/usr/bin/env python3
 """出口退税率查询（hd.chinatax.gov.cn 子域，chinatax 站群）。
 
-确定性规则：入口/字段选择器/默认值/提交按钮/结果锚点全部固化，不临场判断。
-  query  按固化配置填表 → 提交 → 按锚点提取结果表（默认查 野马 0101210010：征税 9%/退税率 0%）
-  open   导航到服务页 → 返回渲染后页面结构
-前置：scripts/shell.py 开壳暴露 CDP 端口（端点见 scripts/core/_common.py::Config（TAX_CDP_ENDPOINT））。
+统一取数路线：HTTP 优先直读官方 /service/findChukou.do JSON 接口，
+解析与分页逻辑集中在 wantcheck.py，本脚本只作 CLI 包装与 open 结构入口。
+  query  按商品代码或商品名称查询（0 基分页，可跨页合并）
+  open   导航到服务页 → 返回渲染后页面结构（CDP）
 """
+from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _qcommon as qd  # noqa: E402
+import wantcheck as wc  # noqa: E402
+import wantcheck_spec as S  # noqa: E402
 
 SERVICE = "qrefund"
-URL = "https://hd.chinatax.gov.cn/nszx2023/cktslcx2023.html"
-FIELDS = [".layui-input.shadow.code", ".layui-input.shadow.name"]
-FIELD_NAMES = ["code", "name"]
-DEFAULTS = ["0101210010", "野马"]  # 站点示例：改良种用濒危野马
-SUBMIT = ".layui-btn-submit"
-PRE_WAIT, WAIT = 3000, 3500
-ANCHOR, STOP = "查询结果", "注："
+URL = S.EXPORT_PAGE
+DEFAULTS = ("0101210010", "野马")  # 站点示例：改良种用濒危野马
 
 
 def main():
@@ -30,24 +27,27 @@ def main():
     ap.add_argument("--out")
     sub = ap.add_subparsers(dest="mode", required=True)
     q = sub.add_parser("query")
-    q.add_argument("--code", help="商品代码（默认 %s）" % DEFAULTS[0])
-    q.add_argument("--name", help="商品名称（默认 %s）" % DEFAULTS[1])
-    q.add_argument("--wait", type=int, default=None)
-    o = sub.add_parser("open"); o.add_argument("url", nargs="?", default=URL)
+    q.add_argument("--code", help="商品代码（与 --name 至少填一项；默认示例 %s）" % DEFAULTS[0])
+    q.add_argument("--name", help="商品名称（与 --code 至少填一项；默认示例 %s）" % DEFAULTS[1])
+    q.add_argument("--page", type=int, default=0, help="起始页（0 基）")
+    q.add_argument("--pages", type=int, default=1, help="抓取页数（默认 1）")
+    o = sub.add_parser("open")
+    o.add_argument("url", nargs="?", default=URL)
     ns = ap.parse_args()
 
     if ns.mode == "query":
-        values = [ns.code or DEFAULTS[0], ns.name or DEFAULTS[1]]
-        data = qd.query_driver({"url": URL, "service": SERVICE, "fields": FIELDS,
-                                "fieldNames": FIELD_NAMES, "values": values,
-                                "submit": SUBMIT, "preWait": PRE_WAIT,
-                                "wait": ns.wait or WAIT, "anchor": ANCHOR, "stop": STOP})
+        code, name = ns.code or "", ns.name or ""
+        if not code and not name:
+            code, name = DEFAULTS
+        data = wc.fetch_export_refund(code=code, name=name, page=ns.page, pages=ns.pages)
+        data["mode"] = "query"
+        data["service"] = SERVICE
+        code = qd.emit(data, SERVICE, ns.mode, out=ns.out,
+                       summary_keys=("service", "title", "url", "site_total", "note"))
     else:
         data = qd.open_driver(ns.url, SERVICE)
-    if data.get("resultText"):
-        data["resultText"] = data["resultText"][:160]
-    code = qd.emit(data, SERVICE, ns.mode, out=ns.out,
-                   summary_keys=("service", "title", "url", "filled", "diagnosis"))
+        code = qd.emit(data, SERVICE, ns.mode, out=ns.out,
+                       summary_keys=("service", "title", "url", "inputs"))
     raise SystemExit(code)
 
 

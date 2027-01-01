@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import socket
 import sys
 import threading
 import time
@@ -18,16 +17,16 @@ if str(ROOT.parent) not in sys.path:
 from scripts.core._common import Config  # noqa: E402
 
 
-def _wait_port(host: str, port: int, timeout: float = 15.0) -> bool:
-    """等服务端口就绪，避免 pywebview 窗口打开时显示连接失败。"""
+def _wait_server_started(server, thread: threading.Thread, timeout: float = 15.0) -> bool:
+    """确认当前 Uvicorn 实例已成功绑定端口；不能用端口可连接代替进程就绪。"""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        try:
-            with socket.create_connection((host, port), timeout=0.5):
-                return True
-        except OSError:
-            time.sleep(0.1)
-    return False
+        if server.started:
+            return True
+        if not thread.is_alive():
+            return False
+        time.sleep(0.05)
+    return bool(server.started)
 
 
 def _open_desktop_window(url: str, port: int, server=None, title: str = "税法依据实时检索") -> None:
@@ -68,8 +67,9 @@ def main() -> None:
 
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    if not _wait_port(ns.host, ns.port):
+    if not _wait_server_started(server, thread):
         server.should_exit = True
+        thread.join(timeout=1.0)
         raise SystemExit(1)
     print(f"[OK] 服务启动：{url}", flush=True)
 

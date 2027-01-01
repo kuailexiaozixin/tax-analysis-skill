@@ -181,3 +181,30 @@ def test_apply_rank_and_limit_no_truncation():
     assert data["capped"] is False
 
 
+def test_highlight_tags_do_not_break_relevance():
+    """站点逐字高亮标签不得把连续检索词打散（与聚合层 strip_html_tags_in_row 同口径）。"""
+    rows = [
+        _row("中华人民共和国环境保护税法", "2025-06-01"),
+        _row("<span>增</span><span>值</span><span>税</span>法", "2024-12-25"),
+    ]
+    raw_titles = [r["title"] for r in rows]
+    assert R.relevance_band(rows[1], ["增值税"]) == 4
+    assert R.title_gap(rows[1], ["增值税"]) == 1
+    assert R.relevance_band(rows[0], ["增值税"]) == 0
+    assert R.exact_hits(rows, "增值税") == 1
+    out = R.rank_rows(rows, "增值税")
+    assert [r["title"] for r in out] == [rows[1]["title"], rows[0]["title"]]
+    assert [r["title"] for r in rows] == raw_titles  # 打分不改写入参行
+    data = {"rows": list(rows), "warnings": []}
+    R.apply_rank_and_limit(data, "增值税", n=1)
+    assert data["exactHits"] == 1
+    assert data["rows"][0]["title"] == rows[1]["title"]
+
+
+def test_highlight_tags_in_fields():
+    row = _row("关于政策适用问题的公告", "2026-01-01",
+               snippet="<span>增</span><span>值</span><span>税</span>小规模纳税人")
+    assert R.relevance_band(row, ["增值税"]) == 2
+    assert R.relevance_band(_row("无关公告", "2026-01-01"), ["增值税"]) == 0
+
+

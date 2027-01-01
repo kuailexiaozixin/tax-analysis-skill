@@ -73,13 +73,18 @@ def test_fast_app_writes_session_key_inside_web(tmp_path, monkeypatch):
 
 
 def test_all_web_app_files_live_inside_web_directory():
-    """启动器、配置、说明与运行产物统一收进 web/，技能根目录不散落 Web 应用文件。"""
+    """启动器、配置与运行产物统一收进 web/；根 README 仅限仓库级说明职责。"""
     web_files = (
         ".env.example", ".gitignore", ".sesskey", "launcher.json", "launcher.py",
-        "pyproject.toml", "README.md", "requirements.txt", "启动.bat",
+        "pyproject.toml", "requirements.txt", "启动.bat", "README.md",
     )
     for name in web_files:
-        assert not (ROOT / name).exists(), f"Web 应用文件不得留在根目录：{name}"
+        if name == "README.md" and (ROOT / name).exists():
+            text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
+            assert all(m in text for m in ("skills/", "安装", "目录")), \
+                "根 README.md 只能是仓库级说明（技能入口/安装/目录对照）"
+        else:
+            assert not (ROOT / name).exists(), f"Web 应用文件不得留在根目录：{name}"
         assert (ROOT / "web" / name).is_file(), f"Web 应用文件应位于 web/：{name}"
     # 临时运行产物（pid / 诊断日志）不得散落在根目录，也不要求常驻
     for name in (".launcher-test.pid", ".verify-shell.pid", ".verify-web.pid", "启动诊断.log"):

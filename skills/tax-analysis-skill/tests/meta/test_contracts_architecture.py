@@ -202,6 +202,14 @@ def test_source_registry_derives_all_groups_and_labels():
     assert set(A.CDP_BACKGROUND_SOURCES) == {k for k, v in SOURCES.items() if v.cdp_background}
     assert set(F._OFFICIAL_SOURCES) == {k for k, v in SOURCES.items() if v.official_interpretation}
     assert set(FH._HTTP_READ_SOURCES) == {k for k, v in SOURCES.items() if v.http_read}
+    assert set(FH.FAST_HTTP_SOURCES) == {k for k, v in SOURCES.items() if v.fast_http}
+    assert set(FH._HTTP_SEARCH_FNS) == set(FH.FAST_HTTP_SOURCES)
+    assert all(callable(getattr(FH, fn_name)) for fn_name in FH._HTTP_SEARCH_FNS.values())
+    from scripts.core import tax_types as TT
+    from scripts.aggregate import classify as CL
+    assert CL.TAX_TYPES is TT.TAX_TYPES and CL.resolve_tax_type is TT.resolve_tax_type
+    # fetch 层只依赖 core 层，避免 fetch ↔ aggregate 包级双向依赖
+    assert "scripts.aggregate" not in (ROOT / "scripts" / "fetch" / "fast_http.py").read_text(encoding="utf-8")
 
 
 def test_web_sort_catalog_derived_from_ranking_and_has_no_date():

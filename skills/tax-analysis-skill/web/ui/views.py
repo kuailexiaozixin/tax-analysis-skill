@@ -33,7 +33,7 @@ def _tool_section():
                       cls="input", autocomplete="off"),
                 cls="field",
             ))
-        btn_text = "提交查询" if spec["mode"] == "query" else "打开页面"
+        btn_text = "打开页面" if spec["mode"] == "open" else "提交查询"
         cards.append(Div(
             H3(spec["label"], cls="tool-name"),
             P(spec["desc"], cls="tool-desc"),
@@ -48,7 +48,7 @@ def _tool_section():
         ))
     return Section(
         Header(H2("业务工具", cls="section-title"),
-               P("12366 咨询、发票查验、出口退税率与电子税务局公众查询，直连官方页面。", cls="section-desc"),
+               P("12366 咨询、发票查验、出口退税率、国家税务总局「我要查」目录与公众查询，直连官方页面。", cls="section-desc"),
                cls="section-head"),
         Form(*cards, id="tool-form", cls="tool-form", **{"onsubmit": "return false;"}),
         Div("提交后在此显示工具结果。", id="tool-result", cls="card tool-result"),
@@ -76,7 +76,6 @@ def home(keyword: str = "", results_node=None):
     results = results_node if results_node is not None else _results_placeholder()
     hero = Header(
         Div(H1("税法依据实时检索", cls="brand-title"),
-            P("六源实时取证 · 结论 + 依据 + 限制条件 · 一切以官方原文为准", cls="brand-sub"),
             cls="brand"),
         Form(
             Div(

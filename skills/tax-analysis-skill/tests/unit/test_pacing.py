@@ -87,7 +87,7 @@ def test_http_failure_triggers_cooldown_and_skips_next_attempt(monkeypatch):
 
 
 def test_background_chain_skips_cooled_cdp_source(monkeypatch):
-    """后台链对已冷却的 shui5/wechat 不发起 CDP 取数。"""
+    """后台链对已冷却的 shui5 不发起 CDP 取数；wechat 走纯 HTTP 照常取数。"""
     seen = []
     law = S._outcome({"mode": "aggregate", "keyword": "测试", "source": "", "filters": {}},
                      kind="results", ok=True, status="ok",
@@ -98,7 +98,7 @@ def test_background_chain_skips_cooled_cdp_source(monkeypatch):
         return law
 
     def fake_mof(form, source="mof"):
-        seen.append("mof")
+        seen.append(source)
         return None
 
     def fake_cdp(form, source, timeout=15):

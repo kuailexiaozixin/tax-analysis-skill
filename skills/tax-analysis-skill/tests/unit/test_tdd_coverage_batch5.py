@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
+import requests
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -212,6 +213,16 @@ def test_preference_locate_and_fetch(monkeypatch, tmp_path):
                 return self.html
             return self.b64
 
+    # HTTP 失败时回退 CDP 页内定位与下载（FakeEng）
+    class FakeResp:
+        content = b"fake"
+        def raise_for_status(self):
+            return None
+
+    def fake_http_get(url, **kw):
+        raise requests.RequestException("offline")
+
+    monkeypatch.setattr(requests, "get", fake_http_get)
     # 锚文字分支
     html = '<a href="/files/2026/减免税政策代码目录.xlsx">减免税政策代码目录</a>'
     monkeypatch.setattr(pref, "eng", FakeEng(html=html))
@@ -222,9 +233,9 @@ def test_preference_locate_and_fetch(monkeypatch, tmp_path):
     monkeypatch.setattr(pref, "eng", FakeEng(html=html2))
     assert pref._locate_xlsx().endswith("other.xls")
 
-    # 无链接
+    # 无链接时回退登记的官方直链
     monkeypatch.setattr(pref, "eng", FakeEng(html="<html>无</html>"))
-    assert pref._locate_xlsx() == ""
+    assert pref._locate_xlsx() == pref.DIRECT_XLSX
 
     # fetch_preference 各路径
     monkeypatch.setattr(pref, "_locate_xlsx", lambda: "")

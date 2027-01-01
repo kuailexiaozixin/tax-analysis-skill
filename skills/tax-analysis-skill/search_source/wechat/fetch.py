@@ -1,34 +1,43 @@
 #!/usr/bin/env python3
-"""微信公众号取数：主路走搜狗微信 weixin.sogou.com（真实导航多跳 + DOM 解析），元宝 so.qq.com 取数接口作兜底。
+"""微信公众号取数：主路走元宝 so.qq.com 纯 HTTP 取数接口（零 CDP 壳、零 WebView2 依赖），
+搜狗微信 weixin.sogou.com（真实导航多跳 + DOM 解析）作兜底。
 
-技术底座：pywebview 壳 + 进程内 Playwright connect_over_cdp 直连（scripts/fetch/_engine.py）。
+纯 HTTP 主路：Session GET 首页取 cookie → POST /searchweb/api/search/next-page，
+按与页内 _YB_JS 完全同口径解析；实测约 2 s 返回 30 张带 mp.weixin.qq.com 直链的卡片。
+CDP 兜底底座：pywebview 壳 + 进程内 Playwright connect_over_cdp 直连（scripts/fetch/_engine.py）。
 取数 = 驱动侧（Python 导航到站点壳页）+ 页内 fetch / DOM 解析（页内 JS 经 _engine.evaluate_on 在壳页执行）。
 
 两通道对比（同一批公众号文章、取数接口不同）：
-  搜狗微信（主路）：导航 weixin.sogou.com 填词回车 → 多跳到 www.sogou.com/iweixin
-    结果页 → DOM 解析卡片（标题/摘要/公众号/日期/mp.weixin.qq.com 直链）。
-    实测稳定可访问、卡片全带微信直链、账号/日期提取干净，是默认首选。
-  元宝 so.qq.com（兜底）：结构化 JSON 取数接口，POST /searchweb/api/search/next-page，
+  元宝 so.qq.com（主路）：结构化 JSON 取数接口，POST /searchweb/api/search/next-page，
     body {query, page, sp:{tab:"weixin_vertical"}}，请求头须另带
     x-original-uri: /iweixin?tab=weixin_article&query=<URL 编码词>，两枚缺一不可。
     卡片在 data.cards[].data.vm（title/summary/authorName/publishTime/jumpUrl），
     精确时间戳在 data.item.jsonData.pub_time（epoch 秒）。
     带 timings.search（通道命门：满档 700–1200ms，熔断短接 19–25ms），据此区分
     「通道短接（上游检索未执行）」与「真零命中」；但有频控窗口，间歇活批空回，不伪造结果。
+  搜狗微信 weixin.sogou.com（兜底）：导航填词回车 → 多跳到 www.sogou.com/iweixin
+    结果页 → DOM 解析卡片（标题/摘要/公众号/日期/mp.weixin.qq.com 直链），
+    实测稳定可访问、卡片全带微信直链、账号/日期提取干净。
 
 本源为实务解读层（T4），权威性低于法律与税务总局原文；取回的公众号观点只作线索，
 须回官方源核验后方可采信。命中登录态/验证码/风控记 needs_human/blocked_antibot。
-前置：shell.py 开壳暴露 CDP 端口（端点见 scripts/core/_common.py::Config（TAX_CDP_ENDPOINT））。
+前置：元宝主路无需 CDP 壳；搜狗/CDP 兜底依赖 shell.py 开壳暴露 CDP 端口
+（端点见 scripts/core/_common.py::Config（TAX_CDP_ENDPOINT））。
 """
 
 import argparse
 import datetime
 import json
+import re
 import sys
 import time
+import urllib.parse
 from pathlib import Path
+
+import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))  # 共用基座 _engine
 from scripts.fetch import _engine as eng # noqa: E402
+from scripts.fetch import pacing as _PC # noqa: E402
 from scripts.core.ranking import SORT_CHOICES, account_tier, apply_rank_and_limit # noqa: E402
 
 # 站点配置（站点改版时集中调整本配置区）
@@ -48,7 +57,8 @@ SG_CARD_SEL = "li.js-result-card-data, li.result-card-wrap, .txt-box, .news-list
 # 参考 tax_wechat.py：站点 sp.timeFilter 在垂直档不执行（带与不带回同一批卡），故时间筛一律本地按发布日期做。
 TIME_FILTER_DAYS = {"1d": 1, "1w": 7, "1m": 30, "1y": 365}   # 越界（如 2d）被 choices 拒
 YB_COOLDOWN_SEC = 12.0      # 通道短接后冷却重发一次的时长（参考 NOTE §2 DEAD_COOLDOWN=12.0s）
-YB_MIN_INTERVAL_SEC = 1.5   # 跨进程最小请求间隔（参考 YUANBAO_MIN_INTERVAL=1.5s）
+# 跨进程最小请求间隔，单一派生自 pacing（公开名为进程内调用方正式入口）
+YUANBAO_MIN_INTERVAL_SEC = YB_MIN_INTERVAL_SEC = float(_PC.MIN_INTERVAL["wechat"])
 # 跨进程节拍文件：只存「上次请求时间戳」（限流状态），不存取回内容；非本地索引
 YB_PACE_FILE = Path.home() / ".cache" / "tax-analysis-skill" / "wechat_yuanbao_pace.json"
 
@@ -240,6 +250,98 @@ def _total_caveat(data: dict, channel: str) -> None:
     data["total_caveat"] = "当页卡数，非站点总数（" + why + "）"
 
 
+# ── 纯 HTTP 元宝通道（零 CDP / 零 WebView2 壳）──
+# 实测 GET 首页取 cookie + POST next-page 约 1.9 s 返回 30 张带 mp.weixin 直链的卡片。
+# 与 _YB_JS 保持完全同口径：私有区高亮符剥离、jumpUrl 白名单、timings.search 判短接、
+# 推词兜底判读；CDP 路径仅作为本通道失效时的兜底，避免 WebView2 渲染进程异常导致「未取到」。
+_YB_HTTP_TIMEOUT = 8.0
+_HIGHLIGHT_RE = re.compile(r"[\uE400-\uE4FF]")
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_wechat_text(s) -> str:
+    return re.sub(r"\s+", " ", _TAG_RE.sub("", _HIGHLIGHT_RE.sub("", str(s or "")))).strip()
+
+
+def _parse_yuanbao_json(j: dict, kw: str) -> dict:
+    """与 _YB_JS 等价的纯 Python 解析：卡片字段、短接判读、推词兜底判读。"""
+    cards = (j or {}).get("cards") or []
+    timings = (j or {}).get("timings") or {}
+    try:
+        alive = float(timings.get("search"))
+    except (TypeError, ValueError):
+        alive = 0.0
+    rows = []
+    bad_link = 0
+    tokens = [t for t in str(kw or "").lower().split() if t]
+    for c in cards:
+        if not isinstance(c, dict) or not isinstance(c.get("data"), dict):
+            continue
+        data = c["data"]
+        vm = data.get("vm") or {}
+        item = data.get("item") or {}
+        jd = (item.get("jsonData") or {}) if isinstance(item, dict) else {}
+        title = _clean_wechat_text(vm.get("title"))[:80]
+        link = str(vm.get("jumpUrl") or "").strip()
+        try:
+            url_ok = bool(link and re.match(r"^https?://", link)
+                          and (urllib.parse.urlparse(link).hostname or "") == MP_HOST)
+        except ValueError:
+            url_ok = False
+        if not url_ok:
+            if title:
+                bad_link += 1
+            continue
+        date = _clean_wechat_text(vm.get("publishTime"))
+        ts = jd.get("pub_time") if isinstance(jd, dict) else None
+        if not isinstance(ts, (int, float)):
+            ts = None
+        if ts is not None and not date:
+            d = datetime.datetime.fromtimestamp(ts)
+            date = d.strftime("%Y-%m-%d")
+        rows.append({"title": title,
+                     "account": _clean_wechat_text(vm.get("authorName"))[:40],
+                     "date": date, "timestamp": ts, "url": link,
+                     "summary": _clean_wechat_text(vm.get("summary"))[:300]})
+    out = {"mode": "search", "keyword": kw, "channel": "yuanbao", "url": YB_HOME,
+           "total": len(rows), "rows": rows, "timings": {"search": timings.get("search")}}
+    if not rows and alive < YB_ALIVE_MS:
+        out["shortCircuit"] = True
+        out["diagnosis"] = ("元宝通道短接（timings.search="
+                            + ("missing" if timings.get("search") is None else str(timings.get("search")) + "ms")
+                            + "，上游检索未执行）；冷却后重试或改走搜狗兜底")
+        return out
+    if rows and tokens:
+        hit = any(any(t in (r["title"] + " " + r["summary"]).lower() for t in tokens) for r in rows)
+        if not hit:
+            out["pushFallback"] = True
+            out["diagnosis"] = "整批卡片无一张含检索词分词（推词兜底），结果不可直接采信"
+    out["badLink"] = bad_link
+    return out
+
+
+def _search_yuanbao_http(kw: str) -> dict:
+    """纯 HTTP 元宝公众号垂直档取数；任意网络/解析异常返回 0 卡供上层降级 CDP。"""
+    try:
+        s = requests.Session()
+        s.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                                        "Chrome/159.0.0.0 Safari/537.36"})
+        s.get(YB_HOME, timeout=_YB_HTTP_TIMEOUT)
+        headers = {"Content-Type": "application/json",
+                   "x-original-uri": "/iweixin?tab=weixin_article&query=" + urllib.parse.quote(kw)}
+        r = s.post("https://so.qq.com" + YB_API, headers=headers,
+                   json={"query": kw, "page": 1, "sp": {"tab": YB_TAB}},
+                   timeout=_YB_HTTP_TIMEOUT)
+        if r.status_code >= 400:
+            return {"mode": "search", "keyword": kw, "channel": "yuanbao",
+                    "httpError": "HTTP " + str(r.status_code), "rows": [], "total": 0}
+        return _parse_yuanbao_json(r.json(), kw)
+    except (requests.RequestException, ValueError, TypeError, KeyError) as e:
+        return {"mode": "search", "keyword": kw, "channel": "yuanbao",
+                "apiError": str(e)[:200], "rows": [], "total": 0}
+
+
 def _search_yuanbao(kw: str, n: int = 0, cooldown: bool = True) -> dict:
     """兜底：导航 so.qq.com → 页内 POST next-page（垂直档）→ 解析卡片。
 
@@ -324,27 +426,57 @@ def _finalize_search(data: dict, kw: str, n: int, time_filter: str, sort: str) -
     return apply_rank_and_limit(data, kw, sort, n)
 
 
+def search_yuanbao_http(kw: str) -> dict:
+    """进程内正式入口：元宝公众号纯 HTTP 检索（零 CDP 壳、零子进程）。"""
+    return _search_yuanbao_http(kw)
+
+
+def finalize_search(data: dict, kw: str, n: int, time_filter: str, sort: str) -> dict:
+    """进程内正式入口：本地时间筛 → 相关性排序 → 截断，并补 account_tier。"""
+    return _finalize_search(data, kw, n, time_filter, sort)
+
+
 def _search(kw: str, n: int, channel: str, time_filter: str = "",
             sort: str = "relevance") -> dict:
     if channel == "sogou":
         data = _search_sogou(kw)
         _total_caveat(data, "sogou")
     elif channel == "yuanbao":
-        data = _search_yuanbao(kw, 0)
+        data = _search_yuanbao_http(kw)
+        if not data.get("rows"):
+            fb = _search_yuanbao(kw, 0)
+            if fb.get("rows"):
+                data = fb
     else:
-        # auto：搜狗微信主路；本轮 0 卡（反爬验证或确无结果）时降元宝兜底。
-        # 搜狗多跳 DOM 取数间歇被验证页拦截，兜底不伪造结果，仅如实标注降级原因。
-        data = _search_sogou(kw)
+        # auto：纯 HTTP 元宝主路（零 CDP 壳、零 WebView2 依赖，实测 ~2 s）；
+        # 命中短接时冷却重发一次，仍 0 卡才降 CDP 搜狗多跳 DOM 兜底。
+        data = _search_yuanbao_http(kw)
+        if data.get("shortCircuit"):
+            time.sleep(YB_COOLDOWN_SEC)
+            retry = _search_yuanbao_http(kw)
+            if retry.get("rows"):
+                retry["fuse_cooldown_resend"] = True
+                data = retry
         if data.get("rows"):
-            _total_caveat(data, "sogou")
+            _total_caveat(data, "yuanbao")
             return _finalize_search(data, kw, n, time_filter, sort)
-        fb = _search_yuanbao(kw, 0)
+        sg = _search_sogou(kw)
+        if sg.get("rows"):
+            note = ("（元宝通道短接）" if data.get("shortCircuit") else "")
+            sg["diagnosis"] = ("元宝 HTTP 本轮无有效卡片，已降搜狗兜底取数；" + note + (data.get("diagnosis") or ""))
+            sg["fallback_from"] = "yuanbao_http"
+            return _finalize_search(sg, kw, n, time_filter, sort)
+        try:
+            fb = _search_yuanbao(kw, 0)
+        except Exception as e:
+            fb = {"rows": [], "apiError": str(e)[:200]}
         if fb.get("rows"):
-            note = "（元宝通道短接）" if fb.get("shortCircuit") else ""
-            fb["diagnosis"] = ("搜狗本轮无有效卡片，已降元宝兜底取数；" + note + (fb.get("diagnosis") or ""))
-            fb["fallback_from"] = "sogou"
+            note = ("（元宝通道短接）" if fb.get("shortCircuit") else "")
+            fb["diagnosis"] = ("元宝 HTTP 与搜狗本轮均无有效卡片，已降 CDP 元宝兜底；"
+                               + note + (data.get("diagnosis") or ""))
+            fb["fallback_from"] = "yuanbao_http+sogou"
             return _finalize_search(fb, kw, n, time_filter, sort)
-        data["diagnosis"] = (data.get("diagnosis") or "搜狗与元宝本轮均无有效卡片")
+        data["diagnosis"] = (data.get("diagnosis") or "元宝与搜狗本轮均无有效卡片")
         return _finalize_search(data, kw, n, time_filter, sort)
     return _finalize_search(data, kw, n, time_filter, sort)
 
@@ -352,7 +484,7 @@ def _search(kw: str, n: int, channel: str, time_filter: str = "",
 def main():
     from scripts.core.cli import init_cli
     init_cli()
-    ap = argparse.ArgumentParser(description="微信公众号取数（进程内 CDP；主路搜狗微信，兜底元宝 so.qq.com）")
+    ap = argparse.ArgumentParser(description="微信公众号取数（主路元宝 so.qq.com 纯 HTTP，兜底搜狗微信/CDP）")
     ap.add_argument("--session", default="tax", help="（兼容）CDP 会话名；取数经 TAX_CDP_ENDPOINT 直连壳")
     ap.add_argument("--out")
     sub = ap.add_subparsers(dest="mode", required=True)
@@ -361,7 +493,7 @@ def main():
     s.add_argument("--sort", choices=SORT_CHOICES, default="relevance",
                    help="源内排序：relevance=本地相关性分层（默认且唯一，搜狗微信/元宝均无排序参数，2026-12-27 实测）")
     s.add_argument("--channel", default="auto", choices=["auto", "yuanbao", "sogou"],
-                   help="取数通道：auto=搜狗微信主路+元宝兜底（默认）；yuanbao/sogou 强制单通道")
+                   help="取数通道：auto=元宝纯 HTTP 主路+搜狗兜底（默认）；yuanbao/sogou 强制单通道")
     s.add_argument("--time-filter", default="", choices=["", "all", "1d", "1w", "1m", "1y"],
                    help="本地时间筛（站点 sp.timeFilter 在垂直档不执行，一律本地按发布日期筛）：1d/1w/1m/1y，默认全收")
     r = sub.add_parser("read"); r.add_argument("url"); r.add_argument("--max-len", type=int, default=12000)

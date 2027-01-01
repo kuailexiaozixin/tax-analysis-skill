@@ -482,6 +482,30 @@ def resolve_entry() -> Path | None:
     return None
 
 
+def sandbox_blocked_cached() -> bool:
+    """上次启动是否判出 WebView2 渲染阻断（与 scripts/shell.py 共用同一份落盘记忆）。"""
+    override = (os.environ.get("TAX_WEBVIEW_DATA_DIR") or "").strip()
+    base = override or str(Path(os.environ.get("LOCALAPPDATA") or Path.home())
+                           / "tax-analysis-skill" / "webview2")
+    try:
+        return (Path(base) / "sandbox_blocked").exists()
+    except OSError:
+        return False
+
+
+def relaunch_if_blocked(rc: int, tee, entry: Path, headless: bool) -> int:
+    """首轮被判出 WebView2 渲染阻断时，带 --no-sandbox 重跑一次；已降级不重跑（防死循环）。
+
+    rc=0（正常关闭）或 77（探测层因阻断主动退出）且落盘记忆为阻断时触发。
+    """
+    if (headless or rc not in (0, 77) or os.environ.get("TAX_WEBVIEW_NO_SANDBOX") == "1"
+            or not sandbox_blocked_cached()):
+        return rc
+    tee.write(f"{TAG} 检测到 WebView2 渲染进程被沙箱阻断，以 --no-sandbox 重试一次。")
+    os.environ["TAX_WEBVIEW_NO_SANDBOX"] = "1"
+    return launch(entry, tee, headless)
+
+
 def launch(entry: Path, tee: Tee, headless: bool) -> int:
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"                   # 修子进程中文日志乱码
@@ -708,7 +732,7 @@ def main() -> int:
         tee.write(f"{TAG} 错误：未找到入口（src/main.py 或 main.py）。")
         tee.close()
         return 1
-    rc = launch(entry, tee, headless)
+    rc = relaunch_if_blocked(launch(entry, tee, headless), tee, entry, headless)
     tee.close()
     return rc
 

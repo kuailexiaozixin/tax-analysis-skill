@@ -47,7 +47,6 @@ button, input, select { font: inherit; }
 }
 .hero-slim { padding: 18px 24px; margin-bottom: 18px; }
 .brand-title { margin: 0; font-size: 1.85rem; letter-spacing: .02em; }
-.brand-sub { margin: 6px 0 0; color: #d7edf5; font-size: .95rem; }
 .search-form {
   margin-top: 20px; background: rgba(255, 255, 255, .10);
   border: 1px solid rgba(255, 255, 255, .24); border-radius: var(--radius);

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from scripts.fetch import pacing as PC # noqa: E402
+from scripts.fetch.fast_http import FAST_HTTP_SOURCES # noqa: E402
 from scripts.aggregate import cross_source # noqa: E402
 
 from fasthtml.common import Link, Script, Style, fast_app
@@ -29,7 +30,16 @@ _JOBS: dict[str, tuple | dict] = {}
 _LATEST_JOB = ""
 JOB_TTL = 300.0
 SOURCE_CHAIN = ("mof", "shui5", "wechat")
-SOURCE_TIMEOUT = 15.0
+# 按源硬超时（秒）：shui5 源内 WAF/站点限流冷却为 60 s，另有导航/节拍开销，
+# 15 s 会在源内冷却结束前强杀子进程；此处用 120 s 覆盖一次冷却+一次重取。
+# wechat 为进程内纯 HTTP 元宝通道，短接频控后重发，给足 45 s 预算。
+SOURCE_TIMEOUTS = {"mof": 15.0, "shui5": 120.0, "wechat": 45.0}
+# 「重试该源」可重取的源：后台链三源 + 纯 HTTP 快通道法律源（由 SOURCES 单一派生）
+RETRY_SOURCES = SOURCE_CHAIN + tuple(s for s in FAST_HTTP_SOURCES if s not in SOURCE_CHAIN)
+
+
+def _source_timeout(source: str) -> float:
+    return SOURCE_TIMEOUTS.get(source, 15.0)
 
 
 def _prune_jobs():
@@ -97,15 +107,14 @@ def _next_source(source: str) -> str:
         return "enrich" if source == SOURCE_CHAIN[-1] else ""
 
 
-def _sort_merged(rows: list[dict], keyword: str, form: dict) -> list[dict]:
-    """增量合并后统一交由聚合层 sort_rows 排序；Web 排序不含日期，form 仅保留签名兼容。"""
+def _sort_merged(rows: list[dict], keyword: str) -> list[dict]:
+    """增量合并后统一交由聚合层 sort_rows 排序；Web 排序不含日期。"""
     from scripts.aggregate import aggregator as A
     return A.sort_rows(A.merge_rows(rows), keyword)
 
 
-def _delta_html(job: str, source: str, outcome, *, next_source: str = "") -> str:
+def _delta_html(job: str, *, next_source: str = "") -> str:
     """逐源增量片段：追加新卡片 + OOB 更新摘要，保留阅读/滚动/源标签状态。"""
-    from scripts.aggregate import aggregator as A
     entry = _JOBS.get(job)
     law = entry["law"] if isinstance(entry, dict) else entry[2]
     events = entry.get("events", {}) if isinstance(entry, dict) else {}
@@ -113,6 +122,7 @@ def _delta_html(job: str, source: str, outcome, *, next_source: str = "") -> str
     keyword = str((law or {}).get("keyword") or form.get("keyword") or "")
     all_rows = list((law or {}).get("rows") or [])
     ok, failed = [], []
+    recovered = set()
     for src, (ev, o) in events.items():
         if not ev.is_set():
             continue
@@ -121,8 +131,12 @@ def _delta_html(job: str, source: str, outcome, *, next_source: str = "") -> str
             continue
         all_rows.extend(o.get("rows") or [])
         ok.extend(o.get("ok_sources") or [])
+        recovered.update(o.get("ok_sources") or [])
         failed.extend(o.get("failed_sources") or [])
-    rows = _sort_merged(all_rows, keyword, form) if all_rows else []
+    # 手动重试成功后，该源从首屏/历史的失败清单中摘除，界面失败标签随之消失
+    law_failed = [s for s in ((law or {}).get("failed_sources") or []) if s not in recovered]
+    failed = list(dict.fromkeys(law_failed + [s for s in failed if s not in recovered]))
+    rows = _sort_merged(all_rows, keyword) if all_rows else []
     rows = cross_source.attach_enrich_urls(rows)
     if isinstance(entry, dict) and entry.get("enrich_done").is_set() and rows:
         rows = cross_source.apply_enrichments(rows, entry.get("enrichments") or {})
@@ -155,12 +169,15 @@ def _delta_html(job: str, source: str, outcome, *, next_source: str = "") -> str
     merged["total"] = len(rows)
     merged["kind"] = "results" if rows else ("empty" if (law or {}).get("ok_sources") else "error")
     merged["ok_sources"] = list(dict.fromkeys(list((law or {}).get("ok_sources") or []) + ok))
-    merged["failed_sources"] = list(dict.fromkeys(list((law or {}).get("failed_sources") or []) + failed))
+    merged["failed_sources"] = failed
     summary = {}
     for row in rows:
         s = str(row.get("source") or "")
         if s:
             summary[s] = summary.get(s, 0) + 1
+    # 应答 0 条的源占位「0 条」，后台补全完成后不把首屏标签挤掉
+    for s in merged["ok_sources"]:
+        summary.setdefault(str(s), 0)
     merged["source_summary"] = summary
     merged["message"] = ""
     merged["diagnosis"] = ""
@@ -221,22 +238,38 @@ def _search_response(request, form):
                 _set_source_outcome(job, "mof", o)
 
             def run_cdp():
-                # shui5 与 wechat 共享隐藏 worker 页，须串行；每源独立 15 s 硬超时
+                # shui5 走 CDP 隐藏 worker 页，wechat 走进程内纯 HTTP 直连；两源串行推进
                 for src in SOURCE_CHAIN[1:]:
-                    if PC.cooldown_left(src) > 0:
-                        _set_source_outcome(job, src, None)
+                    if src == "wechat":
+                        # 微信公众号走进程内纯 HTTP 直连（零 CDP 壳、零子进程），
+                        # 节流由 fast_http._run_http 统一负责；避免子进程偶发 rc=5 误判「未取到」。
+                        try:
+                            o = service.fast_background_from_form(form, "wechat")
+                        except Exception:
+                            o = None
+                            PC.mark_blocked("wechat", "http_error", PC.TRANSIENT_COOLDOWN)
+                        _set_source_outcome(job, src, o)
                         continue
+                    left = PC.cooldown_left(src)
+                    if left > 0:
+                        # 短冷却（瞬时抖动）等待后照常取数，不直接判「未取到」；
+                        # 仅真实风控长冷却才跳过，避免误伤正常检索。
+                        if left <= 3.0:
+                            time.sleep(left + 0.05)
+                        else:
+                            _set_source_outcome(job, src, None)
+                            continue
                     if not PC.acquire(src):
                         _set_source_outcome(job, src, None)
                         continue
                     failed = False
                     try:
-                        o = service.fast_source_from_form(form, src, timeout=SOURCE_TIMEOUT)
+                        o = service.fast_source_from_form(form, src, timeout=_source_timeout(src))
                     except Exception:
                         o, failed = None, True
                     if failed:
                         # 仅异常/超时记短冷却；正常空结果不封禁，用户仍可重试
-                        PC.mark_blocked(src, "cdp_timeout", 8.0)
+                        PC.mark_blocked(src, "cdp_timeout", 3.0)
                     _set_source_outcome(job, src, o)
 
             try:
@@ -290,7 +323,7 @@ def _wait_source(job: str, source: str, wait: float):
     if entry is None:
         return None
     if isinstance(entry, tuple):
-        ev, outcome, law = entry
+        ev, outcome, _ = entry
         ev.wait(timeout=wait)
         return outcome
     ev, outcome = entry["events"].get(source, (threading.Event(), None))
@@ -344,9 +377,7 @@ def create_app():
                 list(law.get("ok_sources") or []) + list((practice or {}).get("ok_sources") or [])))
             merged["failed_sources"] = list(dict.fromkeys(
                 list(law.get("failed_sources") or []) + list((practice or {}).get("failed_sources") or [])))
-            from scripts.aggregate import aggregator as A
-            merged["rows"] = _sort_merged(rows, str(law.get("keyword") or ""),
-                                            entry.get("form", {}) if isinstance(entry, dict) else {})
+            merged["rows"] = _sort_merged(rows, str(law.get("keyword") or ""))
             merged["total"] = len(merged["rows"])
             if merged["rows"]:
                 # 首段为空、实务补全后有条目：升级为结果态，避免仍顶着「未检索到」标题与提示
@@ -359,6 +390,8 @@ def create_app():
                 s = str(r.get("source") or "")
                 if s:
                     summary[s] = summary.get(s, 0) + 1
+            for s in merged["ok_sources"]:
+                summary.setdefault(str(s), 0)
             merged["source_summary"] = summary
             html = to_xml(R._summary_block(merged, "")).replace(
                 '<div id="results-summary"', '<div id="results-summary" hx-swap-oob="true"', 1)
@@ -374,10 +407,10 @@ def create_app():
                                                       law.get("fetched_at", "")))
                 html += frag.replace("<div", '<div hx-swap-oob="beforeend:#results-list"', 1)
             return HTMLResponse(html)
-        outcome = _wait_source(job, "mof", SOURCE_TIMEOUT + 1)
+        _wait_source(job, "mof", _source_timeout("mof") + 1)
         if _JOBS.get(job) is not entry or not _is_latest_job(job):
             return HTMLResponse("")
-        return HTMLResponse(_delta_html(job, "mof", outcome, next_source="shui5"))
+        return HTMLResponse(_delta_html(job, next_source="shui5"))
 
     @rt("/search/source", methods=["GET"])
     def source_get(request):
@@ -391,11 +424,11 @@ def create_app():
             entry["enrich_done"].wait(timeout=5)
             if _JOBS.get(job) is not entry or not _is_latest_job(job):
                 return HTMLResponse("")
-            return HTMLResponse(_delta_html(job, src, None, next_source=""))
-        outcome = _wait_source(job, src, SOURCE_TIMEOUT + 3)
+            return HTMLResponse(_delta_html(job, next_source=""))
+        _wait_source(job, src, _source_timeout(src) + 3)
         if _JOBS.get(job) is not entry or not _is_latest_job(job):
             return HTMLResponse("")
-        return HTMLResponse(_delta_html(job, src, outcome, next_source=_next_source(src)))
+        return HTMLResponse(_delta_html(job, next_source=_next_source(src)))
 
     @rt("/retry-source", methods=["POST"])
     async def retry_source_post(request):
@@ -404,14 +437,14 @@ def create_app():
         job = str(form.get("job") or "")
         src = str(form.get("source") or "")
         entry = _JOBS.get(job)
-        if not isinstance(entry, dict) or src not in SOURCE_CHAIN or not _is_latest_job(job):
+        if not isinstance(entry, dict) or src not in RETRY_SOURCES or not _is_latest_job(job):
             return HTMLResponse("")
         try:
-            outcome = service.fast_source_from_form(entry["form"], src, timeout=SOURCE_TIMEOUT)
+            outcome = service.fast_source_from_form(entry["form"], src, timeout=_source_timeout(src))
         except Exception:
             outcome = None
         _set_source_outcome(job, src, outcome)
-        return HTMLResponse(_delta_html(job, src, outcome))
+        return HTMLResponse(_delta_html(job))
 
     @rt("/meta/enrich", methods=["GET"])
     def meta_enrich_get(request):

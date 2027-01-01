@@ -10,12 +10,15 @@ def check_shell_red_lines(src: str) -> list[str]:
     for mark in ("msedge.exe", "_edge_exe", "build_edge_cmd"):
         if mark in src:
             bad.append(f"shell.py 不得启动 Edge 浏览器（发现 {mark}）")
-    if "--no-sandbox" not in src:
-        bad.append("shell.py 缺少 --no-sandbox（WebView2 159 渲染进程将被沙箱阻断）")
+    code_lines = [ln for ln in src.splitlines() if not ln.strip().startswith("#")]
+    code = "\n".join(code_lines)
+    # 沙箱降级只允许由运行态判据驱动：必须同时存在探测函数与一次性重启闸门，
+    # 否则就是无条件关闭沙箱（安全面被无谓放大）。
+    if "--no-sandbox" in code and not ("_renderer_blocked" in code and "TAX_WEBVIEW_NO_SANDBOX" in code):
+        bad.append("shell.py 的 --no-sandbox 必须由运行态判据驱动（缺 _renderer_blocked / 重试闸门）")
     if not re.search(r"private_mode\s*=\s*False", src):
         bad.append("shell.py 缺少 private_mode=False（关闭窗口时 pywebview 会批量 rmtree 用户数据目录，"
                    "触发安全删除拦截并在 FormClosed 回调抛出 .NET PythonException）")
-    code_lines = [ln for ln in src.splitlines() if not ln.strip().startswith("#")]
     if "rmtree" in "\n".join(code_lines):
         bad.append("shell.py 不得自行批量删除用户数据目录")
     return bad

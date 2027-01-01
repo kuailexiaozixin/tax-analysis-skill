@@ -501,3 +501,29 @@ def test_law_precedes_practice_within_same_relevance_band():
     out = [r["title"] for r in W.sort_rows(rows, keyword="增值税")]
     assert out[:2] == ["中华人民共和国增值税法", "增值税政策公告"], out
     assert set(out[2:]) == {"增值税实务解读", "增值税实务问答"}
+
+
+def test_fetch_all_zero_confirmed_counts_as_ok():
+    """上游应答 0 条（empty_confirmed）：记入 ok_sources 与 0 计数，不进未取到。"""
+    import json as _json
+
+    def fake(src, mode, *args, out=None, **kw):
+        if src == "ctaxnews":
+            if out:
+                open(out, "w", encoding="utf-8").write(
+                    _json.dumps({"status": "empty_confirmed", "rows": []}))
+            return FetchResult(src, mode, 0, {"status": "empty_confirmed", "rows": []})
+        row = {"source": src, "title": "消费税" + src, "url": "https://x/" + src}
+        if out:
+            open(out, "w", encoding="utf-8").write(_json.dumps({"rows": [row]}))
+        return FetchResult(src, mode, 0, {"status": "ok", "rows": [row]})
+
+    old = W.fetch
+    W.fetch = fake
+    try:
+        r = W.fetch_all("消费税征收环节", sources=["flk", "ctaxnews"])
+        assert r["ok_sources"] == ["flk", "ctaxnews"]
+        assert r["failed_sources"] == []
+        assert r["source_summary"] == {"flk": 1, "ctaxnews": 0}
+    finally:
+        W.fetch = old

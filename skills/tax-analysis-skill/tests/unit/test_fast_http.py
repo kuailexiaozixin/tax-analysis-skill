@@ -228,3 +228,211 @@ def test_mof_search_metadata_agrees_with_browser_template():
         ("", "unknown", "2026-01-02", "", "税政司", "policy_document"),
         ("", "unknown", "2026-01-03", "", "关税司", "interpretation"),
     ]
+
+# ============================================================================
+# 标签级重试 / 失败源上报 / 母法保底（fetch_law_status 新契约）
+# ============================================================================
+
+def test_chinatax_failed_labels_retry_once_with_new_budget(monkeypatch):
+    """标签级失败（_request 两次尝试均失败）以新预算并行重试一次，仍成功则不丢标签。"""
+    import requests
+    calls = {}
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        lb = params.get("label")
+        calls[lb] = calls.get(lb, 0) + 1
+        if calls[lb] <= 2:  # 第一轮 _request 内 2 次尝试都失败
+            raise requests.RequestException("jitter")
+
+        class R:
+            status_code = 200
+            def json(self):
+                return {"searchResultAll": {"searchTotal": [
+                    {"id": "1", "title": f"{lb}公告", "url": f"https://fgk.chinatax.gov.cn/{lb}.html",
+                     "xxgk_aging": "全文有效"}]}}
+        return R()
+
+    monkeypatch.setattr(FH.requests, "get", fake_get)
+    rows, src = FH._chinatax("增值税")
+    assert src == "chinatax" and len(rows) >= 1
+    # 每个失败标签都吃到第 3 次调用（重试轮），且重试预算不叠乘首轮
+    assert all(c >= 3 for c in calls.values())
+
+
+def test_fetch_law_status_reports_flk_cooldown_as_failed(monkeypatch):
+    """flk 处于节流冷却期时必须以失败源上报，而不是静默「0 结果」。"""
+    from scripts.fetch import pacing as PC
+    PC.mark_blocked("flk", "test", 30.0)
+    try:
+        monkeypatch.setattr(FH, "_chinatax", lambda kw, f=None: ([{"url": "u1", "source": "chinatax"}], "chinatax"))
+        monkeypatch.setattr(FH, "_ctaxnews", lambda kw, f=None: ([], "ctaxnews"))
+        # 母法保底两路均 mock 为空，保证断言确定性（不依赖外部网络）
+        monkeypatch.setattr(FH, "_chinatax_labels", lambda kw, labels, f=None, budget=1.5: [])
+        monkeypatch.setattr(FH, "_flk", lambda kw, f=None: ([], "flk"))
+        groups, failed = FH.fetch_law_status("增值税", {})
+        # 上游应答 0 条的 ctaxnews 以空组占位：来源标签显示「0 条」而非消失
+        assert groups == {"chinatax": [{"url": "u1", "source": "chinatax"}], "ctaxnews": []}
+        assert failed == ["flk"]
+    finally:
+        PC.mark_ok("flk")
+
+
+def test_fetch_law_status_reports_request_error_as_failed(monkeypatch):
+    """请求异常的源必须以失败源上报，上游明确 0 条不算失败。
+
+    注意：_run_http 对失败源会记瞬时短冷却（_TRANSIENT_COOLDOWN=1.5 s），测试须清理全局节流状态。
+    """
+    from scripts.fetch import pacing as PC
+
+    def boom(kw, f=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(FH, "_chinatax", lambda kw, f=None: ([{"url": "u1", "source": "chinatax"}], "chinatax"))
+    monkeypatch.setattr(FH, "_flk", boom)
+    monkeypatch.setattr(FH, "_ctaxnews", lambda kw, f=None: ([], "ctaxnews"))
+    try:
+        groups, failed = FH.fetch_law_status("增值税", {})
+        assert list(groups) == ["chinatax", "ctaxnews"] and failed == ["flk"]
+    finally:
+        PC.mark_ok("flk")
+
+
+def _parent_row(src):
+    return {"url": f"https://example.com/{src}-parent", "title": "中华人民共和国增值税法",
+            "source": src, "status": "valid"}
+
+
+def _regulation_row(src):
+    return {"url": f"https://example.com/{src}-reg", "title": "中华人民共和国增值税法实施条例",
+            "source": src, "status": "valid"}
+
+
+def test_parent_law_title_match_excludes_regulations():
+    parent = "中华人民共和国增值税法"
+    assert FH._title_matches_parent(_parent_row("flk"), parent)
+    assert not FH._title_matches_parent(_regulation_row("flk"), parent)
+    assert not FH._title_matches_parent({"title": ""}, parent)
+
+
+def test_fetch_law_status_rescues_missing_parent_law(monkeypatch):
+    """聚合结果缺失母法时按标题定向补取：只保留标题精确等于母法的行，实施条例不得混入。"""
+    from scripts.fetch import pacing as PC
+    PC.mark_ok("flk")  # 清其它测试遗留的冷却，避免 flk 兜底被节流闸挡住
+    seen_labels = []
+
+    def fake_labels(kw, labels, filters=None, budget=1.5):
+        seen_labels.append((kw, tuple(labels)))
+        return [_parent_row("chinatax"), _regulation_row("chinatax")]  # 模拟检索同时命中母法与实施条例
+
+    monkeypatch.setattr(FH, "_chinatax_labels", fake_labels)
+    monkeypatch.setattr(FH, "_flk", lambda kw, f=None: ([_parent_row("flk")], "flk"))
+    monkeypatch.setattr(FH, "_ctaxnews", lambda kw, f=None: ([], "ctaxnews"))
+    groups = {"chinatax": [_regulation_row("chinatax")]}  # 首屏只有实施条例，母法缺失
+    out, failed = FH._apply_parent_law_rescue("增值税", {}, groups, ["flk"])
+    titles = {r["title"] for r in out["chinatax"]}
+    assert "中华人民共和国增值税法" in titles
+    assert sum(1 for r in out["chinatax"] if r["title"] == "中华人民共和国增值税法") == 1
+    assert seen_labels and seen_labels[0][0] == "中华人民共和国增值税法" and seen_labels[0][1] == ("法律",)
+    # flk 兜底补到母法后从失败源摘除
+    assert "flk" not in failed
+
+
+def test_fetch_law_status_skips_rescue_when_parent_present(monkeypatch):
+    """母法已在结果中时不触发定向补取。"""
+    called = []
+
+    def fake_labels(kw, labels, filters=None, budget=1.5):
+        called.append(kw)
+        return []
+
+    monkeypatch.setattr(FH, "_chinatax_labels", fake_labels)
+    groups = {"flk": [_parent_row("flk")]}
+    out, failed = FH._apply_parent_law_rescue("增值税", {}, groups, [])
+    assert out == groups and failed == [] and called == []
+
+
+def test_fast_law_outcome_carries_failed_sources(monkeypatch):
+    """fast_law_from_form 必须把失败源透传到 outcome，供界面渲染「未取到 · 重试该源」。"""
+    from web.core import service as S
+
+    def fake_status(keyword, filters=None):
+        return ({"chinatax": [{"url": "u1", "title": "中华人民共和国增值税法",
+                               "source": "chinatax", "status": "valid"}]}, ["flk"])
+
+    monkeypatch.setattr(FH, "fetch_law_status", fake_status)
+    out = S.fast_law_from_form({"keyword": "增值税", "mode": "aggregate"})
+    assert out["failed_sources"] == ["flk"] and "chinatax" in out["ok_sources"]
+
+
+def test_transient_error_uses_short_cooldown_and_throttled_raises(monkeypatch):
+    """瞬时异常只短冷却；节流未放行上抛 throttled，不伪装成上游 0 条。"""
+    import pytest
+    from scripts.fetch import pacing as PC
+    PC.mark_ok("flk")
+    import requests
+    def boom(kw, f=None):
+        raise requests.RequestException("jitter")
+    try:
+        with pytest.raises(requests.RequestException):
+            FH._run_http(boom, "增值税", {}, site="flk")
+        assert 0 < PC.cooldown_left("flk") <= FH._TRANSIENT_COOLDOWN + 0.1
+    finally:
+        PC.mark_ok("flk")
+    PC.mark_blocked("flk", "test", 30.0)
+    try:
+        with pytest.raises(RuntimeError, match="throttled"):
+            FH._run_http(lambda kw, f=None: ([], "flk"), "增值税", {}, site="flk")
+    finally:
+        PC.mark_ok("flk")
+
+
+def test_fetch_law_groups_auto_recovers_from_transient_failure(monkeypatch):
+    """首轮单源瞬时失败，短延迟自动重试恢复后不得上报失败源。"""
+    from scripts.fetch import pacing as PC
+    PC.mark_ok("flk")
+    calls = {"n": 0}
+    def flk_once(kw, f=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("transient")
+        return ([_parent_row("flk")], "flk")
+    monkeypatch.setattr(FH, "_chinatax", lambda kw, f=None: ([_regulation_row("chinatax")], "chinatax"))
+    monkeypatch.setattr(FH, "_flk", flk_once)
+    monkeypatch.setattr(FH, "_ctaxnews", lambda kw, f=None: ([], "ctaxnews"))
+    groups, failed = FH._fetch_law_groups("增值税", {})
+    assert calls["n"] == 2
+    assert "flk" in groups and failed == []
+
+
+def test_fetch_source_wechat_uses_inprocess_http(monkeypatch):
+    """微信源走进程内纯 HTTP 快通道：零 CDP、零子进程，失败源上报不静默。"""
+    from search_source.wechat import fetch as WF
+    from scripts.fetch import pacing as PC
+    PC.mark_ok("wechat")
+    monkeypatch.setattr(WF, "search_yuanbao_http", lambda kw: {
+        "mode": "search", "keyword": kw, "channel": "yuanbao", "total": 1,
+        "rows": [{"title": "增值税法解读", "url": "https://mp.weixin.qq.com/s?x=1",
+                  "account": "中国税务报", "date": "2026-12-20", "summary": "要点"}]})
+    out = FH.fetch_source("增值税", "wechat", {})
+    assert "wechat" in out and out["wechat"][0]["source"] == "wechat"
+    assert out["wechat"][0]["title"] == "增值税法解读"
+    PC.mark_ok("wechat")
+
+
+def test_fetch_source_wechat_retries_short_circuit(monkeypatch):
+    """元宝短接/0 卡时短延迟重发一次，吸收间歇频控窗口。"""
+    from search_source.wechat import fetch as WF
+    from scripts.fetch import pacing as PC
+    PC.mark_ok("wechat")
+    calls = {"n": 0}
+    def flaky(kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return {"rows": [], "shortCircuit": True}
+        return {"rows": [{"title": "增值税法解读", "url": "https://mp.weixin.qq.com/s?x=1",
+                          "account": "中国税务报", "date": "2026-12-20", "summary": "要点"}]}
+    monkeypatch.setattr(WF, "search_yuanbao_http", flaky)
+    monkeypatch.setattr(FH.time, "sleep", lambda _s: None)
+    out = FH.fetch_source("增值税", "wechat", {})
+    assert calls["n"] == 2 and "wechat" in out and len(out["wechat"]) == 1
+    PC.mark_ok("wechat")

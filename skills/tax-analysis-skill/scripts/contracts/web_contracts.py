@@ -9,9 +9,12 @@ from pathlib import Path
 WEB_FILES_IN_ROOT = (
     ".env.example", ".gitignore", ".launcher-test.pid", ".sesskey",
     ".verify-shell.pid", ".verify-web.pid", "launcher.json", "launcher.py",
-    "pyproject.toml", "README.md", "requirements.txt", "启动.bat",
+    "pyproject.toml", "requirements.txt", "启动.bat",
     "启动诊断.log", ".venv",
 )
+# 根 README 是仓库级说明（技能入口、安装、目录对照），不是 Web 应用文件；
+# 但若它只是 Web 应用的说明副本，就仍属残留——用首个标题区分两者。
+_REPO_README_MIN_MARKERS = ("skills/", "安装", "目录")
 CLI_THRESHOLD_MARKS = ("python scripts/shell.py", "在终端运行", "按 Ctrl+C")
 
 
@@ -48,8 +51,17 @@ def check_key_fname(app_src: str) -> list[str]:
 
 
 def check_root_clean(root: Path) -> list[str]:
-    return [f"Web 应用文件 {name} 残留在技能根目录" for name in WEB_FILES_IN_ROOT
-            if (root / name).exists()]
+    bad = [f"Web 应用文件 {name} 残留在技能根目录" for name in WEB_FILES_IN_ROOT
+           if (root / name).exists()]
+    readme = root / "README.md"
+    if readme.exists():
+        try:
+            text = readme.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        if not all(m in text for m in _REPO_README_MIN_MARKERS):
+            bad.append("根 README.md 不是仓库级说明（缺技能入口/安装/目录对照），疑似 Web 应用说明副本")
+    return bad
 
 
 

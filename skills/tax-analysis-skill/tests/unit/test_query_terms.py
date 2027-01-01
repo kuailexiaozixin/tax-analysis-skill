@@ -25,6 +25,57 @@ def test_query_terms_split_and_cooccur():
     assert QT.cooccur_rows(rows, ["增值税"]) == rows
 
 
+def test_query_terms_cjk_tax_name_first_split():
+    """中文无空格整串按税种名优先切分；法规模板尾巴剥除；词数封顶防请求爆炸。"""
+    assert QT.query_terms("消费税征收环节") == ["消费税", "征收环节"]
+    assert QT.query_terms("离岸信托个人所得税") == ["离岸信托", "个人所得税"]
+    assert QT.query_terms("增值税") == ["增值税"]           # 不足 4 字不拆
+    assert QT.query_terms("契税法实施办法") == ["契税"]       # 模板残片剥除后单词不拆
+    assert QT.query_terms("VAT2026") == ["VAT2026"]         # 非中文不拆
+    assert QT.query_terms("增值税消费税关税契税印花税") == \
+        ["增值税", "消费税", "关税", "契税"]                # 封顶 MAX_TERMS
+
+
+def test_term_fallback_paces_between_cjk_queries(monkeypatch):
+    """逐词补查串行化并留节流间隔：拆词后请求翻倍，须尊重上游频控。"""
+    import time as _t
+    monkeypatch.setattr(QT, "FALLBACK_PAUSE", 0.05)
+    stamps = []
+
+    def fake_q(term):
+        stamps.append(_t.monotonic())
+        return [{"uid": "a", "title": "消费税征收环节后移政策解读",
+                 "url": "https://x/1"}]
+
+    out = QT.term_fallback([], "消费税征收环节", fake_q)
+    assert len(out) == 1 and len(stamps) == 2
+    assert stamps[1] - stamps[0] >= 0.04, "补查之间必须留节流间隔"
+
+
+def test_fast_http_cjk_fallback_on_zero(monkeypatch):
+    """中文整串 0 命中时按税种名拆词补查并共现过滤（中国税务报不切词场景）。"""
+    monkeypatch.setattr(QT, "FALLBACK_PAUSE", 0)
+
+    def fake(kw, filters=None):
+        if kw == "消费税征收环节":
+            return [], "ctaxnews"
+        if kw == "消费税":
+            return [{"uid": "a", "source": "ctaxnews",
+                      "title": "消费税征收环节后移政策解读", "url": "https://a/1"},
+                    {"uid": "b", "source": "ctaxnews",
+                      "title": "消费税税率表", "url": "https://b/1"}], "ctaxnews"
+        if kw == "征收环节":
+            return [{"uid": "a", "source": "ctaxnews",
+                      "title": "消费税征收环节后移政策解读", "url": "https://a/1"},
+                    {"uid": "c", "source": "ctaxnews",
+                      "title": "征收环节管理规定", "url": "https://c/1"}], "ctaxnews"
+        return [], "ctaxnews"
+
+    monkeypatch.setattr(FH, "_ctaxnews", fake)
+    out = FH.fetch_source("消费税征收环节", "ctaxnews")
+    assert [r["uid"] for r in out["ctaxnews"]] == ["a"], "仅保留两个补查词共现的行"
+
+
 def test_fast_http_term_fallback_on_zero(monkeypatch):
     """整串 0 命中时逐词补查并按共现过滤，保留源端真实命中。"""
     seen = []
@@ -137,3 +188,32 @@ def test_web_bridge_term_fallback_reads_out_file(monkeypatch, tmp_path):
 def test_mof_budget_allows_slow_channels():
     """mof 后台源实测两频道可达 6.35s，预算须留出余量。"""
     assert FH._MOF_TIMEOUT >= 9.0
+
+
+def test_term_fallback_anchor_when_and_empty(monkeypatch):
+    """共现 AND 为 0 时降级为锚词（税种名）过滤：保留含税种名的行。
+
+    中国税务报 Search.do 不切词：拆词后次词单查也可能为 0，全词共现恒空；
+    此时以税种名（锚词）保住主题相关命中，避免来源整组静默消失。"""
+    monkeypatch.setattr(QT, "FALLBACK_PAUSE", 0)
+
+    def q(term):
+        if term == "消费税":
+            return [{"uid": "a", "title": "消费税改革动态", "url": "https://a"},
+                    {"uid": "b", "title": "消费税税率表", "url": "https://b"}]
+        if term == "征收环节":
+            return [{"uid": "c", "title": "征收环节管理规定", "url": "https://c"}]
+        return []
+
+    out = QT.term_fallback([], "消费税征收环节", q)
+    assert [r["uid"] for r in out] == ["a", "b"], "AND 共现 0 时按税种锚词保留消费税行"
+
+
+def test_fallback_rows_anchor_shared_for_cli_bridge():
+    """fallback_rows 为快通道与 CLI 子进程共用过滤口径：AND 0 → 锚词降级。"""
+    rows = [{"uid": "a", "title": "消费税改革动态"},
+            {"uid": "c", "title": "征收环节管理规定"}]
+    assert [r["uid"] for r in QT.fallback_rows(rows, ["消费税", "征收环节"])] == ["a"]
+    # AND 共现非空时仍优先全词共现，不放宽
+    rows2 = rows + [{"uid": "d", "title": "消费税征收环节后移政策解读"}]
+    assert [r["uid"] for r in QT.fallback_rows(rows2, ["消费税", "征收环节"])] == ["d"]

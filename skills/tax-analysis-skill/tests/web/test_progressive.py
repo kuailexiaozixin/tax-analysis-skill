@@ -148,3 +148,14 @@ def test_practice_merge_promotes_empty_law_with_practice_rows(monkeypatch):
     assert "result-card" in r.text and "共 1 条" in r.text
     assert "未检索到匹配结果" not in r.text
     APP._JOBS.clear()
+
+
+def test_search_aggregate_labels_zero_hit_sources(monkeypatch):
+    """上游应答 0 条的源在「来源命中」里占位显示 0 条，而不是标签消失。"""
+    monkeypatch.setattr(S.aggregator, "fetch_all", lambda kw, sources=None, timeout=120: {
+        "mode": "aggregate", "keyword": kw, "rows": [],
+        "ok_sources": ["chinatax", "ctaxnews"], "failed_sources": [],
+        "source_summary": {"chinatax": 0, "ctaxnews": 0}, "total": 0})
+    out = S.search_from_form({"keyword": "消费税征收环节", "mode": "aggregate"})
+    assert out["source_summary"].get("ctaxnews") == 0
+    assert out["source_summary"].get("chinatax") == 0

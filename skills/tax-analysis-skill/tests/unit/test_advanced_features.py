@@ -94,11 +94,16 @@ def test_original_window_reuses_precreated_window():
         webview.create_window = monkeypatch_cw
 
 
-def test_fast_outcome_empty_marks_empty_kind():
+def test_fast_outcome_all_zero_yields_to_slow_chain():
+    """全源 0 命中（含占位空组）不再出 empty 态，让位慢链路聚合。"""
     from web.core import service as S
     out = S._fast_outcome({"mode": "aggregate", "keyword": "测试", "filters": {}},
                           {"chinatax": []})
-    assert out["kind"] == "empty" and out["raw_filters"] == {}
+    assert out is None
+    # 部分源有行：正常出结果，0 条源以「0 条」占位标签展示
+    o2 = S._fast_outcome({"mode": "aggregate", "keyword": "测试", "filters": {}},
+                         {"chinatax": [{"url": "u1", "source": "chinatax"}], "flk": []})
+    assert o2["kind"] == "results" and o2["source_summary"].get("flk") == 0
 
 
 def test_relax_buttons_only_on_empty_title_search():
@@ -121,7 +126,7 @@ def test_incremental_merge_ignores_date_sort_and_uses_relevance_order():
         {"source": "flk", "title": "中华人民共和国增值税法", "date": "2018-01-01", "url": "https://a/1"},
     ]
     expect = ["中华人民共和国增值税法", "增值税旧法"]
-    assert [r["title"] for r in APP._sort_merged(rows, "增值税", {"sort": "date"})] == expect
+    assert [r["title"] for r in APP._sort_merged(rows, "增值税")] == expect
     flipped = [dict(r, date=("2018-01-01" if r["date"] == "2024-12-25" else "2024-12-25"))
                for r in rows]
-    assert [r["title"] for r in APP._sort_merged(flipped, "增值税", {"sort": "date"})] == expect
+    assert [r["title"] for r in APP._sort_merged(flipped, "增值税")] == expect

@@ -279,9 +279,11 @@ def _search_single(req: dict) -> dict:
     )
 
 
-def _fast_outcome(req: dict, groups: dict[str, list[dict]]) -> dict | None:
-    if not groups:
-        return None
+def _fast_outcome(req: dict, groups: dict[str, list[dict]],
+                  failed: list[str] | None = None) -> dict | None:
+    if not any(groups.values()):
+        return None  # 全源 0 命中：让位慢链路，不提前终止
+    failed = [s for s in (failed or []) if s]
     f = req.get("filters") or {}
     raw = [r for g in groups.values() for r in g]
     rows = aggregator.sort_rows(common_filters.apply_filters(raw, f, req["keyword"]), req["keyword"])
@@ -291,13 +293,16 @@ def _fast_outcome(req: dict, groups: dict[str, list[dict]]) -> dict | None:
         return _outcome(req, kind="empty", ok=True, status="empty_confirmed",
                         message="上游已返回结果，但当前筛选条件下为 0 条。",
                         ok_sources=list(groups), source_summary=summary,
-                        tax=classify.resolve_tax_type(req["keyword"]))
+                        tax=classify.resolve_tax_type(req["keyword"]),
+                        failed_sources=failed)
     if not rows:
         return _outcome(req, kind="empty", ok=True, status="empty_confirmed",
                         ok_sources=list(groups), source_summary=summary,
-                        tax=classify.resolve_tax_type(req["keyword"]))
+                        tax=classify.resolve_tax_type(req["keyword"]),
+                        failed_sources=failed)
     return _outcome(req, rows=rows, total=len(rows), ok_sources=list(groups),
-                    source_summary=summary, tax=classify.resolve_tax_type(req["keyword"]))
+                    source_summary=summary, tax=classify.resolve_tax_type(req["keyword"]),
+                    failed_sources=failed)
 
 
 def fast_law_from_form(form) -> dict | None:
@@ -307,10 +312,10 @@ def fast_law_from_form(form) -> dict | None:
     if err or req["mode"] != "aggregate":
         return None
     try:
-        groups = fast_http.fetch_law(req["keyword"], req.get("filters") or {})
+        groups, failed = fast_http.fetch_law_status(req["keyword"], req.get("filters") or {})
     except (ImportError, OSError, ValueError, TimeoutError, RuntimeError):
         return None
-    return _fast_outcome(req, groups)
+    return _fast_outcome(req, groups, failed)
 
 
 def fast_background_from_form(form, source: str = "mof") -> dict | None:
@@ -331,7 +336,8 @@ def fast_source_from_form(form, source: str, timeout: float = 15.0) -> dict | No
     req, err = parse_search_form(form)
     if err or req["mode"] != "aggregate":
         return None
-    if source in ("chinatax", "flk", "ctaxnews", "mof"):
+    from scripts.fetch import fast_http
+    if source in fast_http.FAST_HTTP_SOURCES:
         return fast_background_from_form(form, source)
     data = aggregator.fetch_group(req["keyword"], [source], timeout=timeout)
     rows = _normalize_rows(data.get("rows") or [], "")
@@ -350,12 +356,15 @@ def _search_aggregate(req: dict, sources=None, timeout: float = _TIMEOUT) -> dic
     rows = common_filters.apply_filters(rows, req.get("filters"), keyword)
     ok_sources = list(data.get("ok_sources") or [])
     failed_sources = list(data.get("failed_sources") or [])
-    # 源标签计数以去重后实际可见的主记录为准，与点击标签后的卡片数严格一致
+    # 源标签计数以去重后实际可见的主记录为准，与点击标签后的卡片数严格一致；
+    # 上游应答 0 条的源占位显示「0 条」，标签不再静默消失
     source_summary = {}
     for row in rows:
         src = str(row.get("source") or "")
         if src:
             source_summary[src] = source_summary.get(src, 0) + 1
+    for src in ok_sources:
+        source_summary.setdefault(str(src), 0)
     tax = classify.resolve_tax_type(keyword)
     fetched_at = now_iso()
     if rows:

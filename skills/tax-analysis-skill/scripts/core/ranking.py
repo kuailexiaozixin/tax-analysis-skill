@@ -15,7 +15,9 @@
     三源官方均不支持这些排序，行数据中亦无对应指标字段（2026-12-27 复核），
     保留只会形成「可选中但永远退化」的假控件；
   - 先排序、后截断：各源在页内 JS 交回全量候选，由本模块统一处理之后再按 -n 截断；
-  - 只依赖各源已有行字段（title/doc_no/snippet/summary/account 等），不新增上游请求。
+  - 只依赖各源已有行字段（title/doc_no/snippet/summary/account 等），不新增上游请求；
+  - 相关度打分前剥除站点高亮 HTML 标签（只剥不改写行），与聚合层 strip_html_tags_in_row 同口径，
+    避免逐字切碎的高亮标签把连续词元打散、拉低相关度档位与标题贴合度。
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ from typing import Any
 
 __all__ = [
     "SORT_CHOICES", "RELEVANCE_TIERS", "ACCOUNT_TIERS",
-    "query_terms", "relevance_band", "relevance_tier", "title_gap",
+    "query_terms", "strip_html_tags", "relevance_band", "relevance_tier", "title_gap",
     "account_tier", "rank_rows", "exact_hits",
     "dedup_title_date", "truncation_loss", "apply_rank_and_limit",
 ]
@@ -50,12 +52,26 @@ _ACCOUNT_MEDIA = (
     "中国财经报", "法制日报", "中国税务杂志", "税务研究",
 )
 _WS_RE = re.compile(r"\s+")
+_HTML_TAG_RE = re.compile(r"<[^>]*>")
 _TITLE_GENERIC = ("中华人民共和国",)
 
 
 def query_terms(keyword: str) -> list[str]:
-    """检索词元切分：空白分词，与 scripts.fetch.query_terms 口径一致。"""
+    """检索词元切分：空白分词，服务于本地相关性打分。
+
+    与 scripts.fetch.query_terms（召回用）口径刻意不同：召回层会把中文无空格
+    整串按税种名拆成可查词（如「消费税征收环节」→ 消费税 + 征收环节），
+    打分层保持空白切分以对齐标题实际形态；整串标题（如法规全名）按原串算全命中。
+    """
     return [t for t in _WS_RE.split(str(keyword or "").strip()) if t]
+
+
+def strip_html_tags(value: str) -> str:
+    """剥除站点高亮标签（如「<span>增</span><span>值</span><span>税</span>」），只剥标签不剥内容。
+
+    与 scripts.aggregate.aggregator.strip_html_tags_in_row 同口径；源内相关度打分只剥不改写行，
+    否则逐字切碎的高亮标签会把连续检索词打散，相关度档位/贴合度被低估、相关法被无关法反超。"""
+    return _HTML_TAG_RE.sub("", str(value or ""))
 
 
 def _field_text(row: dict) -> str:
@@ -66,11 +82,11 @@ def _field_text(row: dict) -> str:
             parts.append(" ".join(map(str, v)))
         elif v:
             parts.append(str(v))
-    return " ".join(parts).lower()
+    return strip_html_tags(" ".join(parts)).lower()
 
 
 def _title_lower(row: dict) -> str:
-    return str(row.get("title") or "").lower()
+    return strip_html_tags(str(row.get("title") or "")).lower()
 
 
 def relevance_band(row: dict, terms: list[str] | None = None, keyword: str = "") -> int:

@@ -101,12 +101,13 @@ def test_main_opens_app_window_and_stops_service_on_close(monkeypatch):
         def __init__(self, config):
             self.config = config
             self.should_exit = False
+            self.started = False
 
         def run(self):
             calls.append(("server_start",))
+            self.started = True
 
     monkeypatch.setattr(M.uvicorn, "Server", FakeServer)
-    monkeypatch.setattr(M, "_wait_port", lambda host, port, timeout=15: True)
 
     def open_window(url, port, server, title="税法依据实时检索"):
         calls.append(("window", url, port, title))
@@ -121,3 +122,31 @@ def test_main_opens_app_window_and_stops_service_on_close(monkeypatch):
     assert calls[1][0] == "window"
     assert "127.0.0.1:8765" in calls[1][1]
     assert state["server"].should_exit is True
+
+
+def test_main_does_not_open_window_when_its_server_fails_to_bind(monkeypatch):
+    """另一个实例占着端口时，不把对方的监听误判成本实例已就绪。"""
+    from web import main as M
+
+    class FailedServer:
+        def __init__(self, config):
+            self.config = config
+            self.should_exit = False
+            self.started = False
+
+        def run(self):
+            return
+
+    monkeypatch.setattr(M.uvicorn, "Server", FailedServer)
+    monkeypatch.setattr(
+        M, "_open_desktop_window",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("不应创建白屏窗口")),
+    )
+    monkeypatch.setattr(sys, "argv", ["main.py"])
+    monkeypatch.delenv("SERVER_ONLY", raising=False)
+    try:
+        M.main()
+    except SystemExit as exc:
+        assert exc.code == 1
+    else:
+        raise AssertionError("服务启动失败时应退出")

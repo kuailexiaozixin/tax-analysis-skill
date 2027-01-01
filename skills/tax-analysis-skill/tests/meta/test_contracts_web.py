@@ -26,9 +26,13 @@ def test_mutation_edge_browser_is_caught():
 
 
 
-def test_mutation_removing_no_sandbox_is_caught():
+def test_mutation_adding_no_sandbox_is_caught():
+    """沙箱降级必须由运行态判据驱动：删掉判据或闸门任一处都应被契约拦下。"""
     src = (ROOT / "scripts" / "shell.py").read_text(encoding="utf-8")
-    assert K.check_shell_red_lines(src.replace("--no-sandbox", "--disable-features=X"))
+    assert K.check_shell_red_lines(src) == []
+    assert K.check_shell_red_lines(
+        src.replace("_renderer_blocked", "_unused_probe").replace("--no-sandbox", "--no-sandbox"))
+    assert K.check_shell_red_lines(src.replace("TAX_WEBVIEW_NO_SANDBOX", "UNUSED_ENV"))
 
 
 
@@ -165,10 +169,11 @@ def test_no_artificial_result_limit():
 
 
 
-def test_launcher_bat_runs_headless_pythonw():
-    """启动.bat 以无控制台方式派发，取数全程静默不弹窗。"""
+def test_launcher_bat_keeps_console_for_diagnostics():
+    """启动.bat 直接运行 python.exe：pythonw /B 会让启动失败静默闪退且无异常输出。"""
     raw = (ROOT / "web" / "启动.bat").read_bytes()
+    assert raw.count(b"\n") == raw.count(b"\r\n"), "批处理须保持 CRLF"
     txt = raw.decode("ascii")
-    assert "pythonw" in txt
-    assert 'start "" /B' in txt
-    assert "python \"%~dp0launcher.py\"" not in txt
+    assert "pythonw" not in txt
+    assert 'start "" /B' not in txt
+    assert '"%~dp0.venv\\Scripts\\python.exe" "%~dp0launcher.py"' in txt

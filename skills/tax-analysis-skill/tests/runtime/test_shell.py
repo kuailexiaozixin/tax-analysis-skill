@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """9333 CDP 壳契约：必须是 pywebview 独立应用，严禁启动 Edge 浏览器。"""
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -19,29 +20,86 @@ def test_shell_never_launches_edge_browser():
     assert not hasattr(shell, "build_edge_cmd")
 
 
-def test_webview_args_enable_page_level_cdp():
-    """本机 WebView2 159 条件注入 --no-sandbox；CDP origin 收敛到固定本地 origin。"""
-    env = shell.webview_env(9333)
-    args = env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
-    assert "--remote-debugging-port=9333" in args
-    assert "--no-sandbox" in args
-    assert "--remote-allow-origins=http://127.0.0.1" in args
+def test_webview_args_keep_cdp_origin_narrow_and_port_single_sourced():
+    """端口由 pywebview setting 注入；环境参数只收敛 origin，默认不关闭沙箱。"""
+    args = shell.webview_env()["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+    assert args == "--remote-allow-origins=http://127.0.0.1"
+    assert "--remote-debugging-port" not in args
     assert "--remote-allow-origins=*" not in args
+    assert "--no-sandbox" not in args
 
 
-def test_no_sandbox_is_conditional_not_unconditional(monkeypatch):
-    """--no-sandbox 属安全降级：仅命中已知缺陷主版本或显式开关时注入。"""
-    monkeypatch.setattr(shell, "_webview2_runtime_major", lambda: 159)
+def test_sandbox_fallback_triggered_only_by_runtime_probe(monkeypatch):
+    """沙箱降级只由运行态判据决定：CDP 目标已建但 pid 全为空才判阻断。"""
+    monkeypatch.setattr(shell, "_webview2_targets",
+                        lambda port, timeout=2.0: [{"type": "page", "pid": 0, "url": ""}])
+    assert shell._renderer_blocked(9333) is True
+    monkeypatch.setattr(shell, "_webview2_targets",
+                        lambda port, timeout=2.0: [{"type": "page", "pid": 123, "url": "http://x/"}])
+    assert shell._renderer_blocked(9333) is False
+    monkeypatch.setattr(shell, "_webview2_targets", lambda port, timeout=2.0: [])
+    assert shell._renderer_blocked(9333) is False, "无目标不构成阻断证据"
+
+
+def test_webview_env_no_sandbox_is_explicit_param_only():
+    """--no-sandbox 仅由显式参数注入；默认构造不含任何沙箱降级。"""
+    assert shell.webview_env()["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] == (
+        "--remote-allow-origins=http://127.0.0.1")
+    assert shell.webview_env(no_sandbox=True)["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] == (
+        "--remote-allow-origins=http://127.0.0.1 --no-sandbox")
+
+
+def test_sandbox_blocked_memory_round_trip(monkeypatch, tmp_path):
+    """判定结果落盘记忆：落记→读到 True；解除后删除→读到 False。"""
+    monkeypatch.setenv("TAX_WEBVIEW_DATA_DIR", str(tmp_path))
+    shell.remember_sandbox_blocked(False)
+    assert shell.sandbox_blocked_cached() is False
+    shell.remember_sandbox_blocked(True)
+    assert shell.sandbox_blocked_cached() is True
+    shell.remember_sandbox_blocked(False)
+    assert shell.sandbox_blocked_cached() is False
+
+
+def test_watch_renderer_records_verdict_and_exits_when_blocked(monkeypatch, tmp_path):
+    """有界轮询取代盲等：目标出现后按 renderer 归属判定；阻断→记账+77；正常→清记忆。"""
+    monkeypatch.setenv("TAX_WEBVIEW_DATA_DIR", str(tmp_path))
     monkeypatch.delenv("TAX_WEBVIEW_NO_SANDBOX", raising=False)
-    assert "--no-sandbox" in shell.webview_env(9333)["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+    monkeypatch.setattr(shell, "_webview2_targets",
+                        lambda port, timeout=2.0: [{"type": "page", "pid": 0, "url": ""}])
+    monkeypatch.setattr(shell, "_renderer_blocked", lambda port=9333: True)
+    monkeypatch.setattr(shell.os, "_exit", lambda code: (_ for _ in ()).throw(SystemExit(code)))
 
-    monkeypatch.setattr(shell, "_webview2_runtime_major", lambda: 160)
-    assert "--no-sandbox" not in shell.webview_env(9333)["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+    with pytest.raises(SystemExit) as e:
+        shell._watch_renderer(None, 9333, deadline=0, settle=0)
+    assert e.value.code == 77
+    assert shell.sandbox_blocked_cached() is True
 
-    monkeypatch.setenv("TAX_WEBVIEW_NO_SANDBOX", "0")
-    assert "--no-sandbox" not in shell.webview_env(9333)["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+    # 已降级进程不得再退出重跑（防死循环）
     monkeypatch.setenv("TAX_WEBVIEW_NO_SANDBOX", "1")
-    assert "--no-sandbox" in shell.webview_env(9333)["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"]
+    shell._watch_renderer(None, 9333, deadline=0, settle=0)
+    assert shell.sandbox_blocked_cached() is True
+
+    # 判定正常：清除记忆且不退出
+    monkeypatch.delenv("TAX_WEBVIEW_NO_SANDBOX", raising=False)
+    monkeypatch.setattr(shell, "_renderer_blocked", lambda port=9333: False)
+    monkeypatch.setattr(shell, "_webview2_targets",
+                        lambda port, timeout=2.0: [{"type": "page", "pid": 123, "url": "http://x/"}])
+    shell._watch_renderer(None, 9333, deadline=0, settle=0)
+    assert shell.sandbox_blocked_cached() is False
+
+
+def test_watch_renderer_inconclusive_leaves_memory_untouched(monkeypatch, tmp_path):
+    """截止时间内始终无 CDP 目标：无证据不下结论，不改动既有记忆。"""
+    monkeypatch.setenv("TAX_WEBVIEW_DATA_DIR", str(tmp_path))
+    shell.remember_sandbox_blocked(True)
+    monkeypatch.setattr(shell, "_webview2_targets", lambda port, timeout=2.0: [])
+    monkeypatch.setattr(shell.time, "sleep", lambda s: None)
+    shell._watch_renderer(None, 9333, deadline=0.05, settle=0)
+    assert shell.sandbox_blocked_cached() is True, "无证据不得清除既有阻断记忆"
+
+    shell.remember_sandbox_blocked(False)
+    shell._watch_renderer(None, 9333, deadline=0.05, settle=0)
+    assert shell.sandbox_blocked_cached() is False, "无证据也不得凭空落记阻断"
 
 
 def test_main_accepts_explicit_params_without_argv_hack(monkeypatch):
@@ -58,6 +116,23 @@ def test_main_accepts_explicit_params_without_argv_hack(monkeypatch):
     assert shell.main(url="http://127.0.0.1:8765", port=9334, title="自定标题", visible=True) == 0
     assert calls == [("自定标题", "http://127.0.0.1:8765", False)]
     assert webview.settings["REMOTE_DEBUGGING_PORT"] == 9334
+
+
+def test_main_window_registered_first_before_precreate(monkeypatch):
+    """白窗护栏：pywebview 以 windows[0] 为主窗口，原文预建窗只能排在主窗口之后。"""
+    order = []
+    monkeypatch.setattr(shell, "_reusable_shell", lambda port: (False, "端口空闲"))
+    monkeypatch.setattr(shell, "_port_in_use", lambda port: False)
+    monkeypatch.setattr(sys, "argv", ["pytest"])
+
+    import webview
+    monkeypatch.setattr(webview, "create_window",
+                       lambda *a, **k: order.append(("create_window", a[1])) or object())
+    monkeypatch.setattr(webview, "start", lambda **kw: None)
+
+    api = type("Api", (), {"precreate_window": lambda self: order.append(("precreate", None))})()
+    assert shell.main(api=api, url="http://127.0.0.1:8765", port=9334, visible=True) == 0
+    assert [x[0] for x in order].index("create_window") < [x[0] for x in order].index("precreate")
 
 
 def test_storage_path_defaults_to_localappdata(monkeypatch, tmp_path):

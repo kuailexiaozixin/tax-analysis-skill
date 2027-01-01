@@ -713,6 +713,8 @@ def test_wechat_finalize_and_search_dispatch(monkeypatch):
     r = wechat._search("增值税", 3, "sogou", "1w", "relevance")
     assert r["_final"] == ("增值税", 3, "1w", "relevance")
 
+    monkeypatch.setattr(wechat, "_search_yuanbao_http",
+                        lambda kw: {"mode": "search", "channel": "yuanbao", "rows": [], "total": 0})
     monkeypatch.setattr(wechat, "_search_yuanbao",
                         lambda kw, n=0, cooldown=True: {"mode": "search", "channel": "yuanbao",
                                                         "rows": [{"title": "y"}], "total": 1})
@@ -720,14 +722,14 @@ def test_wechat_finalize_and_search_dispatch(monkeypatch):
     auto = wechat._search("增值税", 2, "auto")
     assert auto["channel"] == "sogou"
 
-    # 搜狗空 → 元宝兜底
+    # 元宝 HTTP 空 + 搜狗空 → CDP 元宝兜底
     monkeypatch.setattr(wechat, "_search_sogou", lambda kw, wait_ms=0: {"rows": [], "channel": "sogou"})
     monkeypatch.setattr(wechat, "_search_yuanbao",
                         lambda kw, n=0, cooldown=True: {"rows": [{"title": "y"}], "shortCircuit": True})
     fb = wechat._search("增值税", 2, "auto")
-    assert fb["fallback_from"] == "sogou" and "元宝通道短接" in fb["diagnosis"]
+    assert fb["fallback_from"] == "yuanbao_http+sogou" and "元宝通道短接" in fb["diagnosis"]
 
-    # 两路均空 → 默认诊断
+    # 三路均空 → 默认诊断
     monkeypatch.setattr(wechat, "_search_yuanbao", lambda kw, n=0, cooldown=True: {"rows": []})
     none = wechat._search("增值税", 2, "auto")
-    assert none["diagnosis"] == "搜狗与元宝本轮均无有效卡片"
+    assert none["diagnosis"] == "元宝与搜狗本轮均无有效卡片"

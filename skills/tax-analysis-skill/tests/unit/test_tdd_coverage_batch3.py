@@ -219,7 +219,7 @@ def test_fast_http_fetch_source_and_run_http(monkeypatch):
 
     monkeypatch.setattr(fh, "_flk", boom)
     assert fh.fetch_source("kw", "flk", {}) == {}
-    assert ("flk", "http_error", 8.0) in blocked
+    assert ("flk", "http_error", fh._TRANSIENT_COOLDOWN) in blocked
 
 
 def test_fast_http_read_paths(monkeypatch):
@@ -272,11 +272,12 @@ def test_fast_http_read_paths(monkeypatch):
 
 def test_fast_http_fetch_law(monkeypatch):
     monkeypatch.setattr(fh, "_run_http", lambda fn, kw, f=None, site="": (
-        ([{"url": "u1"}], "chinatax") if fn is fh._chinatax
+        ([{"url": "u1", "title": "中华人民共和国增值税法"}], "chinatax") if fn is fh._chinatax
         else ([], "flk") if fn is fh._flk
         else (_ for _ in ()).throw(RuntimeError("boom"))))
     out = fh.fetch_law("增值税", {})
-    assert list(out) == ["chinatax"] and out["chinatax"][0]["url"] == "u1"
+    # flk 应答 0 条占位空组；ctaxnews 请求异常不占位（仍属未取到）
+    assert list(out) == ["chinatax", "flk"] and out["chinatax"][0]["url"] == "u1"
 
 
 # ============================================================================

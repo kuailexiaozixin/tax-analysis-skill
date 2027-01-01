@@ -10,6 +10,8 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 from scripts.core._common import SOURCES as _SOURCES # noqa: E402
 from scripts.core.ranking import SORT_CHOICES as _RANKING_SORT_CHOICES # noqa: E402
+from scripts.core.tax_types import TAX_TYPES as _TAX_TYPES # noqa: E402
+from search_source.chinatax import wantcheck_spec as _WC # noqa: E402
 
 # 排序选项：本地排序键单一来源于 scripts.core.ranking.SORT_CHOICES（当前仅 relevance）；
 # ctaxnews 额外暴露官方支持的“发布日期降序”（date，透传官方 &sort=date）。
@@ -27,6 +29,8 @@ TOOL_LABELS = {
     "qinvoice": "发票查验",
     "qrefund": "出口退税率查询",
     "qetax": "电子税务局公众查询",
+    **{f"wc_{s['key']}": s["name"] for s in _WC.SERVICES
+       if s["key"] in ("tax_agent", "credit_a", "major_violation", "cit_filing", "exemption_codes")},
 }
 
 ALL_LABELS = {**SOURCE_LABELS, **TOOL_LABELS}
@@ -122,10 +126,26 @@ TOOLS = {
     },
 }
 
-QUICK_TAX_TYPES = (
-    "增值税", "企业所得税", "个人所得税", "消费税",
-    "关税", "印花税", "房产税", "土地增值税",
-)
+# 「我要查」业务工具：标签/描述单一来源于 wantcheck_spec，字段白名单在此一处登记
+_WANTCHECK_FIELDS = {
+    key: [{"name": name, "label": label, "flag": "--" + name, "max_len": 100}]
+    for key, name, label in (
+        ("tax_agent", "keyword", "机构名称关键词"),
+        ("credit_a", "region", "省份"),
+        ("major_violation", "region", "省份"),
+        ("cit_filing", "keyword", "事项关键词"),
+        ("exemption_codes", "keyword", "优惠/代码关键词"),
+    )
+}
+TOOLS.update({
+    f"wc_{key}": {"label": TOOL_LABELS[f"wc_{key}"], "desc": _WC.SERVICE_BY_KEY[key]["desc"],
+                  "mode": "wantcheck", "fields": fields}
+    for key, fields in _WANTCHECK_FIELDS.items()
+})
+
+# 快捷税种列全我国现行 18 个法定税种，单一权威为 scripts.core.tax_types.TAX_TYPES；
+# 「税收征管」「税收优惠」是主题分类而非税种，不入列。
+QUICK_TAX_TYPES = tuple(k for k in _TAX_TYPES if k not in ("税收征管", "税收优惠"))
 
 GUIDE_NATURES = (
     {"value": "data_point", "label": "业务数据（data_point）",

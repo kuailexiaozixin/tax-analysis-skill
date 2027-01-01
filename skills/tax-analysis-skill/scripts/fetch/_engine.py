@@ -134,11 +134,15 @@ def _ensure_pages():
     # worker：跨子进程复用同一个隐藏页；仅首次或崩溃时新建（避免反复弹窗瞬闪）
     if _worker is None or _worker.is_closed():
         _worker = None
+        # window.name 在同一标签页跨导航持久（HTML 标准），比注入全局变量更适合
+        # 跨子进程识别 worker：worker 导航到搜狗/元宝后仍可被准确定位。
+        _mark_js = "() => window.__tax_worker === 1 || window.name === '__tax_worker__'"
+        _set_js = "() => { window.__tax_worker = 1; window.name = '__tax_worker__'; }"
         for p in ctx.pages:
             if p is _anchor:
                 continue
             try:
-                if p.evaluate("() => window.__tax_worker === 1"):
+                if p.evaluate(_mark_js):
                     _worker = p
                     break
             except runtime_errors():
@@ -147,10 +151,10 @@ def _ensure_pages():
             before = visible_hwnds()
             _worker = ctx.new_page()
             hide_new(before)  # WebView2 新页会弹顶层窗口，立即隐藏以免干扰用户
-            try:
-                _worker.evaluate("() => { window.__tax_worker = 1; }")
-            except runtime_errors():
-                pass
+        try:
+            _worker.evaluate(_set_js)
+        except runtime_errors():
+            pass
     return _worker
 
 

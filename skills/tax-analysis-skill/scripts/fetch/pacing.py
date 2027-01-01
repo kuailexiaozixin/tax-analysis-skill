@@ -13,6 +13,8 @@ import time
 MIN_INTERVAL = {"flk": 0.6, "wechat": 1.5, "shui5": 0.3}
 # 命中风控后的默认冷却（秒）
 COOLDOWN = {"flk": 8.0, "shui5": 30.0, "wechat": 30.0}
+# 瞬时网络异常的统一短冷却（秒）：避免一次抖动封禁整源，供 HTTP 快通道与 Web 后台链共用
+TRANSIENT_COOLDOWN = 1.5
 # 挑战页/风控显式标记（只认真实上游字面，不做泛词误判）
 WAF_MARKS = {
     "flk": ("系统异常", "访问频繁", "challenge", "验证页面"),

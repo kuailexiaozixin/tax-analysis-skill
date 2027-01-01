@@ -14,9 +14,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.core.config import SOURCES # noqa: E402
+from scripts.core.config import Config, SOURCES # noqa: E402
 from scripts.core.normalize import canonical_status, norm_doc_num # noqa: E402
-from scripts.core.ranking import relevance_band # noqa: E402
+from scripts.core.ranking import relevance_band, strip_html_tags # noqa: E402
 from scripts.fetch.web_bridge import fetch # noqa: E402
 
 _PRIVATE_RE = re.compile(r"[\ue400-\ue4ff]")
@@ -109,24 +109,36 @@ def _merge_key(row: dict) -> list[str]:
 
 
 def merge_rows(rows: list[dict]) -> list[dict]:
-    """确定同文才并，保留最高权威层为主记录，provenance 记来源列表。"""
+    """确定同文才并，保留最高权威层为主记录；provenance 记来源列表与各源秩次 ranks（供融合排序）。
+
+    ranks 形如 {"chinatax": 2, "flk": 5}（1 起，源内位次），同文来自多源时逐源合并；
+    主记录被更高权威层替换时 provenance 原样继承，不丢秩次。"""
     merged: list[dict] = []
     by_key: dict[str, dict] = {}
     for row in rows:
         keys = _merge_key(row)
         hit = next((by_key[k] for k in keys if k in by_key), None)
+        prov_in = row.get("provenance") or {}
+        ranks_in = dict(prov_in.get("ranks") or {})
         if hit is None:
             new = dict(row)
-            new["provenance"] = {"sources": [row.get("source", "")]}
+            src = row.get("source", "")
+            prov: dict = {"sources": [src]}
+            if ranks_in:
+                prov["ranks"] = ranks_in
+            new["provenance"] = prov
             merged.append(new)
             for k in keys:
                 by_key[k] = new
         else:
-            srcs = hit["provenance"]["sources"]
+            prov = hit["provenance"]
+            srcs = prov["sources"]
             if row.get("source") not in srcs:
                 srcs.append(row.get("source", ""))
+            if ranks_in:
+                prov.setdefault("ranks", {}).update(ranks_in)
             if authority_rank(_row_tier(row)) > authority_rank(_row_tier(hit)):
-                keep = dict(hit["provenance"])
+                keep = dict(prov)
                 hit.clear()
                 hit.update(row)
                 hit["provenance"] = keep
@@ -232,7 +244,7 @@ def _common_rel(row: dict, terms: list[str]) -> int:
 
 def _title_gap(row: dict, terms: list[str]) -> int:
     """标题贴合度（小=更贴合）：剥除通用立法冠名与检索词元后的剩余字符数。"""
-    title = str(row.get("title") or "").replace("中华人民共和国", "")
+    title = strip_html_tags(str(row.get("title") or "")).replace("中华人民共和国", "")
     if not terms or not _all_terms_in(terms, title):
         return 999
     for t in sorted(terms, key=len, reverse=True):
@@ -245,14 +257,23 @@ def _flk_site(row: dict) -> int:
     return int(row.get("score") or 0) if str(row.get("source") or "") == "flk" else 0
 
 
-def sort_rows(rows: list[dict], keyword: str = "") -> list[dict]:
+def sort_rows(rows: list[dict], keyword: str = "", profile: str | None = None) -> list[dict]:
     """展示排序：五档相关性分层 → 同档内法规先于实务 → 贴合度/时效/层级/权威性 → 日期降序。
 
     相关性口径单一来源于 scripts.core.ranking.relevance_band（标题全词元 > 标题部分 >
     字段全词元 > 字段部分 > 未命中），与源内排序同源；法律法规只在与实务解读处于
     **同一相关性档位** 时优先，不允许相关性较低的法规压过相关性较高的实务解读。
     同档法规内：标题贴合度 → 现行有效 → 效力层级 → flk 站点分 → 日期降序；
-    同档实务内：权威层级 → 标题贴合度 → 日期降序。"""
+    同档实务内：权威层级 → 标题贴合度 → 日期降序。
+
+    profile 为 None 时取 Config.rank_profile()（TAX_RANK_PROFILE，缺省 guard_band：
+    相关度档仍第一维，同档内已废止件沉到现行／未标注件之后；设 legacy 可逐位回退旧行为）；
+    非 legacy 时委托 scripts.aggregate.rank_profile（融合/领域先验/护栏管道），
+    不改动入参行。"""
+    profile = profile or Config.rank_profile()
+    if profile != "legacy":
+        from scripts.aggregate.rank_profile import rank_with_profile
+        return rank_with_profile(rows, keyword, profile)
     terms = [t for t in _WS_RE.split(str(keyword or "").strip()) if t]
     def key(row):
         tier = str(row.get("authority_tier") or authority_for(row.get("source", "")))
@@ -287,16 +308,23 @@ def fetch_group(keyword: str, sources: list[str] | tuple[str, ...],
             fetch(src, "search", keyword, *extra, out=tmp, timeout=timeout)
             if Path(tmp).exists():
                 data = json.loads(Path(tmp).read_text(encoding="utf-8"))
+                status = data.get("status")
                 rows = data.get("rows")
                 if isinstance(rows, list) and rows:
-                    for row in rows:
+                    for idx, row in enumerate(rows):
                         if isinstance(row, dict):
                             row["source"] = row.get("source") or src
                             row["authority_tier"] = row.get("authority_tier") or authority_for(src)
                             strip_html_tags_in_row(row)
+                            row["provenance"] = {"sources": [src], "ranks": {src: idx + 1}}
                             all_rows.append(row)
                     ok_sources.append(src)
                     source_summary[src] = len(rows)
+                    continue
+                # 上游已应答确认 0 条：记入 ok 与 0 计数占位，来源标签不再静默消失
+                if status in ("empty_confirmed", "empty_confirm"):
+                    ok_sources.append(src)
+                    source_summary[src] = 0
                     continue
             failed_sources.append(src)
         except (OSError, ValueError, TimeoutError):

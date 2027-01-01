@@ -272,3 +272,20 @@ def test_winhide_non_windows_and_user32_diff(monkeypatch):
     assert wh.visible_hwnds() == {1, 2, 3}
     assert wh.hide_new({1, 2}) == 1
     assert calls == [(3, 0)]
+
+
+def test_ensure_pages_reuses_worker_by_window_name_after_navigation(monkeypatch):
+    """worker 导航到外站后 window.name 仍在，跨进程精确识别且不调用 new_page。"""
+    anchor = FakePage()
+    worker = FakePage()
+    anchor.evaluate = lambda js, *a: 0 if "window.name" in js else True
+    # 模拟 worker 已导航到外部站点：全局变量丢失，但 window.name 跨导航持久
+    worker.evaluate = lambda js, *a: 1 if "window.name" in js else True
+    ctx = type("Ctx", (), {"pages": [anchor, worker],
+                           "new_page": lambda self: (_ for _ in ()).throw(AssertionError("new_page 不该被调用"))})()
+    browser = type("Browser", (), {"contexts": [ctx]})()
+    monkeypatch.setattr(eng, "_connect", lambda timeout=20.0: browser)
+    monkeypatch.setattr(eng, "_anchor", None)
+    monkeypatch.setattr(eng, "_worker", None)
+    assert eng._ensure_pages() is worker
+    assert eng._anchor is anchor

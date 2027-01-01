@@ -275,21 +275,21 @@ def test_qinvoice_open_frequency_policy(monkeypatch):
 def test_qrefund_query_defaults_and_open(monkeypatch):
     seen = {}
 
-    def query_driver(cfg):
-        seen["cfg"] = cfg
-        return {"resultText": "退税率 0%" * 30}
+    def fetch_export_refund(code="", name="", page=0, pages=1):
+        seen["args"] = (code, name, page, pages)
+        return {"status": "ok", "rows": [{"商品名称": name, "商品编码": code}]}
 
     def open_driver(url, service):
         seen["open"] = service
         return {"status": "ok"}
 
-    monkeypatch.setattr(qcommon, "query_driver", query_driver)
+    monkeypatch.setattr(qrefund.wc, "fetch_export_refund", fetch_export_refund)
     monkeypatch.setattr(qcommon, "open_driver", open_driver)
     monkeypatch.setattr(qcommon, "emit", lambda *a, **kw: 0)
     monkeypatch.setattr(sys, "argv", ["qrefund.py", "query"])
     with pytest.raises(SystemExit) as exc:
         qrefund.main()
-    assert exc.value.code == 0 and seen["cfg"]["values"] == ["0101210010", "野马"]
+    assert exc.value.code == 0 and seen["args"] == ("0101210010", "野马", 0, 1)
     monkeypatch.setattr(sys, "argv", ["qrefund.py", "open"])
     with pytest.raises(SystemExit) as exc:
         qrefund.main()

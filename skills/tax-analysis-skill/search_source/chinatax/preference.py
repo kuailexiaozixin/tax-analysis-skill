@@ -20,6 +20,10 @@ from scripts.fetch import _engine as eng # noqa: E402
 
 COLUMN = "https://www.chinatax.gov.cn/chinatax/n810346/index.html"
 ANCHOR = "减免税政策代码目录"
+DIRECT_XLSX = (COLUMN.rsplit("/", 1)[0]
+               + "/c102373/c5252158/5252158/files/9f9d973672da48c7b9d062ed3415906c.xlsx")
+_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 _RE_DOC = re.compile(
     r"([\u4e00-\u9fa5]{2,12}〔\d{4}〕\d+号|[\u4e00-\u9fa5]{2,12}\[\d{4}\]\d+号|"
@@ -123,18 +127,55 @@ def parse_xlsx(data: bytes) -> list[dict]:
 
 
 def _locate_xlsx() -> str:
-    """在栏目页定位目录 xlsx 直链（锚文字 + 落尾 xlsx）。"""
-    eng.navigate(COLUMN, wait_ms=800)
-    html = eng.evaluate("async () => (await fetch(location.href,{credentials:'same-origin'})).text()") or ""
-    for m in _RE_ANCHOR_XLSX.finditer(html):
-        href, inner = m.group(1), re.sub(r"<[^>]+>", "", m.group(2))
-        if ANCHOR in inner.replace(" ", "").replace("\n", "") and href.lower().endswith((".xlsx", ".xls")):
-            return urllib.parse.urljoin(COLUMN, href)
-    for m in _RE_ANY_XLSX.finditer(html):
-        href = m.group(1)
-        if "c102373" in href or "减免税" in urllib.parse.unquote(href):
-            return urllib.parse.urljoin(COLUMN, href)
-    return ""
+    """优先纯 HTTP 从栏目页定位目录 xlsx 直链；失败时回退 CDP 与登记直链。"""
+    import requests
+    try:
+        r = requests.get(COLUMN, headers={"User-Agent": _UA}, timeout=15)
+        r.raise_for_status()
+        html = r.text
+    except requests.RequestException:
+        html = ""
+    if html:
+        for m in _RE_ANCHOR_XLSX.finditer(html):
+            href, inner = m.group(1), re.sub(r"<[^>]+>", "", m.group(2))
+            if ANCHOR in inner.replace(" ", "").replace("\n", "") and href.lower().endswith((".xlsx", ".xls")):
+                return urllib.parse.urljoin(COLUMN, href)
+        for m in _RE_ANY_XLSX.finditer(html):
+            href = m.group(1)
+            if "c102373" in href or "减免税" in urllib.parse.unquote(href):
+                return urllib.parse.urljoin(COLUMN, href)
+        return DIRECT_XLSX
+    try:
+        eng.navigate(COLUMN, wait_ms=800)
+        html = eng.evaluate("async () => (await fetch(location.href,{credentials:'same-origin'})).text()") or ""
+        for m in _RE_ANCHOR_XLSX.finditer(html):
+            href, inner = m.group(1), re.sub(r"<[^>]+>", "", m.group(2))
+            if ANCHOR in inner.replace(" ", "").replace("\n", "") and href.lower().endswith((".xlsx", ".xls")):
+                return urllib.parse.urljoin(COLUMN, href)
+        for m in _RE_ANY_XLSX.finditer(html):
+            href = m.group(1)
+            if "c102373" in href or "减免税" in urllib.parse.unquote(href):
+                return urllib.parse.urljoin(COLUMN, href)
+    except Exception:
+        pass
+    return DIRECT_XLSX
+
+
+def _download_xlsx(url: str) -> bytes:
+    """HTTP 优先取回 xlsx 字节，失败时回退同源页内 fetch。"""
+    import requests
+    try:
+        r = requests.get(url, headers={"User-Agent": _UA}, timeout=20)
+        r.raise_for_status()
+        if r.content[:2] == b"PK":
+            return r.content
+    except requests.RequestException:
+        pass
+    b64 = eng.evaluate(
+        "async u => { const r=await fetch(u,{credentials:'same-origin'}); if(!r.ok) return '';"
+        " const b=new Uint8Array(await r.arrayBuffer()); let s='';"
+        " for(let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); }", url)
+    return base64.b64decode(b64) if b64 else b""
 
 
 def fetch_preference(keyword: str = "", code: str = "", type_: str = "",
@@ -143,13 +184,10 @@ def fetch_preference(keyword: str = "", code: str = "", type_: str = "",
     url = _locate_xlsx()
     if not url:
         return {"status": "upstream_bug", "diagnosis": "未能在总局栏目页定位减免税政策代码目录 xlsx", "rows": []}
-    b64 = eng.evaluate(
-        "async u => { const r=await fetch(u,{credentials:'same-origin'}); if(!r.ok) return '';"
-        " const b=new Uint8Array(await r.arrayBuffer()); let s='';"
-        " for(let i=0;i<b.length;i++) s+=String.fromCharCode(b[i]); return btoa(s); }", url)
-    if not b64:
+    raw = _download_xlsx(url)
+    if not raw:
         return {"status": "network_error", "diagnosis": "目录 xlsx 下载失败", "rows": []}
-    rows = parse_xlsx(base64.b64decode(b64))
+    rows = parse_xlsx(raw)
     if code:
         rows = [r for r in rows if r["代码"] == code]
     if type_:

@@ -69,3 +69,13 @@ def test_tool_form_has_no_input_named_name():
     html = make_client().get("/").text
     assert 'name="name"' not in html, "#tool-form 存在 name=name 的 input，会触发 htmx 4 表单序列化缺陷"
     assert 'hx-include="#tool-form"' not in html, "直接 include form 元素会被 htmx 4 序列化成 undefined 脏字段"
+
+
+def test_quick_tax_types_cover_all_statutory_taxes():
+    """快捷税种列全我国 18 个法定税种；单一权威为 scripts.core.tax_types.TAX_TYPES。
+
+    「税收征管」「税收优惠」是主题分类而非税种，不入快捷税种。"""
+    from scripts.core.tax_types import TAX_TYPES
+    assert C.QUICK_TAX_TYPES == tuple(
+        k for k in TAX_TYPES if k not in ("税收征管", "税收优惠"))
+    assert len(C.QUICK_TAX_TYPES) == 18

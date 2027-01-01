@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """法律法规核心源纯 HTTP 快速通道：零壳、零子进程、零 CDP，并发亚秒级返回。
 
-仅用已声明的 requests 依赖；单源在 1.5 s 预算内完成最多 2 次尝试（重试不叠乘超时），
-失败时调用方回退既有 CDP 子进程链路。
+仅用已声明的 requests 依赖；单源在 3.0 s 总预算内完成最多 2 次尝试（重试不叠乘超时），
+失败标签另以 2.0 s 预算并行重试一次；失败时调用方回退既有 CDP 子进程链路。
 """
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ from scripts.fetch import pacing as PC
 from scripts.fetch import query_terms as QT
 from scripts.core.config import SOURCES as _SOURCES
 from scripts.core.normalize import strip_search_tags
+from scripts.core.tax_types import resolve_tax_type
+
+# 进程内纯 HTTP 快通道源清单：由源注册表单一派生，供 Web 层与单源重试共用
+FAST_HTTP_SOURCES = tuple(k for k, v in _SOURCES.items() if v.fast_http)
 from search_source.chinatax.rows import parse_chinatax_row
 from search_source.ctaxnews.rows import parse_ctaxnews_row
 from search_source.flk.rows import FLK_STATUS_CODE, parse_flk_row
@@ -39,9 +43,17 @@ MOF_CHANNELS = {"税政司": "231440", "关税司": "230825"}
 _MOF_LINK = re.compile(r'<a[^>]+href=["\']([^"\']+/t\d{8}_\d+\.htm)["\'][^>]*>(.*?)</a>', re.S | re.I)
 _MOF_BLOCK = re.compile(r'/(guanyuwomen|jigoushezhi|about|english|jgsz)/', re.I)
 _HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
-_TIMEOUT = 1.5
-_TRY_TIMEOUT = 0.9
+# 冷启动实测 chinatax 单标签 TLS+首响可达 1.03 s；单次尝试 0.9 s 会把健康请求误判为失败，
+# 故放宽到 1.5 s/次、总预算 3.0 s（仍保持「总预算内最多 2 次尝试，不叠乘超时」）。
+_TIMEOUT = 3.0
+_TRY_TIMEOUT = 1.5
 _MOF_TIMEOUT = 10.0
+# chinatax 标签级失败的重试预算（秒）：与首轮分离，失败标签以新预算并行重试一次
+_RETRY_BUDGET = 2.0
+# 母法保底补取预算（秒）：聚合结果缺失税种母法时，按母法标题定向补取 chinatax「法律」标签与 flk
+_RESCUE_BUDGET = 2.0
+# 瞬时网络异常只做短冷却；命中真实风控（429/WAF 字面）才用长冷却，避免一次抖动封禁整源
+_TRANSIENT_COOLDOWN = PC.TRANSIENT_COOLDOWN
 
 
 def _request(method: str, url: str, *, params=None, json=None, headers=None,
@@ -92,29 +104,49 @@ def _params_for_chinatax(keyword: str, label: str, f: dict) -> dict:
     return p
 
 
-def _chinatax(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
-    f = filters or {}
-    deadline = time.monotonic() + _TIMEOUT
+def _chinatax_labels(keyword: str, labels, filters: dict | None = None,
+                     budget: float = _TIMEOUT) -> list[dict]:
+    """并发抓取 chinatax 指定标签；失败标签以新预算并行重试一次，仍失败丢弃该标签。
 
-    def one(label: str) -> list[dict]:
+    标签级失败与空结果严格区分：空结果（上游确实 0 条）不触发重试；
+    请求异常（超时/网络/解析）才重试。仍失败的标签由母法保底兜住，
+    避免如「法律」标签整批丢失导致《增值税法》从首屏消失、实施条例顶到第一位。
+    """
+    f = filters or {}
+    labels = list(labels)
+
+    def one(label: str, deadline: float) -> tuple[list[dict], bool]:
         try:
             j = _request_json("GET", FAST_LAW_SOURCES["chinatax"],
                               params=_params_for_chinatax(keyword, label, f),
                               headers=_HEADERS, deadline=deadline)
             sa = j.get("searchResultAll") or {}
-            return [parse_chinatax_row(x, label) for x in (sa.get("searchTotal") or [])]
+            return [parse_chinatax_row(x, label) for x in (sa.get("searchTotal") or [])], True
         except (requests.RequestException, ValueError, RuntimeError, TimeoutError, KeyError):
-            return []
+            return [], False
 
+    dl1 = time.monotonic() + budget
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(labels))) as pool:
+        pairs = list(pool.map(lambda lb: one(lb, dl1), labels))
+    retry_idx = [i for i, (_rows, ok) in enumerate(pairs) if not ok]
+    if retry_idx:
+        dl2 = time.monotonic() + _RETRY_BUDGET
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(retry_idx))) as pool:
+            for i, (rows2, ok2) in zip(retry_idx, pool.map(lambda i: one(labels[i], dl2), retry_idx)):
+                if ok2:
+                    pairs[i] = (rows2, True)
     rows, seen = [], set()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(CHINATAX_LABELS)) as pool:
-        for part in pool.map(one, CHINATAX_LABELS):
-            for row in part:
-                key = row.get("uid") or row.get("url")
-                if row.get("url") and key and key not in seen:
-                    seen.add(key)
-                    rows.append(row)
-    return rows, "chinatax"
+    for part, _ok in pairs:
+        for row in part:
+            key = row.get("uid") or row.get("url")
+            if row.get("url") and key and key not in seen:
+                seen.add(key)
+                rows.append(row)
+    return rows
+
+
+def _chinatax(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
+    return _chinatax_labels(keyword, CHINATAX_LABELS, filters), "chinatax"
 
 
 def _flk_body(keyword: str, filters: dict | None = None) -> dict:
@@ -149,6 +181,34 @@ def _ctaxnews(keyword: str, filters: dict | None = None) -> tuple[list[dict], st
         seen.add(row["url"])
         rows.append(row)
     return rows, "ctaxnews"
+
+
+def _wechat(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
+    """微信公众号纯 HTTP 通道（元宝垂直档），零 CDP 壳、零子进程。
+
+    复用 wechat/fetch.py 的正式入口 search_yuanbao_http 与 finalize_search，
+    保证 Web 进程内直取与 CLI 取数完全同口径；子进程偶发 rc=5 不再导致「未取到」。
+    """
+    from search_source.wechat import fetch as WF
+    data = WF.search_yuanbao_http(keyword)
+    if not data.get("rows") or data.get("shortCircuit"):
+        # 元宝存在间歇频控短接窗口：短延迟重发一次，避免偶发 0 卡推给用户「未取到」
+        time.sleep(WF.YUANBAO_MIN_INTERVAL_SEC)
+        retry = WF.search_yuanbao_http(keyword)
+        if retry.get("rows"):
+            data = retry
+    if not data.get("rows"):
+        return [], "wechat"
+    f = filters or {}
+    final = WF.finalize_search(data, keyword, 0,
+                               str(f.get("time_filter") or ""),
+                               str(f.get("sort") or "relevance"))
+    rows = []
+    for row in (final.get("rows") or []):
+        if isinstance(row, dict):
+            row["source"] = "wechat"
+            rows.append(row)
+    return rows, "wechat"
 
 
 def _mof(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
@@ -186,21 +246,29 @@ def _run_http(fn, keyword: str, filters: dict | None = None,
               site: str = "") -> tuple[list[dict], str]:
     """单源查询：内存态节流/冷却 → 整串 0 命中时逐词补查并按共现过滤。"""
     if site and not PC.acquire(site):
-        return [], site
+        # 节流未放行是「本轮没发出请求」，不是「上游明确 0 条」；如实上抛供上层短等待重试
+        raise RuntimeError(f"{site}: throttled")
     try:
         rows, src = fn(keyword, filters)
         return QT.term_fallback(rows, keyword, lambda t: fn(t, filters)[0]), src
     except (requests.RequestException, ValueError, RuntimeError, TimeoutError):
         if site:
-            PC.mark_blocked(site, "http_error", 8.0)
+            # 瞬时抖动只短冷却，避免一次失败把后续 8 秒内所有检索的该源全抹掉
+            PC.mark_blocked(site, "http_error", _TRANSIENT_COOLDOWN)
         raise
+
+
+# 纯 HTTP 取数函数名表：成员资格由 FAST_HTTP_SOURCES（SOURCES 单一来源）过滤；
+# 按名解析以便 monkeypatch 与局部替换生效（不静态绑定函数对象）
+_HTTP_SEARCH_FNS = {k: "_" + k for k in FAST_HTTP_SOURCES}
 
 
 def fetch_source(keyword: str, source: str, filters: dict | None = None) -> dict[str, list[dict]]:
     """纯 HTTP 单源统一入口，供首屏、后台与单源重试共用。"""
-    fn = {"chinatax": _chinatax, "flk": _flk, "ctaxnews": _ctaxnews, "mof": _mof}.get(source)
-    if fn is None:
+    fn_name = _HTTP_SEARCH_FNS.get(source)
+    if fn_name is None:
         return {}
+    fn = globals()[fn_name]
     if source == "flk" and PC.cooldown_left("flk") > 0:
         return {}
     try:
@@ -269,17 +337,143 @@ def fetch_read(source: str, url: str) -> str:
         return ""
 
 
-def fetch_law(keyword: str, filters: dict | None = None) -> dict[str, list[dict]]:
-    """首屏并发取 chinatax/flk/ctaxnews 三源；单源失败或超时不阻塞，上界 1.5 s。"""
+def _fetch_law_one(fn, keyword: str, filters: dict | None, src: str):
+    """单源取数三态：flk 冷却/节流未放行返回 "skipped"；请求异常返回 "error"；空结果返回 []。"""
+    if src == "flk" and PC.cooldown_left("flk") > 0:
+        return "skipped"
+    try:
+        rows, _ = _run_http(fn, keyword, filters, site=src)
+        return rows
+    except RuntimeError as exc:
+        return "skipped" if "throttled" in str(exc) else "error"
+    except (requests.RequestException, ValueError, KeyError, TimeoutError):
+        return "error"
+
+
+def _merge_groups(out: dict[str, list[dict]], failed: list[str],
+                  src: str, rows: list[dict] | None) -> None:
+    """按 uid/url 去重合并单源结果，并在该源有结果时从 failed 摘除。"""
+    if not rows:
+        return
+    merged = list(out.get(src) or [])
+    seen = {(r.get("uid") or r.get("url")) for r in merged}
+    for r in rows:
+        key = r.get("uid") or r.get("url")
+        if r.get("url") and key and key not in seen:
+            seen.add(key)
+            merged.append(r)
+    if merged:
+        out[src] = merged
+        if src in failed:
+            failed.remove(src)
+
+
+def _collect_law_result(out: dict[str, list[dict]], failed: list[str],
+                        src: str, res) -> None:
+    if isinstance(res, str):
+        if src not in failed:
+            failed.append(src)
+        return
+    _merge_groups(out, failed, src, res)
+    # 上游应答 0 条也占位空组：来源标签显示「0 条」而非静默消失，并从失败清单摘除
+    if not out.get(src):
+        out[src] = []
+        if src in failed:
+            failed.remove(src)
+
+
+def _fetch_law_groups(keyword: str, filters: dict | None = None
+                      ) -> tuple[dict[str, list[dict]], list[str]]:
+    """首屏并发取 chinatax/flk/ctaxnews 三源，返回 (命中分组, 真实失败源)。
+
+    失败源只含真实请求异常与 flk 节流/冷却跳过；上游明确 0 条不算失败。
+    瞬时失败自动做一轮短延迟重试（含短冷却等待），尽量在用户无感的情况下消除失败；
+    仅持续失败才上报给界面「未取到 · 重试该源」。
+    """
+    fns = (("chinatax", _chinatax), ("flk", _flk), ("ctaxnews", _ctaxnews))
     out: dict[str, list[dict]] = {}
+    failed: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        futs = [pool.submit(_run_http, fn, keyword, filters)
-                for fn in (_chinatax, _flk, _ctaxnews)]
-        for f in concurrent.futures.as_completed(futs):
-            try:
-                rows, src = f.result()
-                if rows:
-                    out[src] = rows
-            except (requests.RequestException, ValueError, KeyError, RuntimeError, TimeoutError):
-                continue
+        futs = {src: pool.submit(_fetch_law_one, fn, keyword, filters, src)
+                for src, fn in fns}
+        for src, fut in futs.items():
+            _collect_law_result(out, failed, src, fut.result())
+    if failed:
+        # 短冷却等待后自动补一轮：取最大短冷却只睡一次，吸收瞬时抖动/节流误伤
+        waits = [PC.cooldown_left(src) for src in failed]
+        short = [w for w in waits if 0 < w <= _TRANSIENT_COOLDOWN + 0.5]
+        if short:
+            time.sleep(max(short) + 0.05)
+        fn_map = dict(fns)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(failed)) as pool:
+            futs = {src: pool.submit(_fetch_law_one, fn_map[src], keyword, filters, src)
+                    for src in failed}
+            for src, fut in futs.items():
+                _collect_law_result(out, failed, src, fut.result())
+    return out, failed
+
+
+def _title_matches_parent(row: dict, parent: str) -> bool:
+    """母法标题精确匹配（剥高亮标签、去空白）：排除「中华人民共和国增值税法实施条例」这类包含母法全名的下位件。"""
+    title = re.sub(r"\s+", "", strip_search_tags(str(row.get("title") or "")))
+    return bool(title) and title == parent
+
+
+def _parent_law_present(groups: dict[str, list[dict]], parent: str) -> bool:
+    for rows in groups.values():
+        for row in rows:
+            if _title_matches_parent(row, parent):
+                return True
+    return False
+
+
+def _apply_parent_law_rescue(keyword: str, filters: dict | None, groups: dict[str, list[dict]],
+                             failed: list[str]) -> tuple[dict[str, list[dict]], list[str]]:
+    """母法保底：聚合结果缺失税种母法（如《中华人民共和国增值税法》）时，
+    按母法标题对 chinatax「法律」标签与 flk 并行定向补取一次，只保留标题精确等于
+    母法的行，防止下位件（实施条例/释义）混入；flk 冷却期内只补 chinatax 一路。"""
+    parent = re.sub(r"\s+", "", str((resolve_tax_type(keyword) or {}).get("parent_law") or ""))
+    if not parent or _parent_law_present(groups, parent):
+        return groups, failed
+
+    def law_part() -> list[dict]:
+        return [r for r in _chinatax_labels(parent, ("法律",), filters, budget=_RESCUE_BUDGET)
+                if _title_matches_parent(r, parent)]
+
+    def flk_part() -> list[dict]:
+        left = PC.cooldown_left("flk")
+        if 0 < left <= _TRANSIENT_COOLDOWN + 0.5:
+            time.sleep(left + 0.05)
+        if not PC.acquire("flk"):
+            return []
+        try:
+            rows, _ = _flk(parent, filters)
+        except (requests.RequestException, ValueError, KeyError, RuntimeError, TimeoutError):
+            return []
+        return [r for r in rows if _title_matches_parent(r, parent)]
+
+    rescue: dict[str, list[dict]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        for src, fut in (("chinatax", pool.submit(law_part)), ("flk", pool.submit(flk_part))):
+            rows = fut.result()
+            if rows:
+                rescue[src] = rows
+    out = {k: list(v) for k, v in groups.items()}
+    failed = list(failed)
+    for src, rows in rescue.items():
+        _merge_groups(out, failed, src, rows)
+    return out, failed
+
+
+def fetch_law_status(keyword: str, filters: dict | None = None
+                     ) -> tuple[dict[str, list[dict]], list[str]]:
+    """首屏并发取 chinatax/flk/ctaxnews 三源，返回 (命中分组, 真实失败源)；
+    聚合结果缺失税种母法时触发母法保底定向补取。"""
+    out, failed = _fetch_law_groups(keyword, filters)
+    return _apply_parent_law_rescue(keyword, filters, out, failed)
+
+
+def fetch_law(keyword: str, filters: dict | None = None) -> dict[str, list[dict]]:
+    """兼容旧契约（eval/单测）：与 fetch_law_status 共用同一取数与母法保底链路。"""
+    out, _failed = fetch_law_status(keyword, filters)
     return out

@@ -48,6 +48,17 @@ class Config:
     def bootstrap_cdp_port(cls) -> int:
         return int(os.environ.get("TAX_BOOTSTRAP_CDP_PORT") or cls.DEFAULT_BOOTSTRAP_CDP_PORT)
 
+    @classmethod
+    def rank_profile(cls) -> str:
+        """聚合排序 profile（后端开关，不暴露为界面控件）：TAX_RANK_PROFILE。
+
+        缺省 guard_band（相关度档第一维 + 同档内废止件沉底护栏，见
+        scripts/aggregate/rank_profile.py::RECOMMENDED_PROFILE）；设 TAX_RANK_PROFILE=legacy
+        可逐位回退到旧版排序；其余实验 profile 见 rank_profile.PROFILES。
+        非法值由 get_profile 报错，不做静默回退，避免灰度开关写错却以为已生效。
+        """
+        return (os.environ.get("TAX_RANK_PROFILE") or "").strip() or "guard_band"
+
 @dataclass(frozen=True)
 class SourceSpec:
     """单个源的静态描述：路径、权威层级、条数参数、页码基准与分组/能力属性。
@@ -65,6 +76,7 @@ class SourceSpec:
     cdp_background: bool = False       # 需 CDP 兜底后台取数
     official_interpretation: bool = False  # 列入官方解读白名单
     default_aggregate: bool = True     # 进入默认六源聚合
+    fast_http: bool = False            # 支持进程内纯 HTTP 快通道取数（零 CDP 壳）
 
     @property
     def script_dir(self) -> Path:
@@ -72,16 +84,17 @@ class SourceSpec:
 
 SOURCES: dict[str, SourceSpec] = {
     "chinatax": SourceSpec("chinatax", "T1", "-n", 0, label="国家税务总局",
-                           official_interpretation=True),
+                           official_interpretation=True, fast_http=True),
     "mof": SourceSpec("mof", "T1", "-n", 1, label="财政部",
-                      official_interpretation=True),
+                      official_interpretation=True, fast_http=True),
     "flk": SourceSpec("flk", "T1", "--size", 1, label="国家法律法规数据库",
-                      official_interpretation=True),
-    "ctaxnews": SourceSpec("ctaxnews", "T2", "-n", 0, label="中国税务报", group="practice"),
+                      official_interpretation=True, fast_http=True),
+    "ctaxnews": SourceSpec("ctaxnews", "T2", "-n", 0, label="中国税务报", group="practice",
+                           fast_http=True),
     "shui5": SourceSpec("shui5", "T4", "-n", 0, label="税屋", group="practice",
                         http_read=False, cdp_background=True),
     "wechat": SourceSpec("wechat", "T4", "-n", 0, label="微信公众号", group="practice",
-                         http_read=False, cdp_background=True),
+                         http_read=False, cdp_background=True, fast_http=True),
     # 六源之外的备用源：广东省税务局（纯 HTTP，search5 同族，仅广东实证可解析）。
     # 单源精查可选；不进默认六源聚合（default_aggregate=False）。
     "local_tax": SourceSpec("local_tax", "T1", "-n", 0, label="广东省税务局",

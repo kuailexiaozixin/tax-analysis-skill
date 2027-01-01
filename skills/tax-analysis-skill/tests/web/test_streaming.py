@@ -51,6 +51,8 @@ def test_chinatax_and_flk_pass_source_filters(monkeypatch):
 
     monkeypatch.setattr(FH.requests, "get", fake_get)
     monkeypatch.setattr(FH.requests, "post", fake_post)
+    from scripts.fetch import pacing as PC
+    PC.mark_ok("flk")  # 清其它测试遗留的冷却，避免 flk 被静默跳过后断言空请求列表
     f = {"expiry": "valid", "date_from": "2024-01-01", "date_to": "2025-12-31",
          "scope": "title", "sort": "date"}
     FH.fetch_law("增值税", filters=f)
@@ -92,11 +94,11 @@ def test_chinatax_retries_once_within_timeout_budget(monkeypatch):
 def test_fast_law_from_form_passes_filters(monkeypatch):
     captured = {}
 
-    def fake_fetch_law(keyword, filters=None):
+    def fake_fetch_law_status(keyword, filters=None):
         captured["filters"] = filters
-        return {"flk": [_row("flk", "中华人民共和国增值税法")]}
+        return {"flk": [_row("flk", "中华人民共和国增值税法")]}, []
 
-    monkeypatch.setattr(FH, "fetch_law", fake_fetch_law)
+    monkeypatch.setattr(FH, "fetch_law_status", fake_fetch_law_status)
     S.fast_law_from_form({"keyword": "增值税", "mode": "aggregate", "expiry": "valid"})
     assert captured["filters"].get("expiry") == "valid"
 
@@ -209,3 +211,47 @@ def test_card_order_and_js_preserve_filter_state():
     assert "state.source = 'all'; state.page = 1; renderResults();" not in views.JS
     assert "data-order" in views.JS
     assert "htmx:after:swap" in views.JS
+
+
+def test_retry_source_accepts_law_sources(monkeypatch):
+    """「重试该源」对首屏法律源（如 flk 静默失败）也开放，成功后移除失败标签。"""
+    c = TestClient(APP.create_app())
+    law = S._outcome({"mode": "aggregate", "keyword": "测试", "source": "", "filters": {}},
+                     kind="results", ok=True, status="ok", rows=[_row("chinatax", "增值税法")],
+                     total=1, ok_sources=["chinatax"], failed_sources=["flk"],
+                     source_summary={"chinatax": 1})
+    assert "flk" in APP.RETRY_SOURCES
+    job = APP._new_job(law, {"keyword": "测试", "mode": "aggregate"})
+    recovered = S._outcome({"mode": "aggregate", "keyword": "测试", "source": "", "filters": {}},
+                           kind="results", ok=True, status="ok",
+                           rows=[_row("flk", "中华人民共和国增值税法")],
+                           total=1, ok_sources=["flk"], source_summary={"flk": 1})
+    monkeypatch.setattr(APP.service, "fast_source_from_form",
+                        lambda form, source, timeout=15: recovered)
+    r = c.post("/retry-source", data={"job": job, "source": "flk"})
+    assert r.status_code == 200
+    assert "中华人民共和国增值税法" in r.text
+    assert "未取到" not in r.text
+    APP._JOBS.clear()
+
+
+def test_source_timeouts_wechat_gets_wider_budget():
+    """微信公众号走元宝纯 HTTP 通道（含短接冷却重发），须单独放宽到 30 s 以上，避免误判「未取到」。"""
+    assert APP.SOURCE_TIMEOUTS["wechat"] >= 30.0
+    assert APP.SOURCE_TIMEOUTS["shui5"] >= 60.0 + 3.0
+    assert APP.SOURCE_TIMEOUTS["mof"] == 15.0
+
+
+def test_fast_law_failed_sources_rendered_on_first_screen(monkeypatch):
+    """首屏结果面板直接渲染法律源失败标签与重试按钮，flk 失败不再不可见。"""
+    c = TestClient(APP.create_app())
+
+    def fake_status(keyword, filters=None):
+        return ({"chinatax": [_row("chinatax", "中华人民共和国增值税法")]}, ["flk"])
+
+    monkeypatch.setattr(FH, "fetch_law_status", fake_status)
+    r = c.post("/search", data={"keyword": "增值税", "mode": "aggregate"})
+    assert r.status_code == 200
+    assert "未取到" in r.text and 'data-retry-source="flk"' in r.text
+    assert 'hx-post="/retry-source"' in r.text
+    APP._JOBS.clear()

@@ -23,6 +23,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,14 @@ _SOURCES: dict[str, Path] = {
 _CHINATAX_Q: dict[str, str] = {
     "qrefund": "qrefund.py", "q12366": "q12366.py",
     "qinvoice": "qinvoice.py", "qetax": "qetax.py",
+}
+
+
+# chinatax「我要查」工具子域（工具名 -> wantcheck 服务键，单一映射表）
+_CHINATAX_WANTCHECK = {
+    "wc_tax_agent": "tax_agent", "wc_credit_a": "credit_a",
+    "wc_major_violation": "major_violation", "wc_cit_filing": "cit_filing",
+    "wc_exemption_codes": "exemption_codes",
 }
 
 
@@ -120,22 +129,28 @@ def fetch(source: str, mode: str, *args: str, out: str | None = None,
     """调用指定源 `fetch.py <mode> [args...]`，返回 FetchResult。
 
     `args` 为透传给 CLI 的位置/选项参数（已含 `--` 前缀的选项直接作为独立元素传）。
-    `source` 为源目录名；chinatax 工具子域用 `qrefund`/`q12366`/`qinvoice`/`qetax`。
+    `source` 为源目录名；chinatax 工具子域用 `qrefund`/`q12366`/`qinvoice`/`qetax` 或 `wc_*`。
     """
-    if source in _CHINATAX_Q:
+    wc_action = _CHINATAX_WANTCHECK.get(source)
+    real_source = "chinatax" if wc_action or source in _CHINATAX_Q else source
+    if wc_action:
+        script = str(_SOURCES["chinatax"] / "fetch.py")
+        tail = ["wantcheck", wc_action, *args]
+    elif source in _CHINATAX_Q:
         script = str(_SOURCES["chinatax"] / _CHINATAX_Q[source])
-        real_source = "chinatax"
+        tail = [mode, *args]
     elif source in _SOURCES:
         script = str(_SOURCES[source] / "fetch.py")
-        real_source = source
+        tail = [mode, *args]
     else:
-        raise ValueError(f"未知源：{source}（可用：{sorted(set(_SOURCES) | set(_CHINATAX_Q))}）")
+        raise ValueError(f"未知源：{source}（可用：{sorted(set(_SOURCES) | set(_CHINATAX_Q) | set(_CHINATAX_WANTCHECK))}）")
     # --out 是各源顶层参数，必须位于子命令之前；子命令参数保持独立列表元素。
     argv = [script]
     if out:
         argv += ["--out", out]
-    argv += [mode, *args]
-    rc, outp, errp = _run(argv, cwd=Path(script).parent, timeout=timeout)
+    argv += tail
+    cwd = Path(script).parent
+    rc, outp, errp = _run(argv, cwd=cwd, timeout=timeout)
     data = {**_parse_json_line(outp), **(read_out_json(out) if out else {})}
     if mode == "search" and rc == 0 and not data.get("rows"):
         # 多词检索词整串确认空时逐词补查，仅保留共现行；网络/反爬错误不补查
@@ -144,11 +159,13 @@ def fetch(source: str, mode: str, *args: str, out: str | None = None,
             terms = QT.query_terms(args[pos])
             if len(terms) > 1 and data.get("status", "ok") in ("ok", "empty_confirmed", "empty_confirm"):
                 parts = []
-                for t in terms:
+                for i, t in enumerate(terms):
+                    if i:
+                        time.sleep(QT.FALLBACK_PAUSE)  # 拆词补查请求翻倍，留间隔尊重上游频控
                     sub_out = make_temp_out()
                     sub = [script, "--out", sub_out, mode, t, *args[1:]]
                     try:
-                        _rc, _out, _err = _run(sub, cwd=Path(script).parent, timeout=timeout)
+                        _rc, _out, _err = _run(sub, cwd=cwd, timeout=timeout)
                         if _rc == 0:
                             rows = read_out_json(sub_out).get("rows")
                             if isinstance(rows, list):
@@ -158,7 +175,7 @@ def fetch(source: str, mode: str, *args: str, out: str | None = None,
                             Path(sub_out).unlink(missing_ok=True)
                         except OSError:
                             pass
-                merged = QT.cooccur_rows(QT.dedup_rows([r for p in parts for r in p]), terms)
+                merged = QT.fallback_rows(QT.dedup_rows([r for p in parts for r in p]), terms)
                 if merged:
                     data = {**data, "rows": merged, "returned": len(merged), "status": "ok"}
                     if out:
@@ -188,7 +205,7 @@ def cdp_handshake_ok(timeout: float = 3.0) -> tuple[bool, str]:
 
 def list_sources() -> list[str]:
     """Web 侧可枚举的取数源（主源 + chinatax 工具子域）。"""
-    return sorted(set(_SOURCES) | set(_CHINATAX_Q))
+    return sorted(set(_SOURCES) | set(_CHINATAX_Q) | set(_CHINATAX_WANTCHECK))
 
 
 if __name__ == "__main__":

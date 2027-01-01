@@ -20,7 +20,7 @@ if str(_PKGROOT) not in sys.path:
 from scripts.aggregate import aggregator # noqa: E402
 from scripts.aggregate import classify # noqa: E402
 from scripts.fetch import web_bridge # noqa: E402
-from scripts.core._common import now_iso # noqa: E402
+from scripts.core._common import STATUS_OK, now_iso # noqa: E402
 from web.config import catalog as C  # noqa: E402
 from web.core import filters as common_filters  # noqa: E402
 from web.core.detail import _valid_url, _extract_body  # noqa: E402
@@ -451,12 +451,12 @@ def run_tool(tool: str, form) -> dict:
         _set_diagnosis(_SHELL_MSG)
         return _tool_outcome(tool, label, status="shell_unavailable", exit_code=res.exit_code,
                              message=_SHELL_MSG, data=data, retry=True)
-    if res.exit_code != 0 or status not in ("ok",):
+    if res.exit_code != 0 or status not in STATUS_OK:
         message = _status_message(status, data.get("diagnosis") or res.diagnosis)
         _set_diagnosis(message)
         return _tool_outcome(tool, label, status=status, exit_code=res.exit_code,
                              message=message, data=data, retry=status in _RETRYABLE)
-    return _tool_outcome(tool, label, ok=True, status="ok", exit_code=res.exit_code,
+    return _tool_outcome(tool, label, ok=True, status=status, exit_code=res.exit_code,
                          message="", data=data, retry=False,
                          fetched_at=data.get("fetched_at") or now_iso())
 

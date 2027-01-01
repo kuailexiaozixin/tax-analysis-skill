@@ -252,7 +252,7 @@ def main() -> None:
     ta.add_argument("--org-type", default="", choices=["", "01", "02", "03", "04", "05", "06", "99"],
                     help="机构类别代码")
     ta.add_argument("--region", default="", help="省份名称（映射地区代码）")
-    ta.add_argument("--region-code", default="", help="地区代码（如 135000000）")
+    ta.add_argument("--region-code", default="", help="地区代码（9 位如 144000000；8 位省级码自动补前缀 1）")
     ta.add_argument("--page", type=int, default=1, help="页码（1 基）")
     er = wa.add_parser("export_refund", help="出口退税率查询（商品代码/名称）")
     er.add_argument("--code", default="", help="商品代码")

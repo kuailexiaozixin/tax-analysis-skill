@@ -83,6 +83,12 @@ def fetch_province_portal(key: str, region: str = "") -> dict:
                rows, {"endpoint": svc["url"]})
 
 
+def _region_code(code: str) -> str:
+    """8 位省级行政区划码转 12366 公告栏的 9 位 SSJG（前缀 1）；已 9 位原样保留。"""
+    code = (code or "").strip()
+    return "1" + code if len(code) == 8 and code.isdigit() else code
+
+
 def fetch_tax_agent(tab: str = "tsc5", keyword: str = "", org_type: str = "",
                     region: str = "", region_code: str = "", page: int = 1) -> dict:
     """实时查询涉税专业服务机构公告栏（TSC5/纳入监管/失信主体/未登记税务师事务所）。"""
@@ -90,13 +96,13 @@ def fetch_tax_agent(tab: str = "tsc5", keyword: str = "", org_type: str = "",
         raise FetchError("unsupported", f"未知公告栏页签: {tab}，须为 {tuple(S.TAX_AGENT_TABS)} 之一")
     if org_type and org_type not in S.TAX_AGENT_ORG_TYPES:
         raise FetchError("unsupported", f"未知机构类别: {org_type}")
-    ssjg = region_code
+    ssjg = _region_code(region_code)
     if region and not ssjg:
-        codes = {name: code for code, name in
-                 re.findall(r"province\['(\d{8})'\]\s*=\s*\"([^\"]+)\"", _http_get(S.TAX_AGENT_MAIN))}
-        ssjg = next((code for name, code in codes.items() if region in name), "")
-        if not ssjg:
+        codes = dict(re.findall(r"province\['(\d{8})'\]\s*=\s*\"([^\"]+)\"", _http_get(S.TAX_AGENT_MAIN)))
+        code = next((c for c, name in codes.items() if region in name), "")
+        if not code:
             raise FetchError("unsupported", f"未知地区: {region}")
+        ssjg = _region_code(code)
     cfg = S.TAX_AGENT_TABS[tab]
     payload = {"fl": cfg["fl"], "jglb": "" if tab == "unregistered" else org_type,
                "info": _b64(keyword), "ssjg": ssjg, "tscdj": cfg["tscdj"],

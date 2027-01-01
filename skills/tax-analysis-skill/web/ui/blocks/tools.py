@@ -33,6 +33,21 @@ def _render_rows_table(rows) -> list:
 
 
 
+_MAX_TOOL_ROWS = 20
+
+
+def _render_record_rows(rows, total: int) -> list:
+    """统一信封 rows（字典行）渲染：列名表头 + 前 N 行 + 总数提示，防大结果撑爆页面。"""
+    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+        return []
+    cols = [k for k in rows[0] if k not in ("uid", "source", "authority_tier")]
+    lines = [" | ".join(cols)] + [
+        " | ".join(str(r.get(c, "")) for c in cols) for r in rows[:_MAX_TOOL_ROWS]]
+    note = f"共 {total} 条" + (f"，显示前 {_MAX_TOOL_ROWS} 条" if total > _MAX_TOOL_ROWS else "")
+    return [Div(*[Div(line, cls="tool-row") for line in lines], cls="tool-table"),
+            P(note, cls="tool-note")]
+
+
 def tool_result_panel(out: dict):
     out = out if isinstance(out, dict) else {}
     tool = str(out.get("tool") or "")
@@ -63,6 +78,8 @@ def tool_result_panel(out: dict):
         tables = data.get("tables")
         if isinstance(tables, list) and tables:
             body.extend(_render_rows_table(tables))
+        body.extend(_render_record_rows(
+            data.get("rows"), int(data.get("site_total") or data.get("returned") or len(data.get("rows") or []))))
         note = str(data.get("note") or "")
         if note:
             body.append(P(note, cls="tool-note"))

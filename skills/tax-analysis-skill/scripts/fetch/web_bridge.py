@@ -132,18 +132,15 @@ def fetch(source: str, mode: str, *args: str, out: str | None = None,
     `source` 为源目录名；chinatax 工具子域用 `qrefund`/`q12366`/`qinvoice`/`qetax` 或 `wc_*`。
     """
     wc_action = _CHINATAX_WANTCHECK.get(source)
-    real_source = "chinatax" if wc_action or source in _CHINATAX_Q else source
-    if wc_action:
-        script = str(_SOURCES["chinatax"] / "fetch.py")
-        tail = ["wantcheck", wc_action, *args]
-    elif source in _CHINATAX_Q:
-        script = str(_SOURCES["chinatax"] / _CHINATAX_Q[source])
-        tail = [mode, *args]
-    elif source in _SOURCES:
-        script = str(_SOURCES[source] / "fetch.py")
-        tail = [mode, *args]
-    else:
-        raise ValueError(f"未知源：{source}（可用：{sorted(set(_SOURCES) | set(_CHINATAX_Q) | set(_CHINATAX_WANTCHECK))}）")
+    q_script = _CHINATAX_Q.get(source)
+    if not (wc_action or q_script or source in _SOURCES):
+        avail = sorted(set(_SOURCES) | set(_CHINATAX_Q) | set(_CHINATAX_WANTCHECK))
+        raise ValueError(f"未知源：{source}（可用：{avail}）")
+    chinatax_tool = bool(wc_action or q_script)
+    script = str(_SOURCES["chinatax"] / (q_script or "fetch.py") if chinatax_tool
+                 else _SOURCES[source] / "fetch.py")
+    tail = (["wantcheck", wc_action] if wc_action else [mode]) + list(args)
+    real_source = "chinatax" if chinatax_tool else source
     # --out 是各源顶层参数，必须位于子命令之前；子命令参数保持独立列表元素。
     argv = [script]
     if out:

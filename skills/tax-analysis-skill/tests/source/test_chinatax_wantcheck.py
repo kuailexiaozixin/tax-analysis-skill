@@ -145,6 +145,19 @@ def test_fetch_service_dispatch_http_first(monkeypatch):
     assert wantcheck.fetch_service("policy")["rows"][0]["url"] == wantcheck_spec.FGK
 
 
+def test_tax_agent_region_code_prefixes_province_for_upstream(monkeypatch):
+    """12366 公告栏省级筛选须用 1+8 位行政区划码（广东=144000000），否则假 0 命中。"""
+    seen = []
+    monkeypatch.setattr(wantcheck, "_http_get",
+                        lambda url, **kw: 'province[\'44000000\'] = "广东省";')
+    monkeypatch.setattr(wantcheck, "_http_post_json",
+                        lambda url, data, referer: seen.append(data) or {"code": 1, "data": {"pageSet": []}})
+    assert wantcheck.fetch_service("tax_agent", region="广东", keyword="事务所")["region_code"] == "144000000"
+    assert seen[-1]["ssjg"] == "144000000"
+    assert wantcheck.fetch_service("tax_agent", region_code="44000000")["region_code"] == "144000000"
+    assert wantcheck.fetch_service("tax_agent", region_code="144030000")["region_code"] == "144030000"
+
+
 def test_fetch_cli_wantcheck_actions(monkeypatch, capsys):
     stub = {"status": "ok", "rows": [], "provenance": {}}
     monkeypatch.setattr(wantcheck, "fetch_index", lambda: dict(stub, action="index"))

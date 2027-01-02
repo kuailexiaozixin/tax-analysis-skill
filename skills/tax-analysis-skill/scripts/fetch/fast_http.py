@@ -38,8 +38,15 @@ CHINATAX_LABELS = ("税务部门规章", "税务规范性文件", "财税文件"
 CHINATAX_SORT = {"date": "1", "date_asc": "3", "category": "2", "relevance": "5"}
 CHINATAX_AGING = {"valid": "全文有效", "revised": "已修改",
                   "repealed": "全文废止", "not_yet_effective": "尚未生效"}
-MOF_API = "https://search.mof.gov.cn/was5/web/search"
-MOF_CHANNELS = {"税政司": "231440", "关税司": "230825"}
+# 财政部 was5 搜索后端（search.mof.gov.cn/was5/web/search）GET/POST 均读超时，
+# 改用官网稳定可访问的栏目页做标题检索：纯 HTTP 并发，约 3 s 返回真实官方文章。
+MOF_PAGES = (
+    "https://szs.mof.gov.cn/zhengcefabu/",
+    "https://szs.mof.gov.cn/zhengcejiedu/",
+    "https://gss.mof.gov.cn/gzdt/zhengcefabu/",
+    "https://www.mof.gov.cn/zhengwuxinxi/zhengcefabu/",
+)
+MOF_PAGE_DEPTH = 12
 _MOF_LINK = re.compile(r'<a[^>]+href=["\']([^"\']+/t\d{8}_\d+\.htm)["\'][^>]*>(.*?)</a>', re.S | re.I)
 _MOF_BLOCK = re.compile(r'/(guanyuwomen|jigoushezhi|about|english|jgsz)/', re.I)
 _HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
@@ -47,7 +54,7 @@ _HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit
 # 故放宽到 1.5 s/次、总预算 3.0 s（仍保持「总预算内最多 2 次尝试，不叠乘超时」）。
 _TIMEOUT = 3.0
 _TRY_TIMEOUT = 1.5
-_MOF_TIMEOUT = 9.0
+_MOF_TIMEOUT = 5.0
 # chinatax 标签级失败的重试预算（秒）：与首轮分离，失败标签以新预算并行重试一次
 _RETRY_BUDGET = 2.0
 # 母法保底补取预算（秒）：聚合结果缺失税种母法时，按母法标题定向补取 chinatax「法律」标签与 flk
@@ -237,39 +244,37 @@ def _wechat(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]
 
 
 def _mof(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
-    """两频道纯 HTTP 检索；上游 5xx 在 1.5 s 预算内重试。"""
+    """财政部官网栏目页并发检索；按关键词过滤标题，返回真实 mof.gov.cn 文章。"""
+    urls = [base if i == 0 else f"{base}index_{i}.htm"
+            for base in MOF_PAGES for i in range(MOF_PAGE_DEPTH)]
     deadline = time.monotonic() + _MOF_TIMEOUT
 
-    def one(cid: str) -> str:
-        for _ in range(3):
-            try:
-                r = _request("GET", MOF_API,
-                             params={"channelid": cid, "searchword": keyword,
-                                     "perpage": "20", "page": "1"},
-                             headers=_HEADERS, deadline=deadline, accept_5xx=True,
-                             try_timeout=3.0)
-                # 财政部偶发 HTTP 200 的 TRS 占位页（无结果），不得当成真零命中
-                if "<title>TRS</title>" not in r.text and _MOF_LINK.search(r.text):
-                    return r.text
-            except (requests.RequestException, ValueError, RuntimeError, TimeoutError):
-                pass
-            if time.monotonic() >= deadline:
-                break
-            time.sleep(0.4)
-        return ""
+    def one(url: str) -> str:
+        try:
+            r = _request("GET", url, headers=_HEADERS,
+                         deadline=deadline, try_timeout=2.5)
+            # 栏目页响应头常不带 charset，requests 默认 ISO-8859-1 会把中文解成乱码
+            r.encoding = "utf-8"
+            return r.text
+        except (requests.RequestException, ValueError, RuntimeError, TimeoutError):
+            return ""
 
     rows, seen = [], set()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(MOF_CHANNELS)) as pool:
-        for text in pool.map(one, MOF_CHANNELS.values()):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=12) as pool:
+        for base, text in zip(urls, pool.map(one, urls)):
             for href, inner in _MOF_LINK.findall(text):
-                u = urllib.parse.urljoin(MOF_API, href).split("#")[0]
+                u = urllib.parse.urljoin(base, href).split("#")[0]
                 host = urllib.parse.urlparse(u).hostname or ""
                 if not host.endswith("mof.gov.cn") or host.startswith("search.") or _MOF_BLOCK.search(u):
                     continue
                 title = re.sub(r"\s+", " ", strip_search_tags(inner).strip())
-                if len(title) < 4 or title.startswith("http") or "mofgovcn" in title or u in seen:
+                ident = re.search(r"/t(\d{8}_\d+)\.htm", u)
+                key = ident.group(1) if ident else u
+                if len(title) < 4 or title.startswith("http") or "mofgovcn" in title or key in seen:
                     continue
-                seen.add(u)
+                if keyword not in title:
+                    continue
+                seen.add(key)
                 rows.append(parse_mof_row(u, title))
     return rows, "mof"
 

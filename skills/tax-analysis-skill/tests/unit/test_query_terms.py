@@ -185,9 +185,9 @@ def test_web_bridge_term_fallback_reads_out_file(monkeypatch, tmp_path):
     assert [r["title"] for r in written["rows"]] == ["离岸信托个人所得税政策口径问答"]
 
 
-def test_mof_budget_allows_slow_channels():
-    """mof 后台源实测两频道可达 6.35s，预算须留出余量。"""
-    assert FH._MOF_TIMEOUT >= 9.0
+def test_mof_column_budget_is_fast():
+    """财政部改用官网栏目页并发取数，预算收紧到 5 s 内快进快出。"""
+    assert 3.0 <= FH._MOF_TIMEOUT <= 5.0
 
 
 def test_term_fallback_anchor_when_and_empty(monkeypatch):

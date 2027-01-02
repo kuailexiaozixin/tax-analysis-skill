@@ -442,19 +442,19 @@ def test_fetch_source_wechat_retries_short_circuit(monkeypatch):
     PC.mark_ok("wechat")
 
 
-def test_mof_retries_trs_placeholder_and_timeout(monkeypatch):
-    """财政部 TRS 占位页（HTTP 200 无结果）与读超时须重试，不误报未取到。"""
-    responses = iter([
-        "<html><title>TRS</title></html>",
-        "<html><title>TRS</title></html>",
-        '<a href="https://szs.mof.gov.cn/zhengcefabu/202612/t20261214_4006479.htm">关于增值税的公告</a>',
-        '<a href="https://szs.mof.gov.cn/zhengcefabu/202612/t20261214_4006479.htm">关于增值税的公告</a>',
-    ])
-    monkeypatch.setattr(FH, "_request", lambda *a, **kw: type("R", (), {
-        "text": next(responses), "raise_for_status": lambda self: None})())
-    monkeypatch.setattr(FH.time, "sleep", lambda _s: None)
+def test_mof_column_pages_skip_empty_and_decode_utf8(monkeypatch):
+    """财政部栏目页按 UTF-8 解码；空页或读超时不阻断其余栏目真实命中。"""
+    class R:
+        encoding = "ISO-8859-1"
+        def __init__(self, text): self.text = text
+    html = '<a href="./202612/t20261214_4006479.htm">关于增值税的公告</a>'
+    def fake(method, url, **kw):
+        if "index_" in url:
+            raise TimeoutError("read timeout")
+        return R(html)
+    monkeypatch.setattr(FH, "_request", fake)
     rows, src = FH._mof("增值税")
-    assert src == "mof" and len(rows) == 1 and "增值税" in rows[0]["title"]
+    assert src == "mof" and len(rows) == 1 and rows[0]["title"] == "关于增值税的公告"
 
 
 def test_wechat_query_budget_capped_to_two(monkeypatch):

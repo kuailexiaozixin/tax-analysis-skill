@@ -427,6 +427,12 @@ JS = r"""
       }
       return;
     }
+    var tool = target.closest('[data-tool-link]');
+    if (tool && window.pywebview && window.pywebview.api && window.pywebview.api.open_external) {
+      ev.preventDefault();
+      window.pywebview.api.open_external(tool.getAttribute('href'), window.pywebview.token||'');
+      return;
+    }
   });
 })();
 """

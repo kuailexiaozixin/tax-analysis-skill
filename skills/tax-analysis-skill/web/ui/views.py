@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from fasthtml.common import (
-    A, Button, Div, Footer, Form, H1, H2, H3, Header, Input, Label, Main, Nav, P, Section, Span,
+    A, Button, Div, Footer, Form, H1, H2, Header, Input, Label, Main, Nav, P, Section, Span,
 )
 
 from web.config import catalog as C
-from web.ui import formatter
+from web.ui import panels as formatter
 from web.ui.style import CSS, JS  # noqa: E402
 
 
@@ -17,58 +17,6 @@ def _results_placeholder():
         P("输入关键词或点击快捷税种开始实时检索；所有结果均来自各源实时取证。", cls="notice"),
         P(C.DISCLAIMER, cls="disclaimer"),
         id="results", cls="card results-panel",
-    )
-
-
-def _tool_section():
-    cards = []
-    for key, spec in C.TOOLS.items():
-        fields = []
-        for field in spec.get("fields", []):
-            form_name = field.get("form_name", field["name"])
-            fid = "tool-" + form_name
-            fields.append(Div(
-                Label(field["label"], cls="field-label", **{"for": fid}),
-                Input(type="text", id=fid, name=form_name, placeholder=field["label"],
-                      cls="input", autocomplete="off"),
-                cls="field",
-            ))
-        btn_text = "打开页面" if spec["mode"] == "open" else "提交查询"
-        cards.append(Div(
-            H3(spec["label"], cls="tool-name"),
-            P(spec["desc"], cls="tool-desc"),
-            *fields,
-            Button(
-                btn_text, type="button", cls="btn btn-primary tool-submit",
-                **{"data-tool": key, "hx-post": "/tool/" + key, "hx-include": "#tool-form input",
-                   "hx-target": "#tool-result", "hx-swap": "outerHTML",
-                   "aria-label": spec["label"] + "：" + btn_text},
-            ),
-            cls="tool-card", **{"data-tool-card": key},
-        ))
-    return Section(
-        Header(H2("业务工具", cls="section-title"),
-               P("12366 咨询、发票查验、出口退税率、国家税务总局「我要查」目录与公众查询，直连官方页面。", cls="section-desc"),
-               cls="section-head"),
-        Form(*cards, id="tool-form", cls="tool-form", **{"onsubmit": "return false;"}),
-        Div("提交后在此显示工具结果。", id="tool-result", cls="card tool-result"),
-        id="tools", cls="tools-section",
-    )
-
-
-def _health_placeholder():
-    return Section(
-        Header(
-            H2("数据源健康诊断", cls="section-title"),
-            Button("刷新诊断", type="button", id="health-refresh", cls="btn",
-                   **{"hx-get": "/health-panel", "hx-target": "#health-panel",
-                      "hx-swap": "outerHTML"}),
-            cls="health-head",
-        ),
-        P("正在检查 9333 CDP 壳连通性与可用数据源；也可点击「刷新诊断」重新检查。", cls="health-message"),
-        id="health-panel", cls="card health-panel",
-        **{"hx-get": "/health-panel", "hx-trigger": "load",
-           "hx-target": "#health-panel", "hx-swap": "outerHTML"},
     )
 
 
@@ -93,6 +41,11 @@ def home(keyword: str = "", results_node=None):
                 *[Button(tax, type="button", cls="quick-tax", **{"data-quick-tax": tax})
                   for tax in C.QUICK_TAX_TYPES],
                 cls="quick-taxes"),
+            Div(Span("工具：", cls="quick-label"),
+                *[A(label, href=url, target="_blank", rel="noopener noreferrer",
+                    cls="quick-tax", **{"data-tool-link": label})
+                  for label, url in C.TOOL_LINKS],
+                id="tools", cls="quick-tools"),
             Div(
                 Button(
                     Span("展开高级筛选", **{"data-filters-label": "1"}),
@@ -111,10 +64,8 @@ def home(keyword: str = "", results_node=None):
                "hx-sync": "this:replace"},
         ),
         Nav(
-            A("检索结果", href="#results"),
             A("引导式提问", href="#guide-panel"),
-            A("业务工具", href="#tools"),
-            A("健康诊断", href="#health-panel"),
+            A("检索结果", href="#results"),
             cls="top-nav", **{"aria-label": "页面导航"},
         ),
         cls="hero",
@@ -122,10 +73,8 @@ def home(keyword: str = "", results_node=None):
     return Div(
         hero,
         Main(
-            results,
             Div(formatter.guide_panel(1), id="guide", cls="guide-section"),
-            _tool_section(),
-            _health_placeholder(),
+            results,
             cls="main",
         ),
         Footer(P(C.DISCLAIMER, cls="footer-disclaimer"), cls="footer"),

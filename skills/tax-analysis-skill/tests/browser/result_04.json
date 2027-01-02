@@ -1,3 +1,6 @@
 ### Error
-Error: FAIL 鼠标滚轮上下滚动 :: 0->900
+page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL
+Call log:
+  - navigating to "null/", waiting until "domcontentloaded"
+
 

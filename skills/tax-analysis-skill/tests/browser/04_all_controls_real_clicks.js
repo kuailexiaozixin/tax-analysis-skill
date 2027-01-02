@@ -5,13 +5,11 @@ async (page) => {
   const consoleErrors = [];
   const localBad = [];
   const posts = [];
-  let healthGets = 0;
   page.on('console', m => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('response', r => {
     if (r.url().startsWith(BASE) && r.status() >= 400) localBad.push(r.status() + ' ' + r.url());
   });
   page.on('request', r => {
-    if (r.url().includes('/health-panel')) healthGets++;
     if (r.method() === 'POST' && r.url().startsWith(BASE)) {
       posts.push(decodeURIComponent(r.url().replace(BASE, '')) + ' | ' + (r.postData() || ''));
     }
@@ -37,8 +35,8 @@ async (page) => {
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#keyword');
   // 1. 导航锚点真实点击
-  for (const [sel, id] of [['a[href="#results"]', 'results'], ['a[href="#guide-panel"]', 'guide-panel'],
-                           ['a[href="#tools"]', 'tools'], ['a[href="#health-panel"]', 'health-panel']]) {
+  for (const [sel, id] of [['a[href="#guide-panel"]', 'guide-panel'],
+                           ['a[href="#results"]', 'results']]) {
     await page.click(sel);
     ok(page.url().endsWith('#' + id), '导航锚点点击 ' + id, page.url());
   }
@@ -190,37 +188,22 @@ async (page) => {
     return !!(s && s.textContent.includes('增值税优惠'));
   }, null, '引导生成搜索结果刷新');
   await waitSettled('引导生成搜索完成');
-  // 8. 四个业务工具按钮真实点击（真实上游，不允许「数据源未连接」）
-  const toolLabels = { q12366: '12366 纳税咨询', qinvoice: '发票查验', qrefund: '出口退税率查询', qetax: '电子税务局公众查询' };
-  for (const key of ['q12366', 'qinvoice', 'qrefund', 'qetax']) {
-    const btn = page.locator('[data-tool="' + key + '"]');
-    if (key === 'q12366') await page.fill('#tool-question', '小规模纳税人增值税减免如何适用？');
-    if (key === 'qrefund') await page.fill('#tool-code', '8471300000');
-    const beforeTool = posts.length;
-    await btn.click();
-    await waitFn((label) => {
-      const t = document.querySelector('#tool-result .tool-title');
-      return !!(t && t.textContent.includes(label));
-    }, toolLabels[key],
-      '业务工具结果归属 ' + key, 300000);
-    ok(posts.slice(beforeTool).some(p => p.includes('/tool/' + key)), '真实点击业务工具 ' + key);
-    const txt = await page.locator('#tool-result').innerText();
-    ok(txt.includes(toolLabels[key]), '业务工具 ' + key + ' 结果归属正确', txt.slice(0, 60).replace(/\s+/g, ' '));
-    // 工具可能因上游站点临时故障返回结构化失败，但不得是取数通道未连接；
-    // 成功时必须带官方页面入口或真实查询结果，失败时必须带具体状态说明。
-    const structured = txt.includes('打开工具页面') || txt.includes('已填字段') || txt.includes('页面：')
-      || txt.includes('取数失败') || txt.includes('查询结果');
-    ok(!txt.includes('数据源未连接') && structured, '业务工具 ' + key + ' 返回结构化回执（非通道未连接）',
-       txt.slice(0, 110).replace(/\s+/g, ' '));
-  }
-  // 9. 健康刷新真实点击
-  const before = healthGets;
-  await page.locator('#health-refresh').first().click();
-  await page.waitForTimeout(500);
-  ok(healthGets > before, '真实点击刷新诊断发出 GET', before + '->' + healthGets);
-  // 10. 鼠标滚轮 + 390px 移动视口
-  // 前序业务工具/健康面板的异步 HTMX 注入可能把页面上方顶高，须先复位到顶再测滚轮，
-  // 否则上滚时 scrollY 可能因内容重新回流而反增（非滚动行为本身）
+  // 8. 工具标签：仅官网外链，位于快捷税种之后、引导式提问之前
+  const toolInfo = await page.evaluate(() => {
+    const links = [...document.querySelectorAll('#tools a[data-tool-link]')];
+    const quick = document.querySelector('[data-quick-tax]');
+    const guide = document.getElementById('guide-panel');
+    return {
+      count: links.length,
+      ordered: !!quick && !!guide && quick.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING,
+      allOfficial: links.every(a => a.href.startsWith('https://') && a.href.includes('chinatax.gov.cn')
+        && a.target === '_blank'),
+      hasFakeForm: !!document.getElementById('tool-form') || !!document.getElementById('health-panel'),
+    };
+  });
+  ok(toolInfo.count >= 8 && toolInfo.allOfficial && toolInfo.ordered && !toolInfo.hasFakeForm,
+     '工具区官网外链且位置正确', JSON.stringify(toolInfo));
+  // 9. 鼠标滚轮 + 390px 移动视口
   await waitSettled('滚轮前增量链收口');
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(200);

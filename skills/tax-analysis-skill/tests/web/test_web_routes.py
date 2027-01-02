@@ -31,10 +31,11 @@ def test_home_page_has_all_sections_controls_and_no_pico():
     assert 'id="filters"' in t and 'name="source"' in t and 'name="n"' not in t
     assert 'id="results"' in t
     assert 'id="guide-panel"' in t and 'name="nature"' in t
-    assert 'id="tool-form"' in t and 'id="tool-result"' in t
-    for tool in C.TOOLS:
-        assert 'data-tool="' + tool + '"' in t
-    assert 'id="health-panel"' in t and 'id="health-refresh"' in t
+    assert t.index('id="guide-panel"') < t.index('id="results"')
+    assert 'id="tools"' in t and 'data-tool-link=' in t
+    for label, url in C.TOOL_LINKS:
+        assert f'href="{url}"' in t and label in t
+    assert "健康诊断" not in t and 'id="health-panel"' not in t
     assert C.DISCLAIMER in t
     assert "pico" not in t.lower()
 
@@ -58,17 +59,16 @@ def test_home_advanced_filters_toggle_collapsed_by_default():
 def test_nontraditional_methods_rejected_and_unknown_route_404():
     c = make_client()
     assert c.get("/search").status_code == 405
-    assert c.get("/tool/qrefund").status_code == 405
+    assert c.get("/health").status_code == 404
     assert c.get("/does-not-exist").status_code == 404
 
 
 
-def test_tool_form_has_no_input_named_name():
-    """htmx 4 下 input[name=name] 会遮蔽 form.name，导致 hx-include 发出
-    name="[object HTMLInputElement]" 的脏字段；表单字段不得叫 name。"""
+def test_home_has_no_fake_tool_form_or_htmx_include_form():
+    """工具只做官网外链，无站内假表单与 htmx 4 表单序列化脏字段。"""
     html = make_client().get("/").text
-    assert 'name="name"' not in html, "#tool-form 存在 name=name 的 input，会触发 htmx 4 表单序列化缺陷"
-    assert 'hx-include="#tool-form"' not in html, "直接 include form 元素会被 htmx 4 序列化成 undefined 脏字段"
+    assert 'name="name"' not in html
+    assert 'id="tool-form"' not in html and 'hx-include="#tool-form"' not in html
 
 
 def test_quick_tax_types_cover_all_statutory_taxes():

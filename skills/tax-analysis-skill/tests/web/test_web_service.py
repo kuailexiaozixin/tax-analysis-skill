@@ -94,9 +94,7 @@ def test_aggregate_uses_aggregator_and_tax_alias(monkeypatch):
     assert out["total"] == 1
 
 
-def test_shell_unavailable_maps_to_friendly_error_and_diagnosis(monkeypatch):
-    S._last_diagnosis = ""
-
+def test_shell_unavailable_maps_to_friendly_error(monkeypatch):
     def fake_fetch(src, mode, *args, out=None, timeout=120, **kw):
         return FetchResult(src, mode, 10, {"status": "shell_unavailable"})
 
@@ -104,7 +102,6 @@ def test_shell_unavailable_maps_to_friendly_error_and_diagnosis(monkeypatch):
     out = S.search_from_form({"keyword": "增值税", "mode": "single", "source": "chinatax"})
     assert out["kind"] == "error" and out["ok"] is False and out["retry"] is True
     assert "数据源未连接" in out["message"] and "启动.bat" in out["message"]
-    assert "数据源未连接" in S._last_diagnosis
 
 
 def test_single_search_timeout_and_empty(monkeypatch):
@@ -227,58 +224,6 @@ def test_single_search_chinatax_category_keeps_site_order(monkeypatch):
     assert [r["url"] for r in out["rows"]] == ["https://a.cn/1", "https://a.cn/4"]
 
 
-def test_tool_qrefund_builds_flags_and_reads_payload(monkeypatch):
-    calls = {}
-
-    def fake_fetch(src, mode, *args, out=None, timeout=120, **kw):
-        calls.update(src=src, mode=mode, args=args, out=out)
-        Path(out).write_text(
-            '{"status":"ok","ok":true,"service":"qrefund","title":"出口退税率查询",'
-            '"url":"https://hd.chinatax.gov.cn/x","resultText":"征税税率 9%","tables":[{"rows":["a | b"]}],'
-            '"filled":["code","name"],"diagnosis":"以官方页面为准"}',
-            encoding="utf-8",
-        )
-        return FetchResult("chinatax", mode, 0, {"status": "ok"})
-
-    monkeypatch.setattr(S.web_bridge, "fetch", fake_fetch)
-    out = S.run_tool("qrefund", {"code": "0101210010", "goods_name": "野马"})
-    assert calls["src"] == "qrefund" and calls["mode"] == "query"
-    assert calls["args"] == ("--code", "0101210010", "--name", "野马")
-    assert out["ok"] is True and out["data"]["resultText"] == "征税税率 9%"
-    bad = S.run_tool("unknown", {})
-    assert bad["ok"] is False and "未知工具" in bad["message"]
-    bad2 = S.run_tool("q12366", {"question": "x" * 300})
-    assert bad2["ok"] is False and "过长" in bad2["message"]
-
-
-def test_tool_qrefund_accepts_renamed_form_field(monkeypatch):
-    """表单字段改名避开 htmx 4 的 form.name 遮蔽后，CLI --name 仍须正确透传。"""
-    calls = {}
-
-    def fake_fetch(src, mode, *args, out=None, timeout=120, **kw):
-        calls["args"] = args
-        Path(out).write_text('{"status":"ok","ok":true,"tables":[]}', encoding="utf-8")
-        return FetchResult("qrefund", mode, 0, {"status": "ok"})
-
-    monkeypatch.setattr(S.web_bridge, "fetch", fake_fetch)
-    S.run_tool("qrefund", {"code": "0101210010", "goods_name": "野马"})
-    assert calls["args"] == ("--code", "0101210010", "--name", "野马")
-
-
-def test_tool_open_mode_has_no_flags(monkeypatch):
-    calls = {}
-
-    def fake_fetch(src, mode, *args, out=None, timeout=120, **kw):
-        calls.update(src=src, mode=mode, args=args)
-        Path(out).write_text('{"status":"ok","ok":true,"service":"qetax","inputs":[{"tag":"INPUT"}]}', encoding="utf-8")
-        return FetchResult("chinatax", mode, 0, {"status": "ok"})
-
-    monkeypatch.setattr(S.web_bridge, "fetch", fake_fetch)
-    out = S.run_tool("qetax", {})
-    assert calls == {"src": "qetax", "mode": "open", "args": ()}
-    assert out["ok"] is True and out["data"]["service"] == "qetax"
-
-
 def test_fetch_detail_reads_and_joins_flk_content(monkeypatch):
     from scripts.fetch import fast_http
 
@@ -340,33 +285,6 @@ def test_fetch_detail_rejects_bad_url_and_maps_read_failure(monkeypatch):
     assert fail["title"] == "x"
 
 
-def test_probe_shell_requires_real_cdp_handshake(monkeypatch):
-    """仅 /json/version 200 不足以判定取数可用；握手失败必须报未连接。"""
-    monkeypatch.delenv("TAX_CDP_ENDPOINT", raising=False)
-
-    class _Resp:
-        status = 200
-
-        def read(self):
-            return b'{"Browser":"Edg/159","webSocketDebuggerUrl":"ws://127.0.0.1:9333/devtools/browser/x"}'
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-    monkeypatch.setattr(S.urllib.request, "urlopen", lambda *a, **kw: _Resp())
-    monkeypatch.setattr(S.web_bridge, "cdp_handshake_ok",
-                        lambda timeout=3.0: (False, "CDP 连接失败：握手超时"))
-    p = S.probe_shell(timeout=0.1)
-    assert p["ok"] is False and "握手" in p["message"]
-
-    monkeypatch.setattr(S.web_bridge, "cdp_handshake_ok", lambda timeout=3.0: (True, ""))
-    ok = S.probe_shell(timeout=0.1)
-    assert ok["ok"] is True and "9333" in ok["endpoint"]
-
-
 def test_cdp_handshake_ok_runs_engine_in_subprocess(monkeypatch):
     """数据桥以子进程复用 _engine，Web 进程不持有 Playwright 连接。"""
     seen = {}
@@ -387,22 +305,6 @@ def test_cdp_handshake_ok_runs_engine_in_subprocess(monkeypatch):
     assert ok is False and "握手超时" in reason
 
 
-def test_probe_shell_and_health(monkeypatch):
-    monkeypatch.delenv("TAX_CDP_ENDPOINT", raising=False)
-
-    def refuse(*a, **kw):
-        raise OSError("refused")
-
-    monkeypatch.setattr(S.urllib.request, "urlopen", refuse)
-    p = S.probe_shell(timeout=0.1)
-    assert p["ok"] is False and "未连接" in p["message"] and "9333" in p["endpoint"]
-    monkeypatch.setattr(S, "probe_shell", lambda timeout=2.0: {"ok": True, "endpoint": "http://127.0.0.1:9333", "cdp": "Chrome/1", "message": "已连接"})
-    monkeypatch.setattr(S.web_bridge, "list_sources", lambda: ["chinatax", "flk", "qrefund"])
-    S._last_diagnosis = "某次诊断"
-    h = S.health()
-    assert h["ok"] is True and h["sources"] == ["chinatax", "flk", "qrefund"]
-    assert h["last_diagnosis"] == "某次诊断"
-    assert h["checked_at"]
 
 
 def test_guidance_plan_maps_six_axes_and_defaults():

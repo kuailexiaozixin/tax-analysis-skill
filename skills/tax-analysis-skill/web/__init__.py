@@ -15,16 +15,17 @@ import types as _types
 
 from web.config import catalog
 from web.core import service, filters, detail, guidance
-from web.ui import views, original, formatter, cards, panels, style
+from web.ui import views, original, cards, panels, style
 from web.ui.blocks import detail as blocks_detail
 from web.ui.blocks import filters as blocks_filters
 from web.ui.blocks import results as blocks_results
-from web.ui.blocks import tools as blocks_tools
+
+formatter = panels
 
 __all__ = [
     "catalog", "service", "filters", "detail", "guidance",
     "views", "original", "formatter", "cards", "panels", "style",
-    "blocks_detail", "blocks_filters", "blocks_results", "blocks_tools",
+    "blocks_detail", "blocks_filters", "blocks_results",
 ]
 
 
@@ -48,7 +49,6 @@ _fp.panels = panels
 _fp.blocks = _fp_blocks
 _fp_blocks.results = blocks_results
 _fp_blocks.detail = blocks_detail
-_fp_blocks.tools = blocks_tools
 _fp_blocks.filters = blocks_filters
 _sys.modules["web.formatter_parts"] = _fp
 _sys.modules["web.formatter_parts.blocks"] = _fp_blocks
@@ -56,7 +56,6 @@ _alias("web.formatter_parts.cards", cards)
 _alias("web.formatter_parts.panels", panels)
 _alias("web.formatter_parts.blocks.results", blocks_results)
 _alias("web.formatter_parts.blocks.detail", blocks_detail)
-_alias("web.formatter_parts.blocks.tools", blocks_tools)
 _alias("web.formatter_parts.blocks.filters", blocks_filters)
 
 # 旧子包 web.service_parts.{detail,guidance} -> web.core.*

@@ -21,7 +21,8 @@ from fasthtml.common import Link, Script, Style, fast_app
 from fastcore.xml import to_xml
 from starlette.responses import HTMLResponse, JSONResponse
 
-from web import formatter, original, service, views
+from web import original, service, views
+from web.ui import panels as formatter
 from web.ui.blocks import results as R
 
 # 渐进式检索的后台任务表：job_id -> {"created", "law", "form", "events", "pushed"}
@@ -30,10 +31,10 @@ _JOBS: dict[str, tuple | dict] = {}
 _LATEST_JOB = ""
 JOB_TTL = 300.0
 SOURCE_CHAIN = ("mof", "shui5", "wechat")
-# 按源硬超时（秒）：shui5 源内 WAF/站点限流冷却为 60 s，另有导航/节拍开销，
-# 15 s 会在源内冷却结束前强杀子进程；此处用 120 s 覆盖一次冷却+一次重取。
-# wechat 为进程内纯 HTTP 元宝通道，短接频控后重发，给足 45 s 预算。
-SOURCE_TIMEOUTS = {"mof": 20.0, "shui5": 120.0, "wechat": 45.0}
+# 按源硬超时（秒）：mof 纯 HTTP 最多 9 s，CDP 兜底共用同一总预算（12 s），
+# 保证 /search/practice 返回前收口，不让「财政部：检索中…」长期挂起；
+# shui5 源内 WAF 冷却为 60 s，120 s 覆盖一次冷却+一次重取；wechat 给足 45 s。
+SOURCE_TIMEOUTS = {"mof": 12.0, "shui5": 120.0, "wechat": 45.0}
 # 「重试该源」可重取的源：后台链三源 + 纯 HTTP 快通道法律源（由 SOURCES 单一派生）
 RETRY_SOURCES = SOURCE_CHAIN + tuple(s for s in FAST_HTTP_SOURCES if s not in SOURCE_CHAIN)
 
@@ -87,6 +88,23 @@ def _set_source_outcome(job: str, source: str, outcome):
     ev, _ = entry["events"].setdefault(source, (threading.Event(), None))
     entry["events"][source] = (ev, outcome)
     ev.set()
+
+
+def _run_mof(job: str, form):
+    """财政部 HTTP + CDP 兜底共用总预算，超时即收口为失败事件，不挂「检索中…」。"""
+    deadline = time.monotonic() + _source_timeout("mof")
+    outcome = None
+    try:
+        outcome = service.fast_background_from_form(form)
+    except Exception:
+        pass
+    if outcome is None and time.monotonic() < deadline:
+        try:
+            outcome = service.cdp_source_from_form(
+                form, "mof", timeout=max(1, int(deadline - time.monotonic())))
+        except Exception:
+            outcome = None
+    _set_source_outcome(job, "mof", outcome)
 
 
 def _slot(url: str, label: str = "正在检索实务解读…") -> str:
@@ -231,20 +249,6 @@ def _search_response(request, form):
         job = _new_job(law, form)
 
         def _bg():
-            def run_mof():
-                o = None
-                try:
-                    o = service.fast_background_from_form(form)
-                except Exception:
-                    pass
-                if o is None:
-                    # 财政部 HTTP 偶发超时/TRS 占位页时，按统一路线交 CDP 兜底
-                    try:
-                        o = service.cdp_source_from_form(form, "mof", timeout=20)
-                    except Exception:
-                        o = None
-                _set_source_outcome(job, "mof", o)
-
             def run_cdp():
                 # shui5 走 CDP 隐藏 worker 页，wechat 走进程内纯 HTTP 直连；两源串行推进
                 for src in SOURCE_CHAIN[1:]:
@@ -286,7 +290,7 @@ def _search_response(request, form):
             try:
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                     f_cdp = pool.submit(run_cdp)
-                    run_mof()
+                    _run_mof(job, form)
                     f_cdp.result()
             except Exception:
                 pass
@@ -515,20 +519,5 @@ def create_app():
     async def guide_apply(request):
         form = await request.form()
         return _search_response(request, form)
-
-    @rt("/tool/{tool}", methods=["POST"])
-    async def tool_post(request):
-        tool = str(request.path_params.get("tool", ""))
-        form = await request.form()
-        out = service.run_tool(tool, form)
-        return _partial(request, formatter.tool_result_panel(out))
-
-    @rt("/health", methods=["GET"])
-    def health_get():
-        return JSONResponse(service.health())
-
-    @rt("/health-panel", methods=["GET"])
-    def health_panel_get(request):
-        return _partial(request, formatter.health_panel(service.health()))
 
     return app

@@ -79,7 +79,7 @@ def test_no_cli_shell_instructions_in_user_facing_text():
     """面向普通用户的文案不得要求手动开终端跑脚本，也不得让用户手输网址。"""
     files = [
         ROOT / "web" / "core" / "service.py",
-        ROOT / "web" / "ui" / "formatter.py",
+        ROOT / "web" / "ui" / "panels.py",
         ROOT / "web" / "README.md",
         ROOT / "web" / "launcher.json",
     ]

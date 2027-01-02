@@ -50,9 +50,7 @@ def main() -> int:
         if app.locator("#filters-wrap").get_attribute("hidden") is not None:
             app.click("#filters-toggle")
         assert app.locator("#filters-wrap").get_attribute("hidden") is None
-        app.click("#health-refresh")
-        app.wait_for_timeout(1500)
-        assert "已连接" in app.locator("#health-panel").inner_text()
+        assert app.locator('#tools a[data-tool-link]').count() >= 8
         app.locator(".quick-tax").first.click()
         app.wait_for_timeout(1000)
         print("APP-IN CLICKS PASS")

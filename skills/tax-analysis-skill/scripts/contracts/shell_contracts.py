@@ -26,20 +26,6 @@ def check_shell_red_lines(src: str) -> list[str]:
 
 
 
-def check_health_handshake(service_src: str, bridge_src: str) -> list[str]:
-    """健康检查必须与取数同口径实测握手，不得只看 /json/version 200 就报已连接。"""
-    bad = []
-    if "cdp_handshake_ok" not in service_src:
-        bad.append("web/service.py 未调用 cdp_handshake_ok，会重演健康检查假连接")
-    if not re.search(r"def cdp_handshake_ok\(", bridge_src):
-        bad.append("scripts/fetch/web_bridge.py 缺少 cdp_handshake_ok 实测握手函数")
-    if "_connect" not in bridge_src:
-        bad.append("scripts/fetch/web_bridge.py 未实测 _engine._connect 握手")
-    return bad
-
-
-
-
 def check_engine_worker_cleanup(src: str) -> list[str]:
     """worker 页跨子进程共享复用，不反复新建/关闭，避免弹窗瞬闪。"""
     bad = []

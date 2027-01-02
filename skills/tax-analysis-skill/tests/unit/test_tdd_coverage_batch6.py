@@ -225,10 +225,6 @@ def test_shell_contracts_violation_branches():
     bad = sc.check_shell_red_lines("import shutil\nshutil.rmtree(p)\n--no-sandbox\nprivate_mode = False\n")
     assert any("不得自行批量删除" in b for b in bad)
 
-    bad = sc.check_health_handshake("no handshake here", "no connect here")
-    assert any("缺少 cdp_handshake_ok 实测握手函数" in b for b in bad)
-    assert any("未实测 _engine._connect 握手" in b for b in bad)
-
     bad = sc.check_engine_worker_cleanup("page.close()\nw.close()\n")
     assert any("close_worker" in b for b in bad)
     assert any("atexit" in b for b in bad)

@@ -1,1 +1,6 @@
-{"script":"02_results_original_scroll","bodyLen":4949,"readErr":0,"bodyLen2":4949,"countText":"共 175 条","total":175,"pagerInfo":"第 1 / 18 页 · 共 175 条","dist":"{\"flk\":7,\"chinatax\":64,\"ctaxnews\":13,\"mof\":36,\"shui5\":30,\"wechat\":25}","checks":["聚合返回卡片数 :: 175","结果条数文案 :: 共 175 条","DOM 卡片数与摘要条数一致 :: 共 175 条 / cards=175","首屏显示 10 张卡片 :: 10","分页信息与摘要一致 :: 第 1 / 18 页 · 共 175 条","卡片含刻度/排序/来源/原文属性","卡片来源标签","时效徽章类名 :: badge status-valid","标题节点为 h3 > a.result-title","标题指向 /original 原文入口 :: /original?source=flk&url=https%3A%2F%2Fflk.npc.gov.cn%2Fdetail.html%3F","标题带 data-open-original","无旧外链 rel/target 属性","无旧复制链接按钮","无旧内联详情按钮","无旧内联详情面板","关键词 <mark> 高亮 :: 502","源标签含条数 :: 国家法律法规数据库：7 条","选中源标签高亮","该源结果一页内无分页控件 ::  btns=0","该源可见卡片数与标签条数一致 :: vis=7 count=7","第 2 页显示卡片 :: 10","第 2 页首卡排序位次 >= 10 :: 13","鼠标滚轮向下滚动 :: 3983","390px 移动视口无横向溢出 :: {\"sw\":390,\"iw\":390}","点击标题读取原文正文成功 :: bodyLen=4949 readErr=0","原文页含标题与正文段落 :: 中华人民共和国增值税法","卡片含「原文」操作入口","「原文」按钮同样读到真实正文 :: 4949","控制台无错误 :: []","本地网络无 4xx/5xx :: []"],"consoleErrors":[],"localBad":[]}
+### Error
+page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL
+Call log:
+  - navigating to "null/", waiting until "domcontentloaded"
+
+

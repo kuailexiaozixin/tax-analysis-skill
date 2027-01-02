@@ -30,8 +30,6 @@ def run_all(root: Path) -> dict[str, list[str]]:
         "shell_red_lines": check_shell_red_lines(read(root / "scripts" / "shell.py")),
         "root_clean": check_root_clean(root),
         "key_fname": check_key_fname(read(web / "app.py")),
-        "health_handshake": check_health_handshake(read(web / "core" / "service.py"),
-                                                   read(root / "scripts" / "fetch" / "web_bridge.py")),
         "oneclick_bootstrap": check_oneclick_bootstrap(read(web / "main.py")),
         "search_form_sync": check_search_form_sync(read(web / "ui" / "views.py")),
         "engine_worker_cleanup": check_engine_worker_cleanup(

@@ -177,25 +177,6 @@ def guide_panel(step, nature: str = "", keyword: str = ""):
         P(plan["hint"], cls="guide-hint"),
         cls="guide-summary",
     )
-    if plan.get("mode") == "tool":
-        tool = plan.get("tool") or "qrefund"
-        form = Form(
-            Input(type="hidden", name="nature", value=nature),
-            Div(Label("商品代码", cls="field-label"),
-                Input(type="text", name="code", value=keyword_value, cls="input"),
-                cls="field"),
-            Div(Label("商品名称（可选）", cls="field-label"),
-                Input(type="text", name="name", value="", cls="input"),
-                cls="field"),
-            _guide_actions(
-                back_btn,
-                Button("生成搜索", type="submit", cls="btn btn-primary"),
-            ),
-            id="guide-form", cls="guide-form",
-            **{"hx-post": f"/tool/{tool}", "hx-target": "#tool-result",
-               "hx-swap": "outerHTML"},
-        )
-        return Section(head, summary, form, id="guide-panel", cls="card guide-panel")
     hidden = [
         Input(type="hidden", name="nature", value=nature),
         Input(type="hidden", name="mode", value=plan.get("mode", "aggregate")),

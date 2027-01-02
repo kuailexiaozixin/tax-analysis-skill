@@ -164,27 +164,6 @@ def test_detail_panel_without_body_shows_read_message():
     assert "原文地址" in out
 
 
-def test_tool_result_panel_error_and_data():
-    tool = {"label": "出口退税率查询", "desc": "按商品代码查退税率"}
-    ok = {
-        "tool": "qrefund", "label": "出口退税率查询", "ok": True, "status": "ok",
-        "exit_code": 0, "message": "", "fetched_at": "2026-12-23T10:30:00+08:00",
-        "data": {"service": "qrefund", "title": "出口退税率查询", "url": "https://hd.chinatax.gov.cn/x",
-                 "filled": ["code", "name"], "resultText": "征税税率 9%\n增值税退税率 0%",
-                 "tables": [{"rows": ["商品名称 | 征税税率", "野马 | 9%"]}],
-                 "diagnosis": "结果以官方页面为准", "inputs": []},
-    }
-    out = html(F.tool_result_panel(ok))
-    assert 'id="tool-result"' in out and "出口退税率查询" in out
-    assert "征税税率 9%" in out and "野马 | 9%" in out
-    assert "原始回执" in out
-    err = dict(ok, ok=False, status="shell_unavailable", message="数据源未连接：9333 CDP 壳未就绪。",
-               data={})
-    out2 = html(F.tool_result_panel(err))
-    assert "数据源未连接" in out2
-    assert 'id="tool-retry"' in out2 and 'hx-include="#tool-form input"' in out2
-
-
 def test_filters_fragment_aggregate_vs_single_real_controls():
     agg = html(F.filters_fragment({"mode": "aggregate"}))
     assert 'name="source"' in agg and 'name="n"' not in agg
@@ -211,17 +190,6 @@ def test_guide_panel_steps_and_buttons():
     assert "上一步" in s3 and "生成搜索" in s3
     assert 'hx-post="/guide/apply"' in s3
     assert "国家法律法规数据库" in s3
-
-
-def test_health_panel_shows_connection_sources_and_refresh():
-    data = {"ok": False, "endpoint": "http://127.0.0.1:9333", "cdp": "",
-            "message": "未连接：连接被拒绝", "sources": ["chinatax", "flk", "qrefund", "q12366"],
-            "last_diagnosis": "数据源未连接", "checked_at": "2026-12-23T10:30:00+08:00"}
-    out = html(F.health_panel(data))
-    assert 'id="health-panel"' in out and 'id="health-refresh"' in out
-    assert "未连接" in out and "9333" in out
-    assert "qrefund" in out and "数据源未连接" in out
-    assert 'hx-get="/health-panel"' in out
 
 
 def test_results_panel_has_source_filter_chips_and_pagination():

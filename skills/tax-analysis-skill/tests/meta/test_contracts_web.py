@@ -80,14 +80,6 @@ def test_mutation_hardcoded_port_is_caught():
 
 
 
-def test_mutation_health_fake_connection_is_caught():
-    svc = (ROOT / "web" / "core" / "service.py").read_text(encoding="utf-8")
-    bridge = (ROOT / "scripts" / "fetch" / "web_bridge.py").read_text(encoding="utf-8")
-    assert K.check_health_handshake(svc, bridge) == []
-    assert K.check_health_handshake(svc.replace("cdp_handshake_ok(", "_empty_fn("), bridge) != []
-
-
-
 def test_mutation_post_race_is_caught():
     assert K.check_acceptance_post_race(
         "const beforePosts = posts.length; await btn.click();", "04.js") != []

@@ -6,9 +6,9 @@ import re
 
 
 def check_acceptance_no_business_mock(src: str, label: str) -> list[str]:
-    """浏览器验收不得用 page.route 伪造 /search、/detail、/tool 业务响应。"""
+    """浏览器验收不得用 page.route 伪造 /search、/detail 业务响应。"""
     bad = []
-    for route in ("/search", "/detail", "/tool/"):
+    for route in ("/search", "/detail"):
         if re.search(r"page\.route\([^)]*" + re.escape(route), src):
             bad.append(f"{label} 用 page.route 伪做了 {route} 业务响应，点击验收不经过真实后端")
     return bad

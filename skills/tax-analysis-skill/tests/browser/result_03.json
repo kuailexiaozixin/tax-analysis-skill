@@ -1,3 +1,6 @@
 ### Error
-Error: FAIL 单源原文真实正文读取成功 :: bodyLen=0 readErr=1
+page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL
+Call log:
+  - navigating to "null/", waiting until "domcontentloaded"
+
 

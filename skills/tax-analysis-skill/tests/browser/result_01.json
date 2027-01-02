@@ -1,1 +1,6 @@
-{"script":"01_home_keyboard_toggle_aggregate","elapsed_ms":2376,"heading":"检索结果","scope":"六源聚合 · 增值税","count":63,"countText":"共 63 条","chips":["全部","中国税务报：17 条","国家法律法规数据库：8 条","国家税务总局：38 条"],"checks":["页面标题 :: 税法依据实时检索","H1 主标题","页脚免责声明","8 个快捷税种按钮 :: 增值税,企业所得税,个人所得税,消费税,关税,印花税,房产税,土地增值税","高级筛选默认收起","筛选按钮 aria-expanded=false","Tab 从关键词到搜索按钮","Tab 到首个快捷税种 :: 增值税","Tab 到高级筛选按钮","点击后高级筛选展开可见","展开 aria-expanded=true","按钮文案变为收起高级筛选 :: 收起高级筛选 ▴","筛选表单可见","再次点击后高级筛选收起","按钮文案恢复展开高级筛选","真实键盘输入自定义关键词 :: 增值税","聚合检索结果标题 :: 检索结果","结果范围显示六源聚合 :: 六源聚合 · 增值税","聚合返回卡片数 :: 63","结果条数文案 :: 共 63 条","聚合来源命中标签 :: 全部|中国税务报：17 条|国家法律法规数据库：8 条|国家税务总局：38 条","关键词 <mark> 高亮 :: 194","快捷/搜索后关键词保留","控制台无错误 :: []","本地网络无 4xx/5xx :: []"],"consoleErrors":[],"localBad":[]}
+### Error
+page.goto: Protocol error (Page.navigate): Cannot navigate to invalid URL
+Call log:
+  - navigating to "null/", waiting until "domcontentloaded"
+
+

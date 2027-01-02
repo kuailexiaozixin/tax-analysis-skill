@@ -24,16 +24,19 @@ DISCLAIMER = "免责声明：本工具仅实时检索公开渠道的税法依据
 
 SOURCE_LABELS = {k: v.label for k, v in _SOURCES.items()}
 
-TOOL_LABELS = {
-    "q12366": "12366 纳税咨询",
-    "qinvoice": "发票查验",
-    "qrefund": "出口退税率查询",
-    "qetax": "电子税务局公众查询",
-    **{f"wc_{s['key']}": s["name"] for s in _WC.SERVICES
-       if s["key"] in ("tax_agent", "credit_a", "major_violation", "cit_filing", "exemption_codes")},
-}
+# 工具标签 → 税务总局官方页面；只做外链直达，不设站内假表单（URL 单一来源于 wantcheck_spec）
+TOOL_LINKS = (
+    ("12366 纳税咨询", _WC.SERVICE_12366 + "/"),
+    ("发票查验", _WC.INVOICE_PAGE),
+    ("出口退税率查询", _WC.EXPORT_PAGE),
+    ("电子税务局公众查询", "https://etax.chinatax.gov.cn/"),
+    ("涉税专业服务机构查询", _WC.TAX_AGENT_MAIN),
+    ("纳税信用A级纳税人名单", _WC.PROVINCE_CREDIT_A),
+    ("重大税收违法案件查询", _WC.PROVINCE_MAJOR_VIOLATION),
+    ("政策法规库", _WC.FGK),
+)
 
-ALL_LABELS = {**SOURCE_LABELS, **TOOL_LABELS}
+ALL_LABELS = dict(SOURCE_LABELS)
 
 # 原文窗口 js_api 允许加载的域名白名单（最小暴露面，防页面脚本诱导加载任意外部 URL）：
 # 本机回环地址 + 已登记的官方/检索来源域；匹配规则为精确相等或其子域。
@@ -93,56 +96,6 @@ FILTER_SPECS = {
     ],
 }
 
-# 业务工具：mode 为取数子命令，fields 为白名单字段（name/label/flag/max_len/required）。
-TOOLS = {
-    "q12366": {
-        "label": TOOL_LABELS["q12366"],
-        "desc": "向 12366 纳税咨询提交问题并查看官方答复",
-        "mode": "query",
-        "fields": [{"name": "question", "label": "咨询问题", "flag": "--question",
-                    "max_len": 200, "required": True}],
-    },
-    "qinvoice": {
-        "label": TOOL_LABELS["qinvoice"],
-        "desc": "打开国家税务总局全国增值税发票查验平台",
-        "mode": "open",
-        "fields": [],
-    },
-    "qrefund": {
-        "label": TOOL_LABELS["qrefund"],
-        "desc": "按商品代码或商品名称查询出口退税率",
-        "mode": "query",
-        "fields": [
-            {"name": "code", "label": "商品代码", "flag": "--code", "max_len": 30, "required": False},
-            {"name": "name", "form_name": "goods_name", "label": "商品名称",
-             "flag": "--name", "max_len": 60, "required": False},
-        ],
-    },
-    "qetax": {
-        "label": TOOL_LABELS["qetax"],
-        "desc": "打开电子税务局公众查询入口",
-        "mode": "open",
-        "fields": [],
-    },
-}
-
-# 「我要查」业务工具：标签/描述单一来源于 wantcheck_spec，字段白名单在此一处登记
-_WANTCHECK_FIELDS = {
-    key: [{"name": name, "label": label, "flag": "--" + name, "max_len": 100}]
-    for key, name, label in (
-        ("tax_agent", "keyword", "机构名称关键词"),
-        ("credit_a", "region", "省份"),
-        ("major_violation", "region", "省份"),
-        ("cit_filing", "keyword", "事项关键词"),
-        ("exemption_codes", "keyword", "优惠/代码关键词"),
-    )
-}
-TOOLS.update({
-    f"wc_{key}": {"label": TOOL_LABELS[f"wc_{key}"], "desc": _WC.SERVICE_BY_KEY[key]["desc"],
-                  "mode": "wantcheck", "fields": fields}
-    for key, fields in _WANTCHECK_FIELDS.items()
-})
-
 # 快捷税种列全我国现行 18 个法定税种，单一权威为 scripts.core.tax_types.TAX_TYPES；
 # 「税收征管」「税收优惠」是主题分类而非税种，不入列。
 QUICK_TAX_TYPES = tuple(k for k in _TAX_TYPES if k not in ("税收征管", "税收优惠"))
@@ -163,8 +116,8 @@ GUIDE_NATURES = (
 )
 
 GUIDE_PLANS = {
-    "data_point": {"mode": "tool", "tool": "qrefund", "source": "qrefund", "label": "出口退税率查询",
-                   "hint": "将查询出口退税率等业务数据：输入商品代码或商品名称，结果以官方页面为准。"},
+    "data_point": {"mode": "single", "source": "chinatax", "label": "国家税务总局",
+                   "hint": "将检索税率、退税率、税目与代码目录等官方业务数据；也可点击上方「出口退税率查询」直达官网。"},
     "status_check": {"mode": "single", "source": "flk", "label": "国家法律法规数据库",
                      "hint": "将按文号或法规名称核对时效与修订情况。"},
     "norm_text": {"mode": "single", "source": "flk", "label": "国家法律法规数据库",

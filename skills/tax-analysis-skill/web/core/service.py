@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""Web 服务层：表单白名单校验、业务层调用、状态映射、工具/详情/健康/引导。"""
+"""Web 服务层：表单白名单校验、业务层调用、状态映射与详情读取。"""
 from __future__ import annotations
 
-import json
-import os
 import re
 import sys
-import tempfile
-import urllib.request
 from datetime import date as _date
 from pathlib import Path
-from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 _PKGROOT = ROOT
@@ -20,7 +15,7 @@ if str(_PKGROOT) not in sys.path:
 from scripts.aggregate import aggregator # noqa: E402
 from scripts.aggregate import classify # noqa: E402
 from scripts.fetch import web_bridge # noqa: E402
-from scripts.core._common import STATUS_OK, now_iso # noqa: E402
+from scripts.core._common import now_iso # noqa: E402
 from web.config import catalog as C  # noqa: E402
 from web.core import filters as common_filters  # noqa: E402
 from web.core.detail import _valid_url, _extract_body  # noqa: E402
@@ -28,7 +23,6 @@ from web.core.guidance import guidance_plan  # noqa: E402
 
 _TIMEOUT = 120
 _FILTER_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_last_diagnosis = ""
 
 _SHELL_MSG = (
     "数据源未连接：取数通道暂未就绪，请点击重试；"
@@ -58,11 +52,6 @@ def _val(form, key: str) -> str:
     if isinstance(value, (list, tuple)):
         value = value[-1] if value else ""
     return "" if value is None else str(value)
-
-
-def _set_diagnosis(message: str) -> None:
-    global _last_diagnosis
-    _last_diagnosis = str(message or "")
 
 
 def _valid_date(value: str) -> bool:
@@ -216,7 +205,6 @@ def _status_message(status: str, diagnosis: str | None = None) -> str:
 
 def _error_outcome(req: dict, *, status: str, message: str, retry: bool,
                    fetched_at: str = "", diagnosis: str = "", source: str = "") -> dict:
-    _set_diagnosis(message)
     return _outcome(
         req, kind="error", ok=False, status=status, message=message,
         diagnosis=diagnosis, retry=retry, fetched_at=fetched_at or now_iso(),
@@ -426,56 +414,6 @@ def search_from_form(form, *, group: str | None = None, timeout: float = _TIMEOU
         )
 
 
-def _tool_outcome(tool: str, label: str, **kw) -> dict:
-    base = {
-        "tool": tool, "label": label, "ok": False, "status": "error",
-        "exit_code": None, "message": "", "data": {}, "retry": False,
-        "fetched_at": now_iso(),
-    }
-    base.update(kw)
-    return base
-
-
-def run_tool(tool: str, form) -> dict:
-    spec = C.TOOLS.get(tool)
-    if not spec:
-        return _tool_outcome(str(tool), "", status="validation_error",
-                             message=f"未知工具：{tool}")
-    label = spec["label"]
-    args: list[str] = []
-    for field in spec.get("fields", []):
-        raw = _val(form, field.get("form_name", field["name"])).strip()
-        if not raw:
-            if field.get("required"):
-                return _tool_outcome(tool, label, status="validation_error", retry=False,
-                                     message=f"请填写「{field['label']}」。")
-            continue
-        max_len = int(field.get("max_len", 200))
-        if len(raw) > max_len:
-            return _tool_outcome(tool, label, status="validation_error", retry=False,
-                                 message=f"「{field['label']}」过长（最多 {max_len} 字）。")
-        args += [field["flag"], raw]
-    tmp = _temp_out()
-    try:
-        res = web_bridge.fetch(tool, spec["mode"], *args, out=tmp, timeout=_TIMEOUT)
-        data = _read_out(tmp) or (res.data if isinstance(res.data, dict) else {})
-    finally:
-        Path(tmp).unlink(missing_ok=True)
-    status = data.get("status") or res.status
-    if res.exit_code == 10 or status == "shell_unavailable":
-        _set_diagnosis(_SHELL_MSG)
-        return _tool_outcome(tool, label, status="shell_unavailable", exit_code=res.exit_code,
-                             message=_SHELL_MSG, data=data, retry=True)
-    if res.exit_code != 0 or status not in STATUS_OK:
-        message = _status_message(status, data.get("diagnosis") or res.diagnosis)
-        _set_diagnosis(message)
-        return _tool_outcome(tool, label, status=status, exit_code=res.exit_code,
-                             message=message, data=data, retry=status in _RETRYABLE)
-    return _tool_outcome(tool, label, ok=True, status=status, exit_code=res.exit_code,
-                         message="", data=data, retry=False,
-                         fetched_at=data.get("fetched_at") or now_iso())
-
-
 def fetch_detail(source: str, url: str, meta: dict | None = None) -> dict:
     meta = meta if isinstance(meta, dict) else {}
     fetched_at = now_iso()
@@ -517,7 +455,6 @@ def fetch_detail(source: str, url: str, meta: dict | None = None) -> dict:
     status = data.get("status") or res.status
     if res.exit_code == 10 or status == "shell_unavailable":
         info["read_message"] = _SHELL_MSG
-        _set_diagnosis(_SHELL_MSG)
         return info
     if res.exit_code != 0 or status not in ("ok",):
         info["read_message"] = _status_message(status, data.get("diagnosis") or res.diagnosis)
@@ -530,39 +467,5 @@ def fetch_detail(source: str, url: str, meta: dict | None = None) -> dict:
     info["read_ok"] = True
     info["fetched_at"] = data.get("fetched_at") or fetched_at
     return info
-
-
-def probe_shell(timeout: float = 6.0) -> dict:
-    """健康检查必须与取数同口径：HTTP /json/version 200 不代表 CDP 握手可用。"""
-    from scripts.core._common import Config
-    endpoint = Config.cdp_endpoint()
-    try:
-        with urllib.request.urlopen(endpoint + "/json/version", timeout=timeout) as resp:
-            raw = resp.read()
-        info = json.loads(raw.decode("utf-8", "replace")) if raw else {}
-        cdp = str(info.get("Browser") or info.get("webSocketDebuggerUrl") or "")
-        # 以取数引擎同一条 CDP 连接作准，短超时且子进程隔离，避免误报与污染 Web 进程
-        ok, reason = web_bridge.cdp_handshake_ok(timeout=min(timeout, 8.0))
-        if not ok:
-            return {"ok": False, "endpoint": endpoint, "cdp": "",
-                    "message": f"壳已发现但取数通道不可用：{reason}"}
-        return {"ok": True, "endpoint": endpoint, "cdp": cdp,
-                "message": f"已连接 {endpoint} CDP 壳"}
-    except (OSError, ValueError, TimeoutError, json.JSONDecodeError) as exc:
-        return {"ok": False, "endpoint": endpoint, "cdp": "",
-                "message": f"未连接：{exc}"}
-
-
-def health() -> dict:
-    probed = probe_shell()
-    return {
-        "ok": bool(probed.get("ok")),
-        "endpoint": probed.get("endpoint", ""),
-        "cdp": probed.get("cdp", ""),
-        "message": probed.get("message", ""),
-        "sources": list(web_bridge.list_sources()),
-        "last_diagnosis": _last_diagnosis,
-        "checked_at": now_iso(),
-    }
 
 

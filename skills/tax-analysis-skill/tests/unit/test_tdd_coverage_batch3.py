@@ -171,7 +171,7 @@ def test_fast_http_flk_ctaxnews_and_mof_parse():
     orig_req = fh._request
     fh._request = lambda method, url, **kw: FakeResp(200, text=html)
     try:
-        rows, src = fh._mof("增值税", {})
+        rows, src = fh._mof("kw", {})
     finally:
         fh._request = orig_req
     assert src == "mof"

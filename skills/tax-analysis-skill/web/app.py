@@ -31,9 +31,10 @@ _JOBS: dict[str, tuple | dict] = {}
 _LATEST_JOB = ""
 JOB_TTL = 300.0
 SOURCE_CHAIN = ("mof", "shui5", "wechat")
-# 按源硬超时（秒）：mof 走官网栏目页纯 HTTP（约 3 s，6 s 收口），
-# 不再回退已故障的 was5 CDP 通道；shui5 覆盖一次 WAF 冷却+重取；wechat 给足 45 s。
-SOURCE_TIMEOUTS = {"mof": 6.0, "shui5": 120.0, "wechat": 45.0}
+# 按源硬超时（秒）：mof 纯 HTTP 最多 9 s，CDP 兜底共用同一总预算（12 s），
+# 保证 /search/practice 返回前收口，不让「财政部：检索中…」长期挂起；
+# shui5 源内 WAF 冷却为 60 s，120 s 覆盖一次冷却+一次重取；wechat 给足 45 s。
+SOURCE_TIMEOUTS = {"mof": 12.0, "shui5": 120.0, "wechat": 45.0}
 # 「重试该源」可重取的源：后台链三源 + 纯 HTTP 快通道法律源（由 SOURCES 单一派生）
 RETRY_SOURCES = SOURCE_CHAIN + tuple(s for s in FAST_HTTP_SOURCES if s not in SOURCE_CHAIN)
 
@@ -90,11 +91,19 @@ def _set_source_outcome(job: str, source: str, outcome):
 
 
 def _run_mof(job: str, form):
-    """财政部官网栏目页纯 HTTP 取数；不再回退已故障的 was5 CDP 通道。"""
+    """财政部 HTTP + CDP 兜底共用总预算，超时即收口为失败事件，不挂「检索中…」。"""
+    deadline = time.monotonic() + _source_timeout("mof")
+    outcome = None
     try:
         outcome = service.fast_background_from_form(form)
     except Exception:
-        outcome = None
+        pass
+    if outcome is None and time.monotonic() < deadline:
+        try:
+            outcome = service.cdp_source_from_form(
+                form, "mof", timeout=max(1, int(deadline - time.monotonic())))
+        except Exception:
+            outcome = None
     _set_source_outcome(job, "mof", outcome)
 
 
@@ -447,6 +456,8 @@ def create_app():
             return HTMLResponse("")
         try:
             outcome = service.fast_source_from_form(entry["form"], src, timeout=_source_timeout(src))
+            if outcome is None and src == "mof":
+                outcome = service.cdp_source_from_form(entry["form"], src, timeout=_source_timeout(src))
         except Exception:
             outcome = None
         _set_source_outcome(job, src, outcome)

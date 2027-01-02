@@ -53,17 +53,12 @@ class Api:
         from scripts.core._common import Config
         self.base_url = (base_url or f"http://127.0.0.1:{Config.web_port()}").rstrip("/")
         self._window = None
-        self._tool_window = None
 
     def precreate_window(self):
-        """在 webview.start 前预建隐藏原文/工具窗口，后续点击仅 load_url + show。"""
+        """在 webview.start 前预建隐藏原文窗口，后续点击仅 load_url + show。"""
         import webview
         self._window = webview.create_window(
             "原文正文", "about:blank", hidden=True, text_select=True,
-            resizable=True, js_api=self,
-        )
-        self._tool_window = webview.create_window(
-            "官网工具", "about:blank", hidden=True, text_select=True,
             resizable=True, js_api=self,
         )
         return self._window
@@ -98,33 +93,6 @@ class Api:
                 self._window = None
         self._window = webview.create_window(
             title, href, text_select=True, width=1000, height=760,
-            resizable=True,
-        )
-        return True
-
-    def open_external(self, href: str, token: str = "") -> bool:
-        """官网工具在独立原生窗口打开，关闭即可回主检索页，不覆盖当前页面。"""
-        expected = getattr(webview, "token", "")
-        if expected and str(token or "") != str(expected):
-            print("[original] 拒绝跨窗口 js_api 调用：token 不匹配", file=sys.stderr)
-            return False
-        href = str(href or "")
-        if not is_allowed_href(href, self.base_url):
-            print(f"[original] 拒绝加载非白名单 URL：{href[:120]}", file=sys.stderr)
-            return False
-        if not href.startswith(("http://", "https://")):
-            href = self.base_url + "/" + href.lstrip("/")
-        from scripts.core._common import runtime_errors
-        w = self._tool_window
-        if w is not None and not getattr(w, "closed", False):
-            try:
-                w.load_url(href)
-                w.show()
-                return True
-            except runtime_errors():
-                self._tool_window = None
-        self._tool_window = webview.create_window(
-            "官网工具", href, text_select=True, width=1000, height=760,
             resizable=True,
         )
         return True

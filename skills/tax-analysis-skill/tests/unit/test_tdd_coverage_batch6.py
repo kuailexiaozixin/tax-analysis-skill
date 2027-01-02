@@ -360,7 +360,7 @@ def test_flk_extract_bbbs_hex_and_cli(monkeypatch, capsys, tmp_path):
 
 
 # ============================================================================
-# search_source/mof/fetch.py：goto 等待、去重跳过、CLI 全模式与异常
+# search_source/mof/fetch.py：goto 等待与超时、栏目页检索、CLI 全模式与异常
 # ============================================================================
 
 class _FakeEng:
@@ -389,18 +389,10 @@ def test_mof_goto_failed_wait_and_dedupe_break(monkeypatch):
     assert ok is False and err == "none"
     assert ("wait", 100) in eng.log
 
-    def ev(js, arg):
-        if js is mof._INP_PAGE_EXTRACT:
-            return {"rows": [
-                {"title": "增值税一", "url": "https://szs.mof.gov.cn/t20240101_1.htm", "snippet": ""},
-                {"title": "增值税重复", "url": "https://szs.mof.gov.cn/t20240101_1.htm", "snippet": ""},
-            ], "totalText": "", "total": None, "hasNext": True}
-        if js is mof._INP_NORM:
-            return [{"title": r["title"], "url": r["url"]} for r in arg]
-        return {}
-
-    monkeypatch.setattr(mof, "_goto_page", lambda *a, **kw: (True, ""))
-    monkeypatch.setattr(mof, "eng", _FakeEng(nav=[200], ev=ev))
+    from scripts.fetch import fast_http as fh
+    monkeypatch.setattr(fh, "_mof", lambda kw, filters=None: (
+        [{"title": "增值税一", "url": "https://szs.mof.gov.cn/t20240101_1.htm",
+          "department": "税政司"}], "mof"))
     d = mof._search_driver("search", "增值税", 1, {"税政司": "231440"}, "税政司", 1, 3)
     assert d["status"] == "ok" and d["returned"] == 1
 
@@ -841,16 +833,17 @@ class _Resp:
 
 
 def test_runner_live_error_branches(monkeypatch, capsys):
-    health = json.dumps({"ok": True, "message": "ok"}).encode("utf-8")
+    home = ('<div class="app" data-page="home">税法依据实时检索'
+            '<a data-tool-link="12366" target="_blank">x</a></div>')
     agg_html = '<div class="result-card"></div>检索结果<a data-original="/original?id=1">原文</a>'
 
-    # 92：/health 异常
+    # 92：首页握手异常
     monkeypatch.setattr(qr, "_get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down")))
     assert qr.layer_live() is False
     capsys.readouterr()
 
     # 102：聚合检索异常
-    monkeypatch.setattr(qr, "_get", lambda path, timeout=0: health.decode())
+    monkeypatch.setattr(qr, "_get", lambda path, timeout=0: home)
     monkeypatch.setattr(qr, "_post", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("agg")))
     assert qr.layer_live() is False
     capsys.readouterr()
@@ -860,13 +853,13 @@ def test_runner_live_error_branches(monkeypatch, capsys):
     assert qr.layer_live() is False
     capsys.readouterr()
 
-    # 112：详情含「未能读取原文正文」+ 112 后的单源/工具异常路径
+    # 112：详情含「未能读取原文正文」+ 112 后的单源异常路径
     detail_dirty = ('<div class="orig-body">正文内容正文内容正文内容正文内容</div>'
                     '<div>未能读取原文正文</div>')
     seq = {"post": 0}
 
     def get_dirty(path, timeout=0):
-        return health.decode() if path == "/health" else detail_dirty
+        return home if path == "/" else detail_dirty
 
     def post_seq(path, data, timeout=0):
         seq["post"] += 1
@@ -883,8 +876,8 @@ def test_runner_live_error_branches(monkeypatch, capsys):
     seq2 = {"post": 0}
 
     def get_detail_boom(path, timeout=0):
-        if path == "/health":
-            return health.decode()
+        if path == "/":
+            return home
         raise OSError("detail down")
 
     def post_seq2(path, data, timeout=0):
@@ -905,7 +898,7 @@ def test_runner_ensure_runtime_branches(monkeypatch, tmp_path, capsys):
         calls["n"] += 1
         if calls["n"] == 1:
             raise OSError("down")
-        return _Resp(json.dumps({"ok": True}).encode("utf-8"))
+        return _Resp(b'<div data-page="home"></div>')
 
     monkeypatch.setattr(qr.urllib.request, "urlopen", fake_urlopen)
     assert qr.ensure_runtime(timeout=1) is True

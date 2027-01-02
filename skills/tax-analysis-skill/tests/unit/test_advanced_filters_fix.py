@@ -8,7 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from fastcore.xml import to_xml
-from web import catalog as C, filters as F, formatter as FM
+from web import catalog as C, filters as F
+from web.ui import panels as FM
 
 
 def test_no_decorative_count_control_and_dead_flag():

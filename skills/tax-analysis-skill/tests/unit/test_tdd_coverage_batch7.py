@@ -600,7 +600,7 @@ def test_runner_ensure_runtime_not_ok_message_and_cleanup_success(monkeypatch, t
         if seq["n"] in (1, 2):
             raise OSError("down")
         if seq["n"] == 3:
-            return _Resp(json.dumps({"ok": False, "message": "booting"}).encode("utf-8"))
+            return _Resp(b'<div class="app" data-page="other"></div>')
         raise OSError("still down")
 
     monkeypatch.setattr(qr.urllib.request, "urlopen", fake_urlopen)
@@ -620,7 +620,7 @@ def test_runner_ensure_runtime_not_ok_message_and_cleanup_success(monkeypatch, t
     monkeypatch.setattr(qr, "ACC", tmp_path)
     monkeypatch.setattr(qr, "_RUNTIME_PROFILE", tmp_path / "profile")
     assert qr.ensure_runtime(timeout=0.15) is False
-    assert "booting" in capsys.readouterr().out
+    assert "首页缺少应用标记" in capsys.readouterr().out
     qr._RUNTIME_PROC = None
 
     # cleanup_runtime：窗口找到 → WM_CLOSE → 进程干净退出（232）

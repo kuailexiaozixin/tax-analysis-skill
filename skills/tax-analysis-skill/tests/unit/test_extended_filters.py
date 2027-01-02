@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT))
 from fastcore.xml import to_xml
-from web import catalog as C, filters as F, formatter as FM
+from web import catalog as C, filters as F
+from web.ui import panels as FM
 
 
 def test_three_new_filter_options_exist():

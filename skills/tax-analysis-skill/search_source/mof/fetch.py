@@ -3,9 +3,9 @@
 
 技术底座：pywebview 壳 + 进程内 Playwright connect_over_cdp 直连。
 取数 = 驱动侧（Python 导航/翻页/上游 5xx 重试）+ 页内提取（页内 JS 经 _engine.evaluate 在壳页执行）。
-  search  财政部统一搜索（channelid 区分税政司 231440 / 关税司 230825），perpage=20、page 1 基翻页，
-          取够 -n 即停；仅保留 *.mof.gov.cn 文章链接，过滤导航噪声与重复 URL；总数仅作近似值；
-  doc     标题/文号定位（复用 search，按标题命中过滤）；
+  search  财政部官网栏目页纯 HTTP 检索（szs/gss/www 政策发布栏目），按标题匹配关键词，
+          仅保留 *.mof.gov.cn 文章链接，过滤导航噪声与重复 URL；
+  doc     标题/文号定位（取全部栏目文章，按标题命中过滤，未命中返回候选并告警）；
   list    栏目清单（栏目页取文章链接）；
   read    单篇正文：meta(ArticleTitle/PubDate/ContentSource/Keywords)、正文首行文号、附件 PDF（仅 mof.gov.cn）；
 统一信封/退出码/UTF-8 由 scripts/core/_common.py 提供。
@@ -17,7 +17,6 @@ from __future__ import annotations
 import re
 import sys
 import time
-import urllib.parse
 import argparse
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))  # 共用基座 _engine
@@ -27,8 +26,6 @@ from scripts.core._common import FetchError, fail, finalize, setup_stdio # noqa:
 SOURCE = "mof"
 TIER = "T1"
 # 站点接口配置（站点改版时集中调整本配置区）
-SITE = "https://szs.mof.gov.cn"
-SEARCH_API = "https://search.mof.gov.cn/was5/web/search"
 # 司局频道：税政司（税制改革与税收政策）、关税司（关税与进出口税则）
 CHANNELS = {"税政司": "231440", "关税司": "230825"}
 CHANNEL_ALIASES = {"szs": "税政司", "gss": "关税司", "all": "all", "全部": "all"}
@@ -89,13 +86,6 @@ _EXTRACT = r"""
       });
       return {rows: items, totalText: m ? m[0] : '', total: m ? parseInt(m[1].replace(/,/g, ''), 10) : null, noResult: noResult, hasNext: hasNext};
     };
-"""
-
-_INP_PAGE_EXTRACT = r"""
-cfg => {
-""" + _EXTRACT + r"""
-    return extractItems(cfg);
-}
 """
 
 _INP_NORM = r"""
@@ -173,90 +163,39 @@ def _goto_page(url: str, wait_ms: int = 300, retries: int | None = None) -> tupl
 
 def _search_driver(mode: str, kw: str, n: int, chans: dict, channelLabel: str,
                    page_start: int, pages_max: int) -> dict:
+    """标题检索/文号定位：官网栏目页纯 HTTP 取数（was5 搜索接口读超时已弃用）。"""
     t0 = time.time()
-    raw_rows: list[dict] = []
-    seen: set[str] = set()
+    from scripts.fetch import fast_http
+    rows, _src = fast_http._mof(kw if mode == "search" else "")
+    if len(chans) == 1:  # 单司局：按部门过滤
+        rows = [r for r in rows if r.get("department") in chans]
     warnings: list[dict] = []
-    errors: list[dict] = []
-    pages_fetched: list[dict] = []
-    channel_totals: dict[str, int] = {}
-    total_text = ''
-
-    for name, cid in chans.items():
-        p = page_start
-        while p < page_start + pages_max:
-            if p > page_start and mode == "search" and len(raw_rows) >= n:
-                break
-            u = (f"{SEARCH_API}?channelid={cid}&searchword={urllib.parse.quote(kw)}"
-                 f"&perpage={PERPAGE}&page={p}")
-            ok, last_err = _goto_page(u, wait_ms=300, retries=UPSTREAM_RETRY)
-            if not ok:
-                errors.append({"code": "http_error", "message": last_err or "goto failed",
-                               "channel": name, "page": p, "url": u, "retryable": True})
-                break
-            try:
-                got = eng.evaluate(_INP_PAGE_EXTRACT, {"artRe": ARTICLE_RE, "p": p})
-            except (RuntimeError, TimeoutError, OSError):
-                # 导航刚结束 execution context 被销毁的竞态：短暂等待后重试一次
-                eng.wait(800)
-                try:
-                    got = eng.evaluate(_INP_PAGE_EXTRACT, {"artRe": ARTICLE_RE, "p": p})
-                except (RuntimeError, TimeoutError, OSError) as exc:
-                    errors.append({"code": "page_failed", "message": str(exc)[:160],
-                                   "channel": name, "page": p, "retryable": True})
-                    break
-            pages_fetched.append({"channel": name, "page": p, "count": len(got["rows"]),
-                                  "totalText": got["totalText"], "hasNext": got["hasNext"]})
-            if got.get("totalText"):
-                total_text = got["totalText"]
-            if got.get("total") is not None:
-                channel_totals[name] = got["total"]
-            added = 0
-            for r in got["rows"]:
-                if r["url"] in seen:
-                    continue
-                seen.add(r["url"])
-                raw_rows.append({**r, "channel": name, "cid": cid, "page": p})
-                added += 1
-            if not added or not got.get("hasNext"):
-                break
-            p += 1
-
-    site_total_approx = sum(channel_totals.values()) if channel_totals else None
-    out_rows = eng.evaluate(_INP_NORM, raw_rows)
     matched = None
-    row_out = out_rows
+    row_out = rows
     if mode == "doc":
-        hit = [r for r in out_rows if kw in r.get("title", "")]
+        hit = [r for r in rows if kw in r.get("title", "")]
         matched = len(hit)
-        row_out = hit if hit else out_rows
-        if not hit and out_rows:
+        row_out = hit if hit else rows
+        if not hit and rows:
             warnings.append({"code": "doc_exact_miss", "message": "未按标题命中，返回检索候选供核对"})
-
     taken = row_out if n <= 0 else row_out[:n]
-    if total_text:
-        warnings.append({"code": "total_approx", "message": "上游总数为近似值（多次请求可能不一致），原文：" + total_text})
-    status = "ok"
-    confirmed_empty = False
-    hint = ""
-    if not taken:
-        if errors:
-            status = "network_error"
-        else:
-            status = "empty_confirmed"
-            confirmed_empty = True
-            hint = "上游明确返回 0 条（无结果文案）；可改用 --channel all 或 --channel szs 查询"
-    capped = (site_total_approx is not None and site_total_approx > len(taken)) or len(row_out) > len(taken)
+    if taken:
+        status, confirmed_empty, hint = "ok", False, ""
+    else:
+        status, confirmed_empty = "empty_confirmed", True
+        hint = "上游栏目页无匹配结果；可改用 --channel all 或检查关键词"
     out = {
-        "mode": mode, "keyword": kw, "status": status, "confirmed_empty": confirmed_empty, "hint": hint,
-        "total": site_total_approx, "site_total": None, "site_total_reported": site_total_approx,
-        "site_total_approx": site_total_approx, "site_total_text": total_text,
-        "channel_totals": channel_totals, "channel": channelLabel,
-        "candidates": len(out_rows), "matched": matched, "returned": len(taken), "capped": capped,
-        "rows": taken, "page": page_start, "pages": pages_fetched,
-        "warnings": warnings, "errors": errors, "ms": int((time.time() - t0) * 1000),
-        "provenance": {"endpoint": SEARCH_API, "channel": "t3", "channels": chans,
-                        "perpage": PERPAGE, "total_text": total_text},
+        "mode": mode, "keyword": kw, "status": status, "confirmed_empty": confirmed_empty,
+        "hint": hint, "total": None, "site_total": None, "site_total_reported": None,
+        "site_total_approx": None, "site_total_text": "",
+        "channel_totals": {}, "channel": channelLabel,
+        "candidates": len(rows), "matched": matched, "returned": len(taken),
+        "capped": len(row_out) > len(taken),
+        "rows": taken, "page": page_start,
+        "pages": [{"channel": channelLabel, "page": 1, "count": len(rows)}],
+        "warnings": warnings, "errors": [], "ms": int((time.time() - t0) * 1000),
+        "provenance": {"endpoint": list(fast_http.MOF_PAGES), "channel": "http",
+                       "channels": chans, "perpage": PERPAGE, "total_text": ""},
     }
     if mode == "doc":
         out["doc_number"] = kw

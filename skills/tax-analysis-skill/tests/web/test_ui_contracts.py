@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from scripts.aggregate import aggregator as A
 from fastcore.xml import to_xml
 from starlette.testclient import TestClient
-from web import formatter as F
+from web.ui import panels as F
 from web.app import create_app
 
 
@@ -98,7 +98,7 @@ def test_original_window_is_native_and_in_app():
     assert 'webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False' in shell_src
     import inspect
     from web import original as O
-    src = inspect.getsource(O.Api.open_original)
+    src = inspect.getsource(O.Api)
     assert "webview.create_window" in src and "text_select=True" in src
     assert "返回检索结果" not in src
 

@@ -13,10 +13,15 @@ _OFFICIAL_HOSTS = ("chinatax.gov.cn", "mof.gov.cn", "gov.cn")
 _HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 _TAG = re.compile(r"<[^>]+>")
 _MOF_LINK = re.compile(r'<a[^>]+href=["\']([^"\']+/t\d{8}_\d+\.htm)["\'][^>]*>(.*?)</a>', re.S | re.I)
+_MOF_DATE = re.compile(r"/t(\d{4})(\d{2})(\d{2})_")
 _MOF_JD = re.compile(r"zhengwjiedu|zhengcejiedu|/jd/", re.I)
+# 财政部官网稳定可访问的政策解读栏目页（was5 搜索接口读超时，已弃用）
+_MOF_COLUMNS = ("https://szs.mof.gov.cn/zhengcejiedu/",
+                "https://www.mof.gov.cn/zhengwuxinxi/zhengcejiedu/")
 _PREFIX = re.compile(r"^(中华人民共和国|国家税务总局关于|财政部\s*税务总局关于|国务院关于)")
 _SUFFIX = re.compile(r"(的公告|的通知|的决定|的暂行条例|的实施条例)$")
 _TIMEOUT = 1.5
+_MOF_TIMEOUT = 3.0
 
 
 def core_title(title: str) -> str:
@@ -53,30 +58,34 @@ def _chinatax(kw: str) -> list[dict]:
     return out
 
 
-def _mof_channel(kw: str, cid: str) -> list[dict]:
-    out = []
+def _mof_channel(kw: str, page: str) -> list[dict]:
+    """抓取单个财政部政策解读栏目页，仅保留带解读标记的官方条目。"""
     try:
-        r = requests.get("https://search.mof.gov.cn/was5/web/search",
-                         params={"channelid": cid, "searchword": kw,
-                                 "perpage": "20", "page": "1"},
-                         headers=_HEADERS, timeout=_TIMEOUT)
+        r = requests.get(page, headers=_HEADERS, timeout=_MOF_TIMEOUT)
     except requests.RequestException:
-        return out
-    for url, title in _MOF_LINK.findall(r.text):
-        url = urllib.parse.urljoin("https://www.mof.gov.cn", url.strip())
-        title = html.unescape(_TAG.sub("", title)).strip()
+        return []
+    r.encoding = "utf-8"  # 栏目页响应头常缺 charset，默认 ISO-8859-1 会乱码
+    out = []
+    for href, inner in _MOF_LINK.findall(r.text):
+        url = urllib.parse.urljoin("https://www.mof.gov.cn", href.strip())
+        title = html.unescape(_TAG.sub("", inner)).strip()
         if not title or not _official_url(url):
             continue
         if not (_MOF_JD.search(url) or "解读" in title or "答记者问" in title):
             continue
-        out.append({"title": title, "url": url, "source": "财政部", "date": ""})
+        m = _MOF_DATE.search(url)
+        date = f"{m[1]}-{m[2]}-{m[3]}" if m else ""
+        out.append({"title": title, "url": url, "source": "财政部", "date": date})
     return out
 
 
 def _mof(kw: str) -> list[dict]:
+    """并发抓取财政部各政策解读栏目页；标题命中核心词的条目排前。"""
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        parts = list(pool.map(lambda cid: _mof_channel(kw, cid), ("231440", "230825")))
-    return [r for part in parts for r in part]
+        parts = list(pool.map(lambda page: _mof_channel(kw, page), _MOF_COLUMNS))
+    rows = [r for part in parts for r in part]
+    rows.sort(key=lambda r: kw not in r["title"])
+    return rows
 
 
 def fetch_official_interpretations(title: str, keyword: str = "") -> list[dict]:

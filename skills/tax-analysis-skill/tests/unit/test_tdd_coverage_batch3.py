@@ -321,11 +321,14 @@ def test_runner_layer_pytest(monkeypatch, tmp_path):
 
 
 def test_runner_layer_live(monkeypatch):
+    home_html = ('<div class="app" data-page="home">税法依据实时检索'
+                 '<a data-tool-link="12366" target="_blank">x</a></div>')
+
     @contextmanager
     def fake_open(url, **kw):
         kind = url if isinstance(url, str) else url.full_url
-        if kind.endswith("/health"):
-            yield io.BytesIO(b'{"ok": true, "message": "ok"}')
+        if kind.endswith("/"):
+            yield io.BytesIO(home_html.encode("utf-8"))
         elif kind.endswith("/json/list"):
             yield io.BytesIO(b'[{"type": "page"}, {"type": "page"}]')
         else:
@@ -337,24 +340,15 @@ def test_runner_layer_live(monkeypatch):
            '检索结果')
     detail = '<div class="orig-body">' + ("很长的正文" * 10) + '</div>'
     single = '<div class="result-card">x</div>'
-    tool = '<div class="tool-result">ok</div>'
-    responses = {
-        "/search": agg,
-    }
 
     def fake_get(path, timeout=120.0):
-        if path == "/health":
-            return '{"ok": true, "message": "ok"}'
+        if path == "/":
+            return home_html
         if path.startswith("/original"):
             return detail
         return ""
 
-    posts = []
-
     def fake_post(path, data, timeout=180.0):
-        posts.append((path, data))
-        if path == "/tool/q12366":
-            return tool
         if data.get("mode") == "single":
             return single
         return agg
@@ -362,12 +356,15 @@ def test_runner_layer_live(monkeypatch):
     monkeypatch.setattr(qr, "_get", fake_get)
     monkeypatch.setattr(qr, "_post", fake_post)
     assert qr.layer_live() is True
-    assert responses  # keep fixture referenced
+
+    # 首页缺少应用标记 → L2.1 失败
+    monkeypatch.setattr(qr, "_get", lambda path, timeout=120.0:
+                        "down" if path == "/" else detail)
+    assert qr.layer_live() is False
 
     # 详情正文异常 → 失败
     monkeypatch.setattr(qr, "_get", lambda path, timeout=120.0:
-                        '{"ok": false, "message": "down"}' if path == "/health"
-                        else ('<div class="orig-body">短</div>' if path.startswith("/original") else ""))
+                        home_html if path == "/" else '<div class="orig-body">短</div>')
     assert qr.layer_live() is False
 
 
@@ -385,10 +382,12 @@ def test_runner_post_get_and_ensure_cleanup(monkeypatch, tmp_path):
     monkeypatch.setattr(qr, "ACC", tmp_path)
     ok_opens = []
 
+    home_html = b'<div class="app" data-page="home"></div>'
+
     @contextmanager
     def healthy(url, timeout=0):
         ok_opens.append(str(url))
-        yield io.BytesIO(b'{"ok": true}')
+        yield io.BytesIO(home_html)
 
     monkeypatch.setattr(qr.urllib.request, "urlopen", healthy)
     assert qr.ensure_runtime(timeout=0.01) is True
@@ -404,7 +403,7 @@ def test_runner_post_get_and_ensure_cleanup(monkeypatch, tmp_path):
         state["n"] += 1
         if state["n"] <= 2 or state["n"] > 3:
             if state["spawned"]:
-                yield io.BytesIO(b'{"ok": true}')
+                yield io.BytesIO(home_html)
                 return
         raise OSError("down")
 
@@ -591,82 +590,47 @@ def test_mof_resolve_channels_and_goto(monkeypatch):
 
 
 def test_mof_search_driver_all_modes(monkeypatch):
-    def ev(js, arg):
-        if js is mof._INP_PAGE_EXTRACT:
-            pg = arg["p"]
-            return {"rows": [{"title": f"增值税通知{pg}", "url": f"https://szs.mof.gov.cn/t2024010{pg}_1.htm",
-                              "snippet": "摘"}],
-                    "totalText": "结果约 10 个", "total": 10, "hasNext": pg < 2}
-        if js is mof._INP_NORM:
-            return [{"title": r["title"], "url": r["url"], "channel": r["channel"],
-                     "date": "2024-01-01"} for r in arg]
-        return {}
+    """search/doc 改走财政部官网栏目页纯 HTTP，不再导航 was5 搜索页。"""
+    from scripts.fetch import fast_http as fh
 
-    eng = FakeEng(nav=[200], ev=ev)
-    monkeypatch.setattr(mof, "eng", eng)
-    monkeypatch.setattr(mof, "_goto_page", lambda *a, **kw: (True, ""))
+    rows = [
+        {"title": "增值税法", "url": "https://szs.mof.gov.cn/zhengcefabu/202401/t20240101_1.htm",
+         "department": "税政司", "source": "mof"},
+        {"title": "关税调整通知", "url": "https://gss.mof.gov.cn/gzdt/zhengcefabu/202401/t20240102_2.htm",
+         "department": "关税司", "source": "mof"},
+    ]
+    seen = []
+
+    def fake_mof(kw, filters=None):
+        seen.append(kw)
+        return [dict(r) for r in rows], "mof"
+
+    monkeypatch.setattr(fh, "_mof", fake_mof)
+
     d = mof._search_driver("search", "增值税", 5, {"税政司": "231440"}, "税政司", 1, 3)
-    assert d["status"] == "ok" and d["returned"] >= 1
-    assert d["candidates"] == len(d["rows"])
-    assert any(w["code"] == "total_approx" for w in d["warnings"])
+    assert seen == ["增值税"]
+    assert [r["title"] for r in d["rows"]] == ["增值税法"]  # 单司局按部门过滤
+    assert d["status"] == "ok" and d["returned"] == 1 and d["candidates"] == 1
+    assert all("was5" not in str(u) for u in d["provenance"]["endpoint"])
 
-    # doc 模式：命中筛选
-    def ev_doc(js, arg):
-        if js is mof._INP_PAGE_EXTRACT:
-            return {"rows": [{"title": "增值税法", "url": "https://szs.mof.gov.cn/t20240101_1.htm", "snippet": ""},
-                             {"title": "其他", "url": "https://szs.mof.gov.cn/t20240101_2.htm", "snippet": ""}],
-                    "totalText": "", "total": None, "hasNext": False}
-        if js is mof._INP_NORM:
-            return [{"title": r["title"], "url": r["url"]} for r in arg]
-        return {}
+    # n 限制与全司局通道
+    d1 = mof._search_driver("search", "增值税", 1, mof.CHANNELS, "全部(税政司,关税司)", 1, 1)
+    assert d1["returned"] == 1 and d1["capped"] is True
 
-    monkeypatch.setattr(mof, "eng", FakeEng(nav=[200], ev=ev_doc))
-    d2 = mof._search_driver("doc", "增值税法", 40, {"税政司": "231440"}, "税政司", 1, 1)
-    assert d2["matched"] == 1 and d2["doc_number"] == "增值税法"
+    # doc：按标题精确命中计数
+    d2 = mof._search_driver("doc", "增值税法", 40, mof.CHANNELS, "全部(税政司,关税司)", 1, 1)
+    assert seen[-1] == "" and d2["matched"] == 1 and d2["doc_number"] == "增值税法"
+    assert [r["title"] for r in d2["rows"]] == ["增值税法"]
 
-    # doc 无命中告警
-    d3 = mof._search_driver("doc", "不存在", 40, {"税政司": "231440"}, "税政司", 1, 1)
+    # doc 无命中：返回候选并告警
+    d3 = mof._search_driver("doc", "不存在", 40, mof.CHANNELS, "全部(税政司,关税司)", 1, 1)
+    assert d3["matched"] == 0 and len(d3["rows"]) == 2
     assert any(w["code"] == "doc_exact_miss" for w in d3["warnings"])
 
-    # 导航失败 → network_error
-    monkeypatch.setattr(mof, "_goto_page", lambda *a, **kw: (False, "HTTP 502"))
-    d4 = mof._search_driver("search", "增值税", 5, {"税政司": "231440"}, "税政司", 1, 1)
-    assert d4["status"] == "network_error" and d4["errors"][0]["code"] == "http_error"
-
     # 空结果 → empty_confirmed
-    monkeypatch.setattr(mof, "_goto_page", lambda *a, **kw: (True, ""))
-    monkeypatch.setattr(mof, "eng", FakeEng(nav=[200], ev=lambda js, arg: (
-        {"rows": [], "totalText": "", "total": None, "hasNext": False}
-        if js is mof._INP_PAGE_EXTRACT else [])))
-    d5 = mof._search_driver("search", "增值税", 5, {"税政司": "231440"}, "税政司", 1, 1)
-    assert d5["status"] == "empty_confirmed" and d5["confirmed_empty"] is True
-
-    # evaluate 首次异常后重试成功
-    state = {"n": 0}
-
-    def ev_flaky(js, arg):
-        if js is mof._INP_PAGE_EXTRACT:
-            state["n"] += 1
-            if state["n"] == 1:
-                raise RuntimeError("context destroyed")
-            return {"rows": [{"title": "增值税", "url": "https://szs.mof.gov.cn/t20240101_1.htm", "snippet": ""}],
-                    "totalText": "", "total": None, "hasNext": False}
-        return [{"title": "增值税", "url": "u"}]
-
-    monkeypatch.setattr(mof, "eng", FakeEng(nav=[200], ev=ev_flaky))
-    d6 = mof._search_driver("search", "增值税", 5, {"税政司": "231440"}, "税政司", 1, 1)
-    assert d6["status"] == "ok"
-
-    # 重试仍失败 → page_failed
-    def ev_boom(js, arg):
-        if js is mof._INP_PAGE_EXTRACT:
-            raise RuntimeError("boom")
-        return []
-
-    monkeypatch.setattr(mof, "eng", FakeEng(nav=[200], ev=ev_boom))
-    d7 = mof._search_driver("search", "增值税", 5, {"税政司": "231440"}, "税政司", 1, 1)
-    assert d7["status"] == "network_error"
-    assert d7["errors"][0]["code"] == "page_failed"
+    monkeypatch.setattr(fh, "_mof", lambda kw, filters=None: ([], "mof"))
+    d4 = mof._search_driver("search", "增值税", 5, {"税政司": "231440"}, "税政司", 1, 1)
+    assert d4["status"] == "empty_confirmed" and d4["confirmed_empty"] is True and d4["hint"]
 
 
 def test_mof_list_and_read_drivers(monkeypatch):

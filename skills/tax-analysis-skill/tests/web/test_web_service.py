@@ -320,15 +320,6 @@ def test_guidance_plan_maps_six_axes_and_defaults():
         S.guidance_plan("unknown", "增值税")
 
 
-def test_cdp_source_from_form_falls_back_for_mof(monkeypatch):
-    """财政部 HTTP 失败时由 CDP 适配源兜底，返回统一 outcome。"""
-    from scripts.aggregate import aggregator as A
-    monkeypatch.setattr(A, "fetch_group", lambda kw, sources, timeout=120: {
-        "rows": [{"title": "财政部增值税公告", "source": "mof", "url": "https://szs.mof.gov.cn/a.htm"}]})
-    out = S.cdp_source_from_form({"keyword": "增值税", "mode": "aggregate"}, "mof")
-    assert out is not None and out["ok_sources"] == ["mof"] and len(out["rows"]) == 1
-
-
 def test_summary_block_shows_pending_source_chip():
     """后台仍在取数的源显示「检索中」，避免用户误以为源失效。"""
     from web.ui.blocks import results as R

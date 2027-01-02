@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT))
 from fastcore.xml import to_xml
 from web import catalog as C
-from web import formatter as FM
+from web.ui import panels as FM
 
 
 def _agg_panel():

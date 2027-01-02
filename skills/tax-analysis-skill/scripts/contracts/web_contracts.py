@@ -123,7 +123,7 @@ def check_dev_dependencies_closed(web_dir: Path) -> list[str]:
 def check_web_ports_from_config(web_dir: Path) -> list[str]:
     """W1：Web 应用代码端口统一从 Config 读取，不散落字面端口。"""
     bad = []
-    for name in ("main.py", "bootstrap.py", "core/service.py", "ui/formatter.py"):
+    for name in ("main.py", "bootstrap.py", "core/service.py", "ui/panels.py"):
         p = web_dir / name
         if not p.exists():
             continue

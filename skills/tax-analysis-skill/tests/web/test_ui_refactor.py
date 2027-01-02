@@ -10,10 +10,8 @@ from web import app as APP, catalog as C  # noqa: E402
 
 
 def test_mof_uses_http_only_and_closes_practice_slot(monkeypatch):
-    """财政部只走官网栏目页纯 HTTP，故障即收口，不再调用已失效的 was5 CDP 兜底。"""
+    """财政部只走官网栏目页纯 HTTP，失败即收口为可重试源，不长期挂「检索中」。"""
     monkeypatch.setattr(APP.service, "fast_background_from_form", lambda form: None)
-    monkeypatch.setattr(APP.service, "cdp_source_from_form",
-                        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("不得回退 was5 CDP")))
     law = APP.service._outcome(
         {"mode": "aggregate", "keyword": "增值税", "source": "", "filters": {}},
         rows=[{"uid": "chinatax:1", "source": "chinatax", "title": "增值税法", "url": "https://a"}],

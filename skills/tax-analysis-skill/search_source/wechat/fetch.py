@@ -57,8 +57,6 @@ _WS_RE = re.compile(r"<[^>]+>|\s+")
 # 参考 tax_wechat.py：站点 sp.timeFilter 在垂直档不执行（带与不带回同一批卡），故时间筛一律本地按发布日期做。
 TIME_FILTER_DAYS = {"1d": 1, "1w": 7, "1m": 30, "1y": 365}   # 越界（如 2d）被 choices 拒
 YB_COOLDOWN_SEC = 12.0      # 通道短接后冷却重发一次的时长（参考 NOTE §2 DEAD_COOLDOWN=12.0s）
-# 元宝最小请求间隔单一派生自 pacing（公开名为进程内调用方正式入口）
-YUANBAO_MIN_INTERVAL_SEC = YB_MIN_INTERVAL_SEC = float(_PC.MIN_INTERVAL["wechat"])
 
 # 页内 JS：元宝公众号垂直档取数（POST next-page + 剥私有区高亮符 + jumpUrl 白名单 + timings 判空）
 _YB_JS = r"""

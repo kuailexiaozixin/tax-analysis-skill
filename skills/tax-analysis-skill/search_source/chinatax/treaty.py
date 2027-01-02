@@ -72,7 +72,6 @@ _PDF_KINDS = (
     ("agreement", re.compile(r"协定|agreement|安排|arrangement|协议", re.I)),
 )
 _RE_DATE = re.compile(r"(?:19|20)\d{2}\s*[.\-/年]\s*\d{1,2}(?:\s*[.\-/月]\s*\d{1,2})?")
-_RE_ISO = re.compile(r"(?:19|20)\d{2}-\d{2}-\d{2}")
 _RE_UPDATED = re.compile(r"Updated\s*[:：]\s*(\d{4}-\d{2}-\d{2})", re.I)
 _RE_GEN_TIME = re.compile(r"页面生成时间\s*(\d{4}-\d{2}-\d{2})")
 _RE_DOC_CN = re.compile(r"国家税务总局公告\s*(\d{4})\s*年第\s*(\d+)\s*号")

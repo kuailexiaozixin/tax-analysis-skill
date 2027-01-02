@@ -75,7 +75,7 @@ def test_official_interpretation_badge_not_filter():
 
 def test_original_window_reuses_precreated_window():
     import webview
-    from web.original import Api
+    from web.ui.original import Api
     seen = {}
     class FakeWindow:
         closed = False

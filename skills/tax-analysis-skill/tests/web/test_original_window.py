@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT))
 from fastcore.xml import to_xml
-from web import formatter as F, views
+from web import views
+from web.ui import panels as F
 from web.ui import cards
 
 

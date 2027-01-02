@@ -32,48 +32,43 @@
 tax-analysis-skill/
 ├── web/                      # Web 应用：入口/装配 + 三层结构（config/core/ui）+ 运行产物
 │   ├── 启动.bat              # GBK + CRLF，只 cd/派发，不超过 8 行
-│   ├── launcher.py           # 共享启动决策引擎（配置驱动，venv_home 可参数化，不绑定外部项目）
+│   ├── launcher.py           # 共享启动决策引擎（配置驱动，venv_home 可参数化）
 │   ├── launcher.json         # 启动配置：entry=main.py, use_venv=true
 │   ├── main.py               # uvicorn 入口：端口经 Config 读取，reload=False
 │   ├── bootstrap.py          # 9333 CDP 壳端口自举（失效旧壳静默避让）
 │   ├── app.py                # FastHTML 显式路由装配与 HTMX/整页响应切换
-│   ├── __init__.py           # 三层门面：统一导出 config/core/ui，旧 import 路径兼容
-│   ├── config/               # 配置层：纯数据、零运行时耦合
-│   │   └── catalog.py        # 来源/官网工具/筛选/引导的唯一字面配置表
+│   ├── __init__.py           # 三层门面：统一导出 config/core/ui
+│   ├── config/catalog.py     # 来源/官网工具/筛选/引导的唯一字面配置表
 │   ├── core/                 # 业务层：校验/编排/筛选，不碰表示层
-│   │   ├── service.py        # 表单校验、状态映射、详情读取
+│   │   ├── service.py        # 表单校验、状态映射、检索编排、详情读取
 │   │   ├── filters.py        # 统一结果层筛选（纯派生、全源一致）
 │   │   ├── detail.py         # URL 校验与原文正文提取
 │   │   └── guidance.py       # 引导式提问计划展开
 │   ├── ui/                   # 表现层：只组装片段，不直接取数
 │   │   ├── views.py          # 整页骨架、工具区与占位片段
-│   │   ├── formatter.py      # 结果/详情/筛选/引导/工具/健康面板
+│   │   ├── panels.py         # 结果/详情/筛选/引导面板转发层
 │   │   ├── cards.py          # 结果卡片与来源/时效片段
-│   │   ├── panels.py        # 面板转发层
-│   │   ├── original.py       # 原文窗口页（pywebview 承载）
+│   │   ├── original.py       # 原文窗口页与官方解读标签（pywebview 承载）
 │   │   ├── style.py          # 自研 CSS/JS（内联）
-│   │   └── blocks/           # results/detail/tools/filters HTMX 块
+│   │   └── blocks/           # results/detail/filters HTMX 块
 │   ├── requirements.txt      # 运行时依赖（launcher 预检依据）
 │   ├── requirements-dev.txt  # 离线门禁测试依赖（pytest，不入普通用户安装路径）
 │   ├── pyproject.toml        # 项目元数据与依赖
 │   ├── .env.example          # 可覆盖的环境变量示例（非自动加载）
-│   ├── .gitignore
-│   ├── .sesskey              # FastHTML 会话密钥（由 key_fname 固定落点）
-│   ├── 启动诊断.log          # 启动器实时 tee 日志
-│   ├── .venv/                # launcher 创建的最小虚拟环境
+│   ├── .sesskey              # 运行时生成的 FastHTML 会话密钥（勿提交）
+│   ├── 启动诊断.log          # 运行时生成的启动器 tee 日志（勿提交）
 │   └── README.md
 ├── scripts/                  # 业务/数据层：不改各源 fetch.py，不引入 tax_engine
-│   ├── web_bridge.py         # 单源 CLI 桥接；--out 位于子命令前；超时映射
-│   ├── aggregator.py         # 六源并发聚合、来源/权威层补齐、别名去重
+│   ├── aggregate/            # 六源并发聚合、去重排序、税种归一、跨源核对
+│   ├── fetch/                # web_bridge 单源桥接、CDP 引擎、fast_http 纯 HTTP 快通道、节流
+│   ├── core/                 # 统一信封/状态/退出码、配置、排序口径、税种归一
+│   ├── contracts/            # 静态契约（架构/Web/Shell/测试/验收）
+│   ├── quality/              # L0–L5 门禁实现（静态契约、单测、运行态、真实浏览器）
+│   ├── gate.py               # 门禁入口
 │   ├── shell.py              # 启动 9333 pywebview 壳
-│   ├── _engine.py            # 进程内 Playwright CDP 引擎
-│   ├── _common.py            # 统一信封/状态/退出码
-│   ├── tax_types.py          # 税种归一
-│   ├── install_dependencies.py
-│   └── native.py
-├── search_source/            # 六个数据源与四个工具的真实 CLI 脚本（保持原契约）
-├── tests/                    # 离线 pytest 五层结构（unit/source/runtime/web/meta），见 tests/README.md
-├── docs/
+│   └── official_interpretations.py  # 官方解读定向检索（总局 + 财政部栏目页）
+├── search_source/            # 六个数据源与业务查询的真实 CLI 脚本（保持原契约）
+├── tests/                    # 离线 pytest 分层结构（unit/source/runtime/web/meta），见 tests/README.md
 └── SKILL.md
 ```
 
@@ -81,9 +76,9 @@ tax-analysis-skill/
 
 ## 架构与依赖方向
 
-- **表示层** `web/ui/views.py`、`web/ui/formatter.py`、`web/app.py`：只调 `web/core/service.py`，不直接 subprocess、不直接调用各源 `fetch.py`。
-- **业务层** `web/core/service.py`：负责白名单校验、错误消息、状态/退出码映射，调用 `scripts/web_bridge.py` 与 `scripts/aggregator.py`。
-- **数据层** `search_source/*/fetch.py`、`scripts/_engine.py`、`scripts/shell.py`：沿用旧 CLI 子命令/参数/输出契约，未改写。
+- **表示层** `web/ui/views.py`、`web/ui/panels.py`、`web/ui/blocks/`、`web/app.py`：只调 `web/core/service.py`，不直接 subprocess、不直接调用各源 `fetch.py`。
+- **业务层** `web/core/service.py`：负责白名单校验、错误消息、状态/退出码映射，调用 `scripts/fetch/web_bridge.py`、`scripts/fetch/fast_http.py` 与 `scripts/aggregate/aggregator.py`。
+- **数据层** `search_source/*/fetch.py`、`scripts/fetch/_engine.py`、`scripts/shell.py`：沿用旧 CLI 子命令/参数/输出契约。
 - 页面采用 `fast_app(pico=False)`，样式与少量交互脚本全部内联自研；组件由 fastcore FT 构造并默认转义外部文本。
 
 ### 路由
@@ -92,7 +87,12 @@ tax-analysis-skill/
 | --- | --- | --- |
 | GET | `/` | 整页（搜索、快捷税种、官网工具标签、筛选、引导、检索结果） |
 | POST | `/search` | 校验并检索；HTMX 返回 `#results` 片段，普通请求返回整页 |
+| GET | `/search/practice` | 流式首站：等待财政部纯 HTTP 完成并衔接后续源 |
+| GET | `/search/source` | 逐源流式追加卡片并衔接下一源 |
+| POST | `/retry-source` | 单源真实重取，成功后增量追加 |
 | GET | `/filters` | 按 mode/source 返回筛选条片段 |
+| GET | `/original` | 原文窗口页（正文 + 官方解读标签） |
+| GET | `/original/interpretations` | 官方解读异步标签片段（总局 + 财政部） |
 | GET | `/detail` | 读取单条依据详情并返回四标签面板片段 |
 | GET | `/guide` | 引导式提问步骤 1–3 片段 |
 | POST | `/guide/apply` | 按引导方案生成并执行检索，返回结果片段 |

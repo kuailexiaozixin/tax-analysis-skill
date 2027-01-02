@@ -12,7 +12,8 @@ import webview
 from fasthtml.common import A, Button, Div, H1, Li, NotStr, P, Script, Section, Span, Style, Ul
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.aggregate import structured_text as ST # noqa: E402
+from scripts.aggregate import structured_text as ST  # noqa: E402
+from scripts.core._common import Config, runtime_errors  # noqa: E402
 
 from web.config import catalog as C  # noqa: E402
 from web.core.filters import is_official_interpretation  # noqa: E402
@@ -30,7 +31,6 @@ def is_allowed_href(href: str, base_url: str = "") -> bool:
     if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", href) and not href.startswith(("http://", "https://")):
         return False
     if not href.startswith(("http://", "https://")):
-        from scripts.core._common import Config
         base = (base_url or f"http://127.0.0.1:{Config.web_port()}").rstrip("/")
         href = base + "/" + href.lstrip("/")
     try:
@@ -47,92 +47,77 @@ def is_allowed_href(href: str, base_url: str = "") -> bool:
 
 
 class Api:
-    """暴露给前端的窗口 API：点击卡片在应用内打开带原生控件的原文窗口。"""
+    """暴露给前端的窗口 API：原文与官网工具各由一个应用内原生窗口承载。"""
 
     def __init__(self, base_url: str = ""):
-        from scripts.core._common import Config
         self.base_url = (base_url or f"http://127.0.0.1:{Config.web_port()}").rstrip("/")
         self._window = None
         self._tool_window = None
 
+    @staticmethod
+    def _new_window(title: str, url: str, **kw):
+        return webview.create_window(title, url, text_select=True,
+                                     width=1000, height=760, resizable=True, **kw)
+
     def precreate_window(self):
         """在 webview.start 前预建隐藏原文/工具窗口，后续点击仅 load_url + show。"""
-        import webview
-        self._window = webview.create_window(
-            "原文正文", "about:blank", hidden=True, text_select=True,
-            resizable=True, js_api=self,
-        )
-        self._tool_window = webview.create_window(
-            "官网工具", "about:blank", hidden=True, text_select=True,
-            resizable=True, js_api=self,
-        )
+        self._window = self._new_window("原文正文", "about:blank", hidden=True, js_api=self)
+        self._tool_window = self._new_window("官网工具", "about:blank", hidden=True)
         return self._window
 
-    def open_original(self, href: str, token: str = "") -> bool:
-        """打开原文窗口；先校验 pywebview token，再校验域名白名单（最小暴露面）。"""
+    def _accept(self, href: str, token: str) -> str:
+        """校验 pywebview token 与域名白名单；通过返回绝对 URL，否则返回空串。"""
         expected = getattr(webview, "token", "")
         if expected and str(token or "") != str(expected):
             print("[original] 拒绝跨窗口 js_api 调用：token 不匹配", file=sys.stderr)
-            return False
+            return ""
         href = str(href or "")
         if not is_allowed_href(href, self.base_url):
             print(f"[original] 拒绝加载非白名单 URL：{href[:120]}", file=sys.stderr)
-            return False
+            return ""
         # pywebview/WebView2 不接受相对路径，必须补全为绝对 URL，否则窗口白屏。
         if not href.startswith(("http://", "https://")):
             href = self.base_url + "/" + href.lstrip("/")
-        q = urlparse(href).query
-        title = "原文正文"
-        t = parse_qs(q).get("title") or []
-        if t and t[0].strip():
-            title = t[0].strip()[:40]
-        from scripts.core._common import runtime_errors
-        w = self._window
-        if w is not None and not getattr(w, "closed", False):
+        return href
+
+    def _open_in(self, attr: str, title: str, href: str) -> bool:
+        """复用仍存活的窗口；已被用户关闭则重建。
+
+        pywebview 的 Window 没有 closed 属性，关闭后 gui.show(uid) 查不到实例会静默返回，
+        必须看 events.closed 判断存活，否则第二次点击永远看不到窗口。
+        """
+        w = getattr(self, attr)
+        closed = getattr(getattr(w, "events", None), "closed", None)
+        if w is not None and not (closed is not None and closed.is_set()):
             try:
                 w.load_url(href)
                 w.title = title
                 w.show()
                 return True
             except runtime_errors():
-                self._window = None
-        self._window = webview.create_window(
-            title, href, text_select=True, width=1000, height=760,
-            resizable=True,
-        )
+                pass
+        setattr(self, attr, self._new_window(title, href))
         return True
+
+    def open_original(self, href: str, token: str = "") -> bool:
+        """打开原文窗口；先校验 pywebview token，再校验域名白名单（最小暴露面）。"""
+        href = self._accept(href, token)
+        if not href:
+            return False
+        title = "原文正文"
+        t = parse_qs(urlparse(href).query).get("title") or []
+        if t and t[0].strip():
+            title = t[0].strip()[:40]
+        return self._open_in("_window", title, href)
 
     def open_external(self, href: str, token: str = "") -> bool:
         """官网工具在独立原生窗口打开，关闭即可回主检索页，不覆盖当前页面。"""
-        expected = getattr(webview, "token", "")
-        if expected and str(token or "") != str(expected):
-            print("[original] 拒绝跨窗口 js_api 调用：token 不匹配", file=sys.stderr)
-            return False
-        href = str(href or "")
-        if not is_allowed_href(href, self.base_url):
-            print(f"[original] 拒绝加载非白名单 URL：{href[:120]}", file=sys.stderr)
-            return False
-        if not href.startswith(("http://", "https://")):
-            href = self.base_url + "/" + href.lstrip("/")
-        from scripts.core._common import runtime_errors
-        w = self._tool_window
-        if w is not None and not getattr(w, "closed", False):
-            try:
-                w.load_url(href)
-                w.show()
-                return True
-            except runtime_errors():
-                self._tool_window = None
-        self._tool_window = webview.create_window(
-            "官网工具", href, text_select=True, width=1000, height=760,
-            resizable=True,
-        )
-        return True
+        href = self._accept(href, token)
+        return bool(href) and self._open_in("_tool_window", "官网工具", href)
 
 
 def interpretations_panel(rows: list[dict]) -> str:
     """官方解读标签内容：官方解读 badge + 标题 + 直达原文链接。"""
-    import html
     if not rows:
         return '<p class="orig-interp-empty">未找到该法规的官方解读。</p>'
     items = []

@@ -52,10 +52,6 @@ def test_web_mof_job_uses_http_only_and_renders_real_rows(monkeypatch):
     )
     monkeypatch.setattr(APP.service, "fast_background_from_form", lambda f: outcome)
 
-    def forbid_cdp(*a, **kw):
-        raise AssertionError("was5 CDP 兜底已故障，不得调用")
-
-    monkeypatch.setattr(APP.service, "cdp_source_from_form", forbid_cdp)
     law = APP.service._outcome(
         form, rows=[{"uid": "chinatax:1", "source": "chinatax", "title": "增值税法",
                      "url": "https://a"}],

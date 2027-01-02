@@ -33,7 +33,7 @@ def _open_desktop_window(url: str, port: int, server=None, title: str = "税法�
     """主线程打开 pywebview 独立应用窗口；锚页永不导航，取数另开 worker 页。"""
     import webview
     from scripts import shell as shell_mod
-    from web.original import Api
+    from web.ui.original import Api
 
     try:
         shell_mod.main(api=Api(), text_select=True, url=url, port=port,

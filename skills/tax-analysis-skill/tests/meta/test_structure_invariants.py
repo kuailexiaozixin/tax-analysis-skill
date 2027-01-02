@@ -54,9 +54,6 @@ def test_no_legacy_web_subpackage_paths_referenced():
         if "__pycache__" in p.parts:
             continue
         text = p.read_text(encoding="utf-8")
-        # 仅 web/__init__.py 允许出现历史别名注册（故意保留供旧 import 解析）
-        if p == ROOT / "web" / "__init__.py":
-            continue
         for pat in pats:
             if re.search(rf"from\s+web\.{pat}|web\.{pat}\.", text):
                 offenders.append(f"{p.relative_to(ROOT)}: {pat}")

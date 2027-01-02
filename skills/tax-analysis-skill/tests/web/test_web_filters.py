@@ -5,7 +5,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from fakes import make_client, HX, fake_search_fetch, _write_out  # noqa: E402
-from web import catalog as C, formatter, service  # noqa: E402
+from web import catalog as C, service  # noqa: E402
+from web.ui import panels as formatter  # noqa: E402
 from scripts.fetch.web_bridge import FetchResult # noqa: E402
 
 

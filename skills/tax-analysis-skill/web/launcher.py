@@ -335,13 +335,6 @@ def isolated_dir() -> Path:
     return venv_home() / ISOLATED_VENV
 
 
-def in_isolated() -> bool:
-    try:
-        return bool(ISOLATED_VENV) and Path(sys.prefix).resolve() == isolated_dir().resolve()
-    except Exception:
-        return False
-
-
 def external_venv_name() -> str:
     """当前生效的"目录外运行环境"名字：版本互斥=isolated_venv，重型可选依赖=bundled_venv。"""
     return ISOLATED_VENV or BUNDLED_VENV
@@ -464,11 +457,6 @@ def ensure_external_venv(tee: Tee, install: bool = True, name: str | None = None
     tee.write(f"{TAG} 切换到运行环境解释器重新执行 ...")
     reexec(py, tee)
     return True                                         # 不可达（reexec 内 sys.exit）
-
-
-def ensure_isolated_venv(tee: Tee, install: bool = True) -> bool:
-    """兼容包装：版本互斥档位（isolated_venv）。新代码请直接用 ensure_external_venv。"""
-    return ensure_external_venv(tee, install, ISOLATED_VENV, "conflict")
 
 
 # ------------------------------------------------------------------ 启动

@@ -41,10 +41,6 @@ def source_ranks(row: dict) -> dict[str, int]:
     return out
 
 
-def _weights(weights: Mapping[str, float] | None) -> Mapping[str, float]:
-    return weights or {}
-
-
 def _w(weights: Mapping[str, float] | None, src: str) -> float:
     return float((weights or {}).get(src, 1.0))
 

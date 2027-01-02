@@ -39,6 +39,46 @@ def test_original_page_has_official_interpretations_tab_and_no_filter():
     assert "official_interpretation" not in C.COMMON_FILTERS
 
 
+def test_mof_uses_official_columns_not_dead_was5(monkeypatch):
+    """财政部解读改走官网栏目页：不访问失效的 was5，按解读标记过滤并提取日期。"""
+    seen = []
+
+    class R:
+        text = (
+            '<a href="https://szs.mof.gov.cn/zhengcejiedu/202612/t20261214_4006482.htm">'
+            '财政部有关负责人就调整消费税征收环节答记者问</a>'
+            '<a href="https://szs.mof.gov.cn/zhengcefabu/202612/t20261214_4006479.htm">'
+            '关于增值税政策的公告</a>'
+            '<a href="https://evil.example.com/t20261214_4006000.htm">关于增值税的解读</a>'
+            '<a href="https://szs.mof.gov.cn/guanyuwomen/202612/t20261214_4006001.htm">'
+            '关于我们</a>'
+        )
+
+    def fake_get(url, **kw):
+        seen.append(url)
+        return R()
+
+    monkeypatch.setattr(OI.requests, "get", fake_get)
+    rows = OI._mof_channel("增值税", OI._MOF_COLUMNS[0])
+    assert seen == [OI._MOF_COLUMNS[0]]
+    assert all("was5" not in u and "search.mof.gov.cn" not in u for u in seen)
+    assert [r["title"] for r in rows] == ["财政部有关负责人就调整消费税征收环节答记者问"]
+    assert rows[0]["date"] == "2026-12-14" and rows[0]["source"] == "财政部"
+
+    # _mof 并发抓取全部栏目页；标题命中核心词者优先展示，其余保持稳定顺序
+    def fake_get2(url, **kw):
+        class R2:
+            text = (R.text if url == OI._MOF_COLUMNS[0] else
+                    '<a href="https://www.mof.gov.cn/zhengwuxinxi/zhengcejiedu/202601/'
+                    't20260105_4000001.htm">关于其他税种的解读</a>')
+        return R2()
+
+    monkeypatch.setattr(OI.requests, "get", fake_get2)
+    all_rows = OI._mof("消费税")
+    assert [r["url"] for r in all_rows][0].endswith("t20261214_4006482.htm")  # 命中核心词优先
+    assert len(all_rows) == 2  # 两条均为真实栏目解读，公告/关于我们被过滤
+
+
 def test_fetch_official_interpretations_filters_non_official(monkeypatch):
     import requests
 

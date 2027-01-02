@@ -166,7 +166,7 @@ def test_gate_runtime_bootstrap_popen_uses_string_args_and_env(monkeypatch, tmp_
         calls["n"] += 1
         if calls["n"] <= 2:
             raise urllib.error.URLError("down")
-        return Resp(b'{"ok": true}')
+        return Resp(b'<div class="app" data-page="home"></div>')
 
     class FakePopen:
         def __init__(self, args, cwd=None, stdout=None, stderr=None, env=None, creationflags=0):

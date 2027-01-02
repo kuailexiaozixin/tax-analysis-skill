@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""formatter 子集：来源标签、时效徽章、结果卡片、详情/工具/健康/引导片段。"""
+"""表示层片段：来源标签、时效徽章、结果卡片、详情/筛选/引导片段。"""
 import sys
 from pathlib import Path
 
@@ -7,8 +7,8 @@ from fastcore.xml import to_xml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from web import formatter as F  # noqa: E402
-from web.catalog import DISCLAIMER  # noqa: E402
+from web.ui import panels as F  # noqa: E402
+from web.config.catalog import DISCLAIMER  # noqa: E402
 from web.config import catalog as C  # noqa: E402
 
 

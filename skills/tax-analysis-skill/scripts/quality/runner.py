@@ -82,14 +82,19 @@ def _get(path: str, timeout: float = 120.0) -> str:
         return r.read().decode("utf-8", "replace")
 
 
+def _home_ready(timeout: float = 20.0) -> bool:
+    """运行态握手：首页 GET / 返回应用页面（含应用标记）即视为服务就绪。"""
+    return 'data-page="home"' in _get("/", timeout=timeout)
+
 
 def layer_live() -> bool:
     all_ok = True
     try:
-        health = json.loads(_get("/health", timeout=20))
-        all_ok &= _report("L2.1 /health 真实握手", bool(health.get("ok")), health.get("message", ""))
+        home = _get("/", timeout=20)
+        ok = 'data-page="home"' in home and "税法依据实时检索" in home
+        all_ok &= _report("L2.1 首页真实握手", ok, "首页就绪" if ok else "首页缺少应用标记")
     except runtime_errors() as e:
-        return _report("L2.1 /health 真实握手", False, str(e))
+        return _report("L2.1 首页真实握手", False, str(e))
 
     try:
         agg = _post("/search", {"keyword": "增值税", "mode": "aggregate", "n": "10"})
@@ -128,13 +133,11 @@ def layer_live() -> bool:
         all_ok &= _report("L2.4 真实单源筛选检索", False, str(e))
 
     try:
-        tool = _post("/tool/q12366", {"question": "小规模纳税人增值税减免如何适用？",
-                                      "code": "", "goods_name": ""})
-        ok, detail = _clean_body(tool, "数据源未连接" not in tool and "tool-result" in tool,
-                                 "真实业务工具响应")
-        all_ok &= _report("L2.5 真实业务工具响应", ok, detail)
+        tools = len(re.findall(r'data-tool-link="', home))
+        ok, detail = _clean_body(home, tools >= 1 and 'target="_blank"' in home, f"tools={tools}")
+        all_ok &= _report("L2.5 官网工具外链", ok, detail)
     except runtime_errors() as e:
-        all_ok &= _report("L2.5 真实业务工具响应", False, str(e))
+        all_ok &= _report("L2.5 官网工具外链", False, str(e))
 
     try:
         # 直接使用隔离验收端口；父进程环境未设置 TAX_CDP_ENDPOINT 时不能回落到用户 9333
@@ -153,9 +156,8 @@ def layer_live() -> bool:
 def ensure_runtime(timeout: float = 90.0) -> bool:
     """门禁自举：服务/取数壳不在线时自动拉起，避免前置条件缺失导致假失败。"""
     try:
-        with urllib.request.urlopen(BASE + "/health", timeout=3) as r:
-            if json.loads(r.read().decode("utf-8", "replace")).get("ok"):
-                return True
+        if _home_ready(timeout=3):
+            return True
     except runtime_errors():
         pass
     py = str(ROOT / "web" / ".venv" / "Scripts" / "python.exe")
@@ -166,9 +168,8 @@ def ensure_runtime(timeout: float = 90.0) -> bool:
     detached = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
         subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
-        with urllib.request.urlopen(BASE + "/health", timeout=10) as r:
-            if json.loads(r.read().decode("utf-8", "replace")).get("ok"):
-                return _report("L2.0 运行态自举", True, "隔离运行态已就绪")
+        if _home_ready(timeout=10):
+            return _report("L2.0 运行态自举", True, "隔离运行态已就绪")
     except runtime_errors():
         pass
 
@@ -189,12 +190,10 @@ def ensure_runtime(timeout: float = 90.0) -> bool:
     last = ""
     while time.monotonic() < deadline:
         try:
-            with urllib.request.urlopen(BASE + "/health", timeout=10) as r:
-                h = json.loads(r.read().decode("utf-8", "replace"))
-                if h.get("ok"):
-                    return _report("L2.0 运行态自举", True,
-                                   f"已拉起隔离运行态 {VERIFY_PORT}/{CDP_PORT}")
-                last = h.get("message", "")
+            if _home_ready(timeout=10):
+                return _report("L2.0 运行态自举", True,
+                               f"已拉起隔离运行态 {VERIFY_PORT}/{CDP_PORT}")
+            last = "首页缺少应用标记"
         except runtime_errors() as e:
             last = str(e)
         time.sleep(0.5)

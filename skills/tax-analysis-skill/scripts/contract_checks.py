@@ -54,9 +54,9 @@ def run_all(root: Path) -> dict[str, list[str]]:
         "launch_bat": check_launch_bat(
             (web / "启动.bat").read_bytes() if (web / "启动.bat").exists() else b""),
     }
-    for name in ("core/service.py", "ui/formatter.py", "ui/views.py", "README.md", "launcher.json"):
+    for name in ("core/service.py", "ui/panels.py", "ui/views.py", "README.md", "launcher.json"):
         results[f"no_cli_threshold:{name}"] = check_no_cli_threshold(read(web / name), name)
-    for name in ("ui/formatter.py", "ui/views.py", "core/service.py"):
+    for name in ("ui/panels.py", "ui/views.py", "core/service.py"):
         results[f"htmx_include:{name}"] = check_htmx_include_clean(read(web / name), name)
     for js in sorted(acc.glob("*.js")):
         if js.name.startswith("_"):

@@ -420,7 +420,7 @@ def test_fetch_source_wechat_uses_inprocess_http(monkeypatch):
 
 
 def test_fetch_source_wechat_retries_short_circuit(monkeypatch):
-    """元宝短接/0 卡时短延迟重发一次，吸收间歇频控窗口。"""
+    """元宝短接立即进入内存态冷却，不在冷却窗口内反复撞墙。"""
     from search_source.wechat import fetch as WF
     from scripts.fetch import pacing as PC
     PC.mark_ok("wechat")
@@ -434,5 +434,8 @@ def test_fetch_source_wechat_retries_short_circuit(monkeypatch):
     monkeypatch.setattr(WF, "search_yuanbao_http", flaky)
     monkeypatch.setattr(FH.time, "sleep", lambda _s: None)
     out = FH.fetch_source("增值税", "wechat", {})
-    assert calls["n"] == 2 and "wechat" in out and len(out["wechat"]) == 1
+    assert calls["n"] == 1 and "wechat" not in out and PC.cooldown_left("wechat") > 0
+    PC.mark_ok("wechat")
+    out2 = FH.fetch_source("增值税", "wechat", {})
+    assert calls["n"] == 2 and len(out2["wechat"]) == 1
     PC.mark_ok("wechat")

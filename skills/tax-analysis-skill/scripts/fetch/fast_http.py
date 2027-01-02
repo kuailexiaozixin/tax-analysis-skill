@@ -187,22 +187,32 @@ def _wechat(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]
     """微信公众号纯 HTTP 通道（元宝垂直档），零 CDP 壳、零子进程。
 
     复用 wechat/fetch.py 的正式入口 search_yuanbao_http 与 finalize_search，
-    保证 Web 进程内直取与 CLI 取数完全同口径；子进程偶发 rc=5 不再导致「未取到」。
+    保证 Web 进程内直取与 CLI 取数完全同口径；统一走内存态节流与冷却，不重复撞墙。
     """
     from search_source.wechat import fetch as WF
-    data = WF.search_yuanbao_http(keyword)
-    if not data.get("rows") or data.get("shortCircuit"):
-        # 元宝存在间歇频控短接窗口：短延迟重发一次，避免偶发 0 卡推给用户「未取到」
-        time.sleep(WF.YUANBAO_MIN_INTERVAL_SEC)
-        retry = WF.search_yuanbao_http(keyword)
-        if retry.get("rows"):
-            data = retry
-    if not data.get("rows"):
-        return [], "wechat"
     f = filters or {}
-    final = WF.finalize_search(data, keyword, 0,
-                               str(f.get("time_filter") or ""),
-                               str(f.get("sort") or "relevance"))
+    tf = str(f.get("time_filter") or "")
+    sort = str(f.get("sort") or "relevance")
+    if PC.cooldown_left("wechat") > 0:
+        return [], "wechat"
+    queries = WF.expand_queries(keyword, tf, 3 if tf and tf != "all" else 1)
+    merged: dict = {}
+    short = False
+    for q in queries:
+        data = WF.search_yuanbao_http(q)
+        if not data.get("rows"):
+            short = short or bool(data.get("shortCircuit"))
+            continue
+        for row in data["rows"]:
+            if isinstance(row, dict) and row.get("title"):
+                merged.setdefault((row["title"], row.get("date") or ""), row)
+    if not merged:
+        if short:
+            PC.mark_blocked("wechat", "yuanbao_short_circuit", WF.YB_COOLDOWN_SEC)
+        return [], "wechat"
+    PC.mark_ok("wechat")
+    final = WF.finalize_search({"rows": list(merged.values()), "total": len(merged),
+                                "channel": "yuanbao"}, keyword, 0, tf, sort)
     rows = []
     for row in (final.get("rows") or []):
         if isinstance(row, dict):

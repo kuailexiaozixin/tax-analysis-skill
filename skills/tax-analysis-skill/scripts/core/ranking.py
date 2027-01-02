@@ -40,16 +40,21 @@ _FIELD_KEYS = (
     "doc_no", "doc_num", "document_number", "label", "category", "column",
     "snippet", "summary", "source_name", "account", "tax_type", "tax_types",
 )
+_CONTENT_KEYS = ("summary", "snippet")
 _ACCOUNT_RANK = {name: i for i, name in enumerate(ACCOUNT_TIERS)}
 _ACCOUNT_OFFICIAL = (
     "国家税务总局", "中国税务报", "中国税务", "财政部", "中国政府网", "12366",
     "省税务局", "市税务局", "区税务局", "县税务局", "新华社", "人民日报",
-    "央视新闻", "经济日报",
+    "央视新闻", "经济日报", "国务院", "人大", "最高法", "最高人民检察院",
+    "司法部", "税务总局",
 )
 _ACCOUNT_MEDIA = (
     "第一财经", "财新", "证券时报", "中国证券报", "上海证券报", "经济观察报",
     "每日经济新闻", "21世纪经济报道", "澎湃新闻", "界面新闻", "新华网", "人民网",
-    "中国财经报", "法制日报", "中国税务杂志", "税务研究",
+    "中国财经报", "法制日报", "中国税务杂志", "税务研究", "中国法学", "财会研究",
+    "普华永道", "德勤", "安永", "毕马威", "立信", "天职国际", "致同",
+    "大华", "大信", "中汇", "金杜", "中伦", "君合", "方达", "德恒",
+    "律师事务所", "会计师事务所", "税务师事务所", "研究院", "学术论文",
 )
 _WS_RE = re.compile(r"\s+")
 _HTML_TAG_RE = re.compile(r"<[^>]*>")
@@ -129,8 +134,13 @@ def title_gap(row: dict, terms: list[str] | None = None, keyword: str = "") -> i
     return len(title.strip())
 
 
+def _content_text(row: dict) -> str:
+    """正文摘要/片段文本：用于识别营销标题下的真实内容贴合度。"""
+    return strip_html_tags(" ".join(str(row.get(k) or "") for k in _CONTENT_KEYS)).lower()
+
+
 def account_tier(row: dict) -> str:
-    """公众号来源分级（启发式，仅作同档 tie-break；不掺入相关性档位）。"""
+    """公众号来源分级（政府机关/权威媒体/专业机构与学术期刊优先，仅作同档 tie-break）。"""
     acct = str(row.get("account") or "").strip()
     if not acct:
         return "unknown"
@@ -165,7 +175,11 @@ def rank_rows(rows: list[dict], keyword: str = "", sort: str = "relevance") -> l
         band = relevance_band(row, terms)
         gap = title_gap(row, terms)
         acct = _ACCOUNT_RANK.get(account_tier(row), 3)
-        return (-band, -th, -fh, gap, acct, pos)
+        content = _content_text(row)
+        ch = sum(1 for t in terms if t.lower() in content)
+        # 内容贴合度优先于营销式标题命中：摘要/片段全词元命中时给予强加权
+        score = band + (5 if ch and ch == len(terms) else (2 if ch else 0))
+        return (-score, -th, -fh, -ch, gap, acct, pos)
 
     return [row for _, row in sorted(enumerate(items), key=key)]
 

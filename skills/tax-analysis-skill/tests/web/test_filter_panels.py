@@ -55,6 +55,8 @@ def test_sort_controls_never_offer_date_and_single_sources_use_their_own_options
         assert 'value="reads"' not in block and 'value="shares"' not in block
         if source == "ctaxnews":
             assert 'value="date"' in block, "ctaxnews 应含官方 sort=date 透传档"
+        elif source == "wechat":
+            assert 'value="date"' in block, "wechat 应含本地时间降序 date 档"
         else:
             assert 'value="date"' not in block, source
     for source in ("chinatax", "flk"):
@@ -106,10 +108,10 @@ def test_common_names_not_double_rendered_in_single_mode():
 
 
 def test_current_values_preselected_in_single_mode():
-    out = _single_panel("wechat", channel="sogou", time_filter="1m")
+    out = _single_panel("wechat", channel="yuanbao", time_filter="1m")
     import re
     block = out[out.index('name="channel"'):out.index('name="time_filter"')]
-    assert 'value="sogou"' in block
+    assert 'value="yuanbao" selected' in block
     block2 = out[out.index('name="time_filter"'):]
     assert 'value="1m"' in block2
 

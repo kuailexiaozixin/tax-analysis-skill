@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """TDD 全覆盖补测批次四：chinatax 风险/优惠/条约工具、官方解读检索、wechat 源。"""
+import datetime
 import importlib.util
 import sys
 import time
@@ -532,7 +533,7 @@ def test_wechat_time_filter_and_caveat(monkeypatch):
     rows = [
         {"title": "新卡", "timestamp": now_ts, "date": ""},
         {"title": "旧卡", "timestamp": now_ts - 10 * 86400, "date": ""},
-        {"title": "日期新", "date": "2026-12-26"},
+        {"title": "日期新", "date": datetime.date.today().isoformat()},
         {"title": "坏日期", "date": "not-a-date"},
     ]
     kept, note, undated = wechat._local_time_filter(rows, 7)
@@ -543,16 +544,13 @@ def test_wechat_time_filter_and_caveat(monkeypatch):
     kept_all, note_all, und0 = wechat._local_time_filter([{"title": "新卡", "timestamp": now_ts}], 1)
     assert len(kept_all) == 1 and note_all == "" and und0 == 0
 
-    d = {"channel": "sogou", "rows": [{"title": "a"}]}
-    wechat._total_caveat(d, "sogou")
-    assert "搜狗多跳单结果页" in d["total_caveat"]
-    d2 = {"rows": [{"title": "b"}]}
-    wechat._total_caveat(d2, "other")
-    assert "other" in d2["total_caveat"]
+    d = {"channel": "yuanbao", "rows": [{"title": "a"}]}
+    wechat._total_caveat(d, "yuanbao")
+    assert "元宝垂直档" in d["total_caveat"]
     d3 = {"rows": []}
-    wechat._total_caveat(d3, "sogou")
+    wechat._total_caveat(d3, "yuanbao")
     assert "total_caveat" not in d3
-    wechat._total_caveat({}, "sogou")
+    wechat._total_caveat({}, "yuanbao")
 
     # _apply_time_filter
     data = {"rows": [{"title": "x", "date": "2000-01-01"}], "total": 1}
@@ -571,20 +569,12 @@ def test_wechat_time_filter_and_caveat(monkeypatch):
 
 
 def test_wechat_pace_gate(monkeypatch, tmp_path):
-    pace = tmp_path / "pace.json"
-    monkeypatch.setattr(wechat, "YB_PACE_FILE", pace)
-    sleeps = []
-    monkeypatch.setattr(wechat.time, "sleep", lambda s: sleeps.append(s))
+    """节拍改为内存态零磁盘：不写节拍文件，直接复用 pacing 串行闸。"""
+    calls = []
+    monkeypatch.setattr(wechat._PC, "acquire", lambda site: calls.append(site) or True)
     wechat._yuanbao_pace_gate()
-    assert pace.exists() and "last" in pace.read_text(encoding="utf-8")
     wechat._yuanbao_pace_gate()
-    assert sleeps and sleeps[0] > 0
-
-    # 损坏的节拍文件 / 不可写路径不应抛异常
-    pace.write_text("not json", encoding="utf-8")
-    wechat._yuanbao_pace_gate()
-    monkeypatch.setattr(wechat, "YB_PACE_FILE", tmp_path)
-    wechat._yuanbao_pace_gate()
+    assert calls == ["wechat", "wechat"]
 
 
 def test_wechat_search_yuanbao_and_sogou(monkeypatch):
@@ -610,6 +600,9 @@ def test_wechat_search_yuanbao_and_sogou(monkeypatch):
             self.evals.append(("eval", arg["n"], arg["kw"]))
             return replies.pop(0) if replies else {"rows": []}
 
+        def last_page(self):
+            return NS(url="https://so.qq.com/isearch?tab=weixin_article&query=x")
+
     eng = FakeYuanbaoEng()
     monkeypatch.setattr(wechat, "eng", eng)
     data = wechat._search_yuanbao("增值税", 5, cooldown=True)
@@ -622,74 +615,17 @@ def test_wechat_search_yuanbao_and_sogou(monkeypatch):
     # cooldown=False 不重发
     monkeypatch.setattr(wechat, "eng", type("E", (), {
         "navigate": lambda self, *a, **k: None,
+        "last_page": lambda self: NS(url="https://so.qq.com/isearch?tab=weixin_article&query=x"),
         "evaluate": lambda self, js, arg=None: {"shortCircuit": True, "rows": []}})())
     d2 = wechat._search_yuanbao("kw", 0, cooldown=False)
     assert d2["shortCircuit"] is True and "total_caveat" not in d2
 
-    # _search_sogou
-    log = []
-
-    class Loc:
-        first = None
-
-        def __init__(self):
-            self.first = self
-
-        def fill(self, kw, timeout=0):
-            log.append(("fill", kw))
-
-        def press(self, key, timeout=0):
-            log.append(("press", key))
-
-    class FakeSogouEng:
-        def navigate(self, url, wait_ms=0):
-            log.append(("nav", url))
-
-        def page(self):
-            return NS(locator=lambda sel: Loc())
-
-        def wait(self, ms):
-            log.append(("wait", ms))
-
-        def last_page(self):
-            return NS(url="https://www.sogou.com/iweixin?query=x")
-
-        def settle_load(self, wait_ms=0):
-            log.append(("settle", wait_ms))
-
-        def evaluate_on(self, page, js, arg):
-            log.append(("eval_on", arg["kw"]))
-            return {"rows": [{"title": "搜狗卡"}]}
-
-    monkeypatch.setattr(wechat, "eng", FakeSogouEng())
-    s = wechat._search_sogou("增值税", wait_ms=100)
-    assert s["rows"][0]["title"] == "搜狗卡"
-    assert ("fill", "增值税") in log and ("press", "Enter") in log
-
-    class BadLocEng(FakeSogouEng):
-        def page(self):
-            return NS(locator=lambda sel: None)  # .first 触发属性错误？
-
-    class RaisingLoc(Loc):
-        def fill(self, kw, timeout=0):
-            raise TimeoutError("timeout")
-
-        def press(self, key, timeout=0):
-            raise RuntimeError("closed")
-
-    class SoftEng(FakeSogouEng):
-        def page(self):
-            return NS(locator=lambda sel: RaisingLoc())
-
-    monkeypatch.setattr(wechat, "eng", SoftEng())
-    s2 = wechat._search_sogou("kw", wait_ms=10)
-    assert s2["rows"][0]["title"] == "搜狗卡"
 
 
 def test_wechat_finalize_and_search_dispatch(monkeypatch):
     captured = {}
 
-    def fake_rank(data, kw, sort, n):
+    def fake_rank(data, kw, sort, n, **opts):
         captured.update(data=data, kw=kw, sort=sort, n=n)
         return data
 
@@ -702,17 +638,7 @@ def test_wechat_finalize_and_search_dispatch(monkeypatch):
     assert out["rows"][0]["account_tier"] is not None
     assert "total_caveat" in out
 
-    # _search 分发
-    monkeypatch.setattr(wechat, "_finalize_search",
-                        lambda data, kw, n, tf, sort: {**data, "_final": (kw, n, tf, sort)})
-
-    def sogou_ok(kw, wait_ms=0):
-        return {"mode": "search", "channel": "sogou", "rows": [{"title": "s"}], "total": 1}
-
-    monkeypatch.setattr(wechat, "_search_sogou", sogou_ok)
-    r = wechat._search("增值税", 3, "sogou", "1w", "relevance")
-    assert r["_final"] == ("增值税", 3, "1w", "relevance")
-
+    # 单一元宝路径分发
     monkeypatch.setattr(wechat, "_search_yuanbao_http",
                         lambda kw: {"mode": "search", "channel": "yuanbao", "rows": [], "total": 0})
     monkeypatch.setattr(wechat, "_search_yuanbao",
@@ -720,16 +646,9 @@ def test_wechat_finalize_and_search_dispatch(monkeypatch):
                                                         "rows": [{"title": "y"}], "total": 1})
     assert wechat._search("增值税", 2, "yuanbao")["channel"] == "yuanbao"
     auto = wechat._search("增值税", 2, "auto")
-    assert auto["channel"] == "sogou"
+    assert auto["channel"] == "yuanbao" and auto["fallback_from"] == "yuanbao_http"
 
-    # 元宝 HTTP 空 + 搜狗空 → CDP 元宝兜底
-    monkeypatch.setattr(wechat, "_search_sogou", lambda kw, wait_ms=0: {"rows": [], "channel": "sogou"})
-    monkeypatch.setattr(wechat, "_search_yuanbao",
-                        lambda kw, n=0, cooldown=True: {"rows": [{"title": "y"}], "shortCircuit": True})
-    fb = wechat._search("增值税", 2, "auto")
-    assert fb["fallback_from"] == "yuanbao_http+sogou" and "元宝通道短接" in fb["diagnosis"]
-
-    # 三路均空 → 默认诊断
+    # 两路均空 → 默认诊断
     monkeypatch.setattr(wechat, "_search_yuanbao", lambda kw, n=0, cooldown=True: {"rows": []})
     none = wechat._search("增值税", 2, "auto")
-    assert none["diagnosis"] == "元宝与搜狗本轮均无有效卡片"
+    assert none["diagnosis"] == "元宝 HTTP 与真实界面本轮均无有效卡片"

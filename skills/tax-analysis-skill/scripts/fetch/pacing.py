@@ -19,7 +19,10 @@ TRANSIENT_COOLDOWN = 1.5
 WAF_MARKS = {
     "flk": ("系统异常", "访问频繁", "challenge", "验证页面"),
     "shui5": ("arg1", "renderData", "acw_sc__v2"),
-    "wechat": ("/antispider/", "antispider.min.js", "anti.min.css", "appmsgcaptcha"),
+    "wechat": ("/antispider/", "antispider.min.js", "anti.min.css", "appmsgcaptcha",
+               "wappoc_appmsgcaptcha", "/captcha/", "tcaptcha", "环境异常",
+               "完成验证后即可继续访问", "请登录后继续查看内容",
+               "linkid&quot;:&quot;login_page"),
 }
 
 _lock = threading.Lock()

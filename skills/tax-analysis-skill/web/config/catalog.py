@@ -84,12 +84,12 @@ FILTER_SPECS = {
     ],
     "wechat": [
         {"name": "channel", "label": "检索通道", "kind": "select", "flag": "--channel",
-         "options": [("auto", "自动"), ("yuanbao", "元宝"), ("sogou", "搜狗")]},
+         "options": [("auto", "自动"), ("yuanbao", "元宝")]},
         {"name": "time_filter", "label": "时间范围", "kind": "select", "flag": "--time-filter",
          "options": [("", "不限"), ("1d", "近一天"), ("1w", "近一周"), ("1m", "近一月"),
                      ("1y", "近一年"), ("all", "全部")]},
         {"name": "sort", "label": "排序", "kind": "select", "flag": "--sort",
-         "options": list(SORT_OPTIONS)},
+         "options": list(SORT_OPTIONS) + [("date", "发布时间↓")]},
     ],
 }
 

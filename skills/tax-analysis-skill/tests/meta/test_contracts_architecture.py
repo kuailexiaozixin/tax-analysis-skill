@@ -224,11 +224,13 @@ def test_web_sort_catalog_derived_from_ranking_and_has_no_date():
     spec = next(s for s in C.FILTER_SPECS["ctaxnews"] if s["name"] == "sort")
     assert spec["flag"] == "--sort"
     assert [v for v, _ in spec["options"]] == list(ranking.SORT_CHOICES) + ["date"], "ctaxnews"
-    # shui5/wechat 单源：官方无排序参数，仅 relevance
-    for src in ("shui5", "wechat"):
-        spec = next(s for s in C.FILTER_SPECS[src] if s["name"] == "sort")
-        assert spec["flag"] == "--sort"
-        assert [v for v, _ in spec["options"]] == list(ranking.SORT_CHOICES), src
+    # shui5 单源：官方无排序参数，仅 relevance
+    spec = next(s for s in C.FILTER_SPECS["shui5"] if s["name"] == "sort")
+    assert spec["flag"] == "--sort"
+    assert [v for v, _ in spec["options"]] == list(ranking.SORT_CHOICES)
+    # wechat 单源：本地按 timestamp 降序的 date 档，不污染全局 SORT_CHOICES
+    spec = next(s for s in C.FILTER_SPECS["wechat"] if s["name"] == "sort")
+    assert [v for v, _ in spec["options"]] == list(ranking.SORT_CHOICES) + ["date"]
     # chinatax/flk：按站点支持，均不含互动档与日期
     for src, expected in (("chinatax", ["relevance", "category"]), ("flk", ["relevance"])):
         spec = next(s for s in C.FILTER_SPECS[src] if s["name"] == "sort")

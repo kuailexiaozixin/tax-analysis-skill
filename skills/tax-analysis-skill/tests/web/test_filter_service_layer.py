@@ -86,8 +86,8 @@ def test_flk_status_and_flags_map():
 
 
 def test_wechat_channel_and_time_filter_map():
-    req = _req(source="wechat", channel="sogou", time_filter="1m")
-    assert S._filter_args(req) == ["--channel", "sogou", "--time-filter", "1m"]
+    req = _req(source="wechat", channel="yuanbao", time_filter="1m")
+    assert S._filter_args(req) == ["--channel", "yuanbao", "--time-filter", "1m"]
     req2, err2 = S.parse_search_form({"keyword": "x", "mode": "single", "source": "wechat",
                                       "time_filter": "非法区间"})
     assert req2 is None and "时间范围" in err2
@@ -124,11 +124,11 @@ def test_three_sources_expose_ranking_sort_choices_via_cli_flag():
             assert req["filters"]["sort"] == value
             assert S._filter_args(req) == ["--sort", value], (source, value)
             assert S._filter_labels(req)["排序"] == "相关度", (source, value)
-        if source == "ctaxnews":
-            req = _req(source="ctaxnews", sort="date")
+        if source in ("ctaxnews", "wechat"):
+            req = _req(source=source, sort="date")
             assert req["filters"]["sort"] == "date"
             assert S._filter_args(req) == ["--sort", "date"]
-            assert S._filter_labels(req)["排序"] == "发布日期↓"
+            assert S._filter_labels(req)["排序"] in ("发布日期↓", "发布时间↓")
         else:
             bad, err = S.parse_search_form({"keyword": "增值税", "mode": "single",
                                             "source": source, "sort": "date"})

@@ -255,3 +255,36 @@ def review_state(state: dict | None = None, *, passed: bool = False,
         else:
             s["round"] += 1
     return s
+
+
+def screen_top_k(rows: list[dict], keyword: str, *, top_k: int = 5,
+                 read_fn=None) -> dict:
+    """两级筛选：权威摘要粗排 → 调 read 取正文 → select_evidence 正文精排。
+
+    read_fn 默认惰性复用 wechat 源 read_body（仅对 Top-K 高权威文章触发，零预热开销）。
+    """
+    from scripts.core.ranking import account_tier, rank_rows
+    ranked = rank_rows([r for r in rows if isinstance(r, dict)], keyword)
+    tier_rank = {"official": 0, "media": 1, "practice": 2, "unknown": 3}
+    ranked.sort(key=lambda r: (tier_rank.get(account_tier(r), 3),))
+    top = ranked[:max(0, top_k)]
+    if read_fn is None:
+        from search_source.wechat import fetch as WF
+        read_fn = lambda url: WF.eng.read_body("tax", url, 12000, 1200)
+    enriched = []
+    read_count = 0
+    for r in top:
+        item = dict(r)
+        try:
+            body = str((read_fn(r.get("url") or "") or {}).get("body") or "")
+            read_count += 1
+        except Exception:
+            body = ""
+        if body:
+            item["body"] = body
+            item["text"] = body
+        enriched.append(item)
+    sel = select_evidence(keyword, enriched)
+    return {"selected": sel["rows"], "receipt": {
+        "query": keyword, "candidates": len(rows), "read_count": read_count,
+        "reason_code": sel["reason_code"], "candidate_chunks": sel["candidate_chunks"]}}

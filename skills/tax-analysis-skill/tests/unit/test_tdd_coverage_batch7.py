@@ -804,56 +804,15 @@ def test_browser_layer_close_poll_and_sleep_paths(monkeypatch, tmp_path):
 # search_source/wechat/fetch.py 剩余分支
 # ============================================================================
 
-def test_wechat_sogou_sleep_loop_and_cli_modes(monkeypatch, capsys, tmp_path):
+def test_wechat_yuanbao_cli_modes(monkeypatch, capsys, tmp_path):
     times = iter([1000.0, 1001.0, 2000.0])
     monkeypatch.setattr(wechat.time, "time", lambda: next(times))
     monkeypatch.setattr(wechat.time, "sleep", lambda s: None)
 
-    class Box:
-        def __init__(self):
-            self.filled = []
-            self.pressed = []
-
-        def fill(self, kw, timeout=8000):
-            self.filled.append(kw)
-
-        def press(self, key, timeout=5000):
-            self.pressed.append(key)
-
-    class Locator:
-        def __init__(self, box):
-            self.first = box
-
-    class Eng:
-        def __init__(self):
-            self.box = Box()
-
-        def navigate(self, *a, **k):
-            return 200
-
-        def page(self):
-            return NS(locator=lambda sel: Locator(self.box))
-
-        def wait(self, ms):
-            pass
-
-        def last_page(self):
-            return NS(url="https://example.com/not-result")
-
-        def settle_load(self, wait_ms=0):
-            pass
-
-        def evaluate_on(self, pg, js, cfg):
-            return {"rows": []}
-
-    eng = Eng()
-    monkeypatch.setattr(wechat, "eng", eng)
-    d = wechat._search_sogou("增值税")
-    assert d == {"rows": []}
-    assert eng.box.filled == ["增值税"] and eng.box.pressed == ["Enter"]
-
-    # CLI：read 模式
+    # CLI：read 模式（HTTP 首层无合格正文时回退 CDP DOM 提取）
+    monkeypatch.setattr(wechat, "read_article_http", lambda *a, **kw: {"body": ""})
     monkeypatch.setattr(wechat, "eng", NS(
+        navigate=lambda *a, **kw: 200,
         read_body=lambda session, url, max_len, wait: {"title": "t", "body": "b" * 30}))
     out = tmp_path / "read.json"
     code = _call(wechat, ["fetch.py", "--out", str(out), "read", "https://mp.weixin.qq.com/s/x"])
@@ -864,6 +823,7 @@ def test_wechat_sogou_sleep_loop_and_cli_modes(monkeypatch, capsys, tmp_path):
 
     # CLI：open 模式
     monkeypatch.setattr(wechat, "eng", NS(
+        navigate=lambda *a, **kw: 200,
         open_page=lambda session, url, wait: {"title": "页面", "links": []}))
     code = _call(wechat, ["fetch.py", "open", "https://mp.weixin.qq.com/s/y"])
     assert code == 0
@@ -871,7 +831,7 @@ def test_wechat_sogou_sleep_loop_and_cli_modes(monkeypatch, capsys, tmp_path):
 
     # CLI：search 空结果带 diagnosis → confirmed_empty
     monkeypatch.setattr(wechat, "_search", lambda kw, n, channel, tf, sort: {
-        "mode": "search", "rows": [], "diagnosis": "搜狗与元宝均无有效卡片",
+        "mode": "search", "rows": [], "diagnosis": "元宝 HTTP 与真实界面本轮均无有效卡片",
         "warnings": [], "errors": []})
     out2 = tmp_path / "s.json"
     code = _call(wechat, ["fetch.py", "--out", str(out2), "search", "无结果词"])

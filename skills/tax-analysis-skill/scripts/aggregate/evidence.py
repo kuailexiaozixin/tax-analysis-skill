@@ -22,9 +22,16 @@ _URL_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 _FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 _CODE_RE = re.compile(r"`[^`]*`")
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
-_DELIVERY_KEYS = ("结论", "依据", "限制条件", "来源", "取证时间", "待核实事项", "追问")
-_SECTION_RE = re.compile(r"^(?:#{2,3}\s*|\*\*)?(" + "|".join(_DELIVERY_KEYS) +
-                         r")(?:\*\*)?\s*[：:]?\s*(.*)$")
+# 依据段定位：只找「依据」标签起止，用于逐项绑定文号；不解析、不装配其余结构，
+# 报告章节与篇幅由分析端按体裁自定，交付层不设任何结构上限。
+_BASIS_HEAD = re.compile(r"^\s*(?:#{1,6}\s*)?(?:\*\*)?依据(?:\*\*)?[：:]?\s*")
+_NEXT_HEAD = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\s][^*]{0,14}\*\*[：:]|[^\s#*][^：:\n]{0,8}[：:]\s*\S)")
+_ITEM_START = re.compile(r"^[一二三四五六七八九十]+、")
+# 解读研究型九维度骨架（=用户九项清单）与深度覆盖自检：警告级，缺维是分析性缺口而非报错。
+_REPORT_DIMS = ("税要素解剖", "条文解读", "历史沿革", "立法意图与设计原理",
+                "作用与影响", "争议与疑难点", "实务处理", "案例分析", "推理过程")
+_ABSENT_HINT = re.compile(r"不适用|未取得证据|未检索到|无类案|材料不足|证据不足")
+_HEAD = re.compile(r"^(?:#{1,6}\s*|\*\*[^*\s][^*]{0,18}\*\*[：:]?)")
 _ARTICLE_LOC = re.compile(
     r"第[一二三四五六七八九十百千零〇\d]+(?:[至到—\-][一二三四五六七八九十百千零〇\d]+)?\s*"
     r"(?:条|款|项|部分|章|节|目)")
@@ -224,25 +231,21 @@ def abstain(reason_code: str, query: str = "") -> str:
             "详见缺口清单；不作无材料推断。")
 
 
-def delivery_sections(text: str) -> dict[str, str]:
-    """按语义键提取交付段落；只认显式键行，避免正文顺带提及被当成要件。"""
-    out: dict[str, str] = {}
+def _basis_text(text: str) -> str:
+    """截取「依据」标签至下一标题行之间的正文，供逐项文号绑定；找不到标签返回空串。"""
+    parts: list[str] = []
+    on = False
     for line in str(text or "").splitlines():
-        line = line.strip()
-        m = _SECTION_RE.match(line)
-        if m:
-            key, body = m.group(1), m.group(2).strip()
-            out[key] = (out.get(key, "") + " " + body).strip()
-        elif out and line:
-            key = next(reversed(out))
-            out[key] = (out[key] + " " + line).strip()
-    return out
-
-
-def assemble_delivery(parts: dict) -> str:
-    """按语义键顺序装配交付文本；空槽位直接省略，不按位置占位、不错位。"""
-    return "\n\n".join(f"**{k}**：{str(parts[k]).strip()}" for k in _DELIVERY_KEYS
-                      if str(parts.get(k) or "").strip())
+        s = line.strip()
+        if _BASIS_HEAD.match(s):
+            on = True
+            parts.append(_BASIS_HEAD.sub("", s))
+            continue
+        if on and s and not _ITEM_START.match(s) and _NEXT_HEAD.match(s):
+            on = False
+        elif on:
+            parts.append(s)
+    return "".join(parts)
 
 
 def _basis_items(text: str) -> list[str]:
@@ -266,14 +269,10 @@ def _official_row(row: dict | None) -> bool:
 
 
 def publication_errors(draft: str, sources: list[dict]) -> list[str]:
-    """确定性门禁：要件齐备、逐项依据落到实取文号/文件标识与条文、引用不越界、不误用失效依据。
-
-    依据项先剥离列表序号（一、二、…）再判条款定位；无文号官方口径/解读/案例可按标题或
-    主文件文号溯源，不要求条文定位；规范性文件仍须落到条文（或部分/章/节）位置。"""
-    sections = delivery_sections(draft)
+    """引用纪律门禁（不设结构上限）：逐项依据落到实取文号/文件标识与条文、
+    引用不越界、不误用失效依据；报告章节、篇幅与体裁由分析端自定，不作结构检查。"""
     text = str(draft or "")
-    errors = [f"缺少交付要件「{label}」" for label in ("结论", "依据", "限制条件", "来源")
-              if not sections.get(label)]
+    errors: list[str] = []
     if not _DATE_RE.search(text):
         errors.append("缺少取证时间（YYYY-MM-DD）")
     rows = [r for r in sources or [] if isinstance(r, dict)]
@@ -291,7 +290,7 @@ def publication_errors(draft: str, sources: list[dict]) -> list[str]:
             errors.append(f"不得将已废止/尚未生效文件作为现行依据：{d}")
     titles = [(_title_key(r.get("title")), r) for r in rows]
     titles = [(t, r) for t, r in titles if len(t) >= 6]
-    for raw_item in _basis_items(sections.get("依据", "")):
+    for raw_item in _basis_items(_basis_text(text)):
         item = _ITEM_PREFIX.sub("", raw_item.strip())
         if not item:
             continue
@@ -312,12 +311,42 @@ def publication_errors(draft: str, sources: list[dict]) -> list[str]:
     return errors
 
 
+def coverage_report(draft: str, genre: str = "practical") -> dict:
+    """深度覆盖自检（警告级，不裁剪不报错）：解读研究型按九维度骨架输出三态覆盖清单。
+
+    每维度按标题定位：段内有实质内容记 covered，仅如实标注「不适用/未取得证据」记
+    declared_absent，静默缺失记 missing；实务问询型不套维度下限。"""
+    rep: dict = {"genre": genre, "dimensions": {}, "missing": [], "analysis_gap": False}
+    if genre != "interpretive":
+        return rep
+    lines = [l.strip() for l in str(draft or "").splitlines()]
+    heads = [i for i, l in enumerate(lines) if l and _HEAD.match(l)]
+    ends = {h: heads[k + 1] if k + 1 < len(heads) else len(lines)
+            for k, h in enumerate(heads)}
+    for dim in _REPORT_DIMS:
+        sec = ""
+        for h in heads:
+            if dim in lines[h]:
+                sec = _HEAD.sub("", lines[h]).strip() + "".join(lines[h + 1:ends[h]])
+                break
+        state = ("missing" if not sec
+                 else "declared_absent" if _ABSENT_HINT.search(sec) else "covered")
+        rep["dimensions"][dim] = state
+        if state == "missing":
+            rep["missing"].append(dim)
+    rep["analysis_gap"] = bool(rep["missing"])
+    return rep
+
+
 def review_state(state: dict | None = None, *, passed: bool = False,
                  targeted_retry: bool = False, improved: bool = True,
-                 channel_unavailable: bool = False) -> dict:
-    """有界复核状态（仅会话内存态）：达到上限显式给出 stop_reason，不死循环。"""
-    s = {"round": 0, "max_rounds": 2, "targeted_retries": 0,
-         "max_targeted_retries": 3, "stop_reason": None, **(state or {})}
+                 channel_unavailable: bool = False, genre: str = "") -> dict:
+    """有界复核状态（仅会话内存态）：达到上限显式给出 stop_reason，不死循环。
+
+    解读研究型（genre="interpretive"）放宽到 3 轮（骨架轮+深化轮）；防死循环上限保留。"""
+    s = {"round": 0, "max_rounds": 3 if genre == "interpretive" else 2,
+         "targeted_retries": 0, "max_targeted_retries": 3,
+         "stop_reason": None, **(state or {})}
     if passed:
         s["stop_reason"] = "passed"
     elif channel_unavailable:

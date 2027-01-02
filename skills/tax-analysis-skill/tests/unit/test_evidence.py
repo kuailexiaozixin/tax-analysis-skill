@@ -115,12 +115,13 @@ def test_audit_citations_ignores_code_blocks_and_reports_uncited_sources():
     assert "国家税务总局公告2025年第17号" in out["uncited_sources"]
 
 
-def test_publication_errors_reports_each_missing_element_and_unverified_citation():
+def test_publication_errors_imposes_no_structure_ceiling_and_binds_citations():
+    """交付层不设结构上限：缺任意"要件"不再报错，稿子由分析端按体裁自定骨架。"""
     sources = [_source("财政部 税务总局公告2023年第16号", "小微企业")]
     assert E.publication_errors(_draft(), sources) == []
     for omit in (("结论",), ("依据",), ("限制条件",), ("来源",)):
         errs = E.publication_errors(_draft(omit=omit), sources)
-        assert errs and any(omit[0] in e for e in errs), omit
+        assert not any("交付要件" in e for e in errs), (omit, errs)
     errs = E.publication_errors(_draft(extra="财政部税务总局公告2023年第999号"), sources)
     assert any("999" in e for e in errs)
 
@@ -167,16 +168,37 @@ def test_assertion_basis_binds_each_citation_to_doc_no_and_article():
     assert any("国家税务总局公告2025年第17号" in e for e in E.publication_errors(two_lines, sources))
 
 
-def test_semantic_delivery_keys_parse_and_assemble_without_misalignment():
-    parsed = E.delivery_sections(_draft())
-    assert set(parsed) == {"结论", "依据", "限制条件", "来源"}
-    assert "2027-01-01" in parsed["来源"]
-    assembled = E.assemble_delivery({"来源": "法规库", "结论": "免征增值税",
-                                     "限制条件": "", "依据": "公告2023年第16号第一条"})
-    assert assembled.index("**结论**") < assembled.index("**依据**") < assembled.index("**来源**")
-    assert "**限制条件**" not in assembled and "None" not in assembled
-    prose = "讨论结论的形成过程。依据材料如下，限制条件待补，来源见清单。"
-    assert any("结论" in e for e in E.publication_errors(prose, []))
+def test_delivery_layer_has_no_structural_ceiling_or_shape_api():
+    """交付层零结构约束：任意章节骨架、任意篇幅的稿子不产生结构类错误；旧装配 API 已移除。"""
+    deep_report = (
+        "# 某文件解读报告\n\n"
+        "## 一、问题定性\n该文件为部门规章修订，属政策衔接清理。\n\n"
+        "## 二、税要素解剖\n纳税人、课税对象、计税依据、税率、纳税义务发生时间逐项拆解。\n\n"
+        "## 三、历史沿革\n自1993年156号文以来的演变对照。\n\n"
+        "## 四、立法意图与设计原理\n衔接2027年征收环节调整。\n\n"
+        "## 五、争议与疑难点\n口径差异如实列示。\n\n"
+        "## 六、案例分析\n未检索到类案，如实说明。\n\n"
+        "**依据**：一、《财政部 税务总局公告2023年第16号》第一条：免征增值税；\n"
+        "二、国家税务总局公告2025年第17号第一条：预缴申报填报。\n\n"
+        "**来源**：国家税务总局政策法规库，取证时间 2027-01-01。"
+    )
+    sources = [_source("财政部 税务总局公告2023年第16号", "小微企业"),
+               _source("国家税务总局公告2025年第17号", "预缴申报")]
+    assert E.publication_errors(deep_report, sources) == []
+    for name in ("delivery_sections", "assemble_delivery", "_DELIVERY_KEYS", "_SECTION_RE"):
+        assert not hasattr(E, name), name
+
+
+def test_basis_headline_forms_still_bound_to_fetched_docs():
+    """依据段两种常见写法（**依据**：… 与 依据：…）逐项仍须落到实取文号。"""
+    sources = [_source("财政部 税务总局公告2023年第16号", "小微企业")]
+    bold = ("**依据**：一、《财政部 税务总局公告2023年第16号》第一条：免征增值税；\n"
+            "二、国家税务总局公告9999年第1号第一条：虚构。\n\n"
+            "**来源**：法规库，取证时间 2027-01-01。")
+    assert any("9999" in e for e in E.publication_errors(bold, sources))
+    plain = ("结论：免征。\n依据：国家税务总局公告9999年第1号第一条。\n"
+             "来源：法规库，取证时间 2027-01-01。")
+    assert any("9999" in e for e in E.publication_errors(plain, sources))
 
 
 
@@ -332,3 +354,40 @@ def test_audit_citations_accepts_order_number_parenthesized_after_verified_law()
     # 不在任何已取证法规名后的令号仍按未取证拒绝
     bad = E.audit_citations("依据：国务院令第9999号第一条。", sources)
     assert "国务院令第9999号" in bad["unverified_doc_nos"]
+
+
+def test_coverage_report_lists_nine_dimensions_with_three_states():
+    """解读研究型深度覆盖自检：九维度三态（covered/declared_absent/missing），缺维=分析性缺口（警告级）。"""
+    draft = (
+        "# 解读报告\n\n"
+        "## 一、税要素解剖\n纳税人、课税对象、计税依据、税率逐项拆解。\n\n"
+        "## 二、历史沿革\n前身文件与历次修改对照。\n\n"
+        "## 三、案例分析\n未检索到类案，如实说明。\n"
+    )
+    rep = E.coverage_report(draft, genre="interpretive")
+    assert rep["genre"] == "interpretive" and len(rep["dimensions"]) == 9
+    dims = rep["dimensions"]
+    assert dims["税要素解剖"] == "covered" and dims["历史沿革"] == "covered"
+    assert dims["案例分析"] == "declared_absent"
+    assert dims["条文解读"] == "missing" and dims["推理过程"] == "missing"
+    assert set(rep["missing"]) == {d for d, s in dims.items() if s == "missing"}
+    assert rep["analysis_gap"] is True
+    # 缺失维度不作报错、不裁剪：结果只是覆盖清单与缺口标记
+    assert "errors" not in rep
+
+
+def test_coverage_report_practical_genre_has_no_dimension_floor():
+    """实务问询型不套九维度下限：覆盖清单为空、无分析性缺口。"""
+    rep = E.coverage_report("结论：免征。\n依据：公告第一条。", genre="practical")
+    assert rep["dimensions"] == {} and rep["missing"] == [] and rep["analysis_gap"] is False
+
+
+def test_review_state_allows_extra_round_for_interpretive_genre():
+    """解读研究型复核轮次上限放宽到 3（骨架轮+深化轮），防死循环上限保留。"""
+    s = E.review_state({}, genre="interpretive")
+    assert s["max_rounds"] == 3 and s["stop_reason"] is None
+    grown = E.review_state({"round": 2}, genre="interpretive")
+    assert grown["round"] == 3 and grown["stop_reason"] is None
+    capped = E.review_state({"round": 3}, genre="interpretive")
+    assert capped["stop_reason"] == "round_limit"
+    assert E.review_state({})["max_rounds"] == 2  # 实务问询型维持原预算

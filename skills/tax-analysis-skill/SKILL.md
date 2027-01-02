@@ -23,7 +23,7 @@ description: 分析税务问题。
 
 ### ④ 形成结论
 
-即报告生成与交付，按 [阶段三-研究分析.md](references/阶段三-研究分析.md) 第 7 步的实务交付结构成文，并由[条文筛选与引文溯源审计脚本（evidence.py）](scripts/aggregate/evidence.py)守住三条执行纪律：无可用条文证据时经 `abstain` 出具弃答与缺口清单、不形成结论段；`依据` 每项经 `audit_citations` 与 `publication_errors` 落到本次实取的文号与条文定位；交付按 `delivery_sections` 与 `assemble_delivery` 的语义键装配，缺失项直接省略并保留缺口说明、不错位填充。结论 + 依据 + 限制条件、来源与取证时间齐备，无法确证之处如实说明，不以推测替代证据。
+即报告生成与交付，按 [阶段三-研究分析.md](references/阶段三-研究分析.md) 第 7 步的体裁骨架成文，并由[条文筛选与引文溯源审计脚本（evidence.py）](scripts/aggregate/evidence.py)守住两条引用纪律：无可用条文证据时经 `abstain` 出具弃答与缺口清单、不凭空作答；每项依据经 `audit_citations` 与 `publication_errors` 落到本次实取的文号与条文定位。**交付层不设结构上限**：报告章节、篇幅、深度由分析端按任务体裁自定（解读研究型须覆盖九维度骨架），脚本不解析、不裁剪、不装配正文，引用纪律之外的任何内容不得被门禁压缩或省略；无法确证之处如实说明，不以推测替代证据。
 
 ## 取证纪律
 

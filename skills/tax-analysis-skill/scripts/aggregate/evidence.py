@@ -27,10 +27,7 @@ _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _BASIS_HEAD = re.compile(r"^\s*(?:#{1,6}\s*)?(?:\*\*)?依据(?:\*\*)?[：:]?\s*")
 _NEXT_HEAD = re.compile(r"^\s*(?:#{1,6}\s+\S|\*\*[^*\s][^*]{0,14}\*\*[：:]|[^\s#*][^：:\n]{0,8}[：:]\s*\S)")
 _ITEM_START = re.compile(r"^[一二三四五六七八九十]+、")
-# 解读研究型九维度骨架（=用户九项清单）与深度覆盖自检：警告级，缺维是分析性缺口而非报错。
-_REPORT_DIMS = ("税要素解剖", "条文解读", "历史沿革", "立法意图与设计原理",
-                "作用与影响", "争议与疑难点", "实务处理", "案例分析", "推理过程")
-_ABSENT_HINT = re.compile(r"不适用|未取得证据|未检索到|无类案|材料不足|证据不足")
+_ABSENT_HINT = re.compile(r"(?<!再)不适用|未取得证据|未检索到|无类案|材料不足|证据不足")
 _HEAD = re.compile(r"^(?:#{1,6}\s*|\*\*[^*\s][^*]{0,18}\*\*[：:]?)")
 _ARTICLE_LOC = re.compile(
     r"第[一二三四五六七八九十百千零〇\d]+(?:[至到—\-][一二三四五六七八九十百千零〇\d]+)?\s*"
@@ -311,29 +308,37 @@ def publication_errors(draft: str, sources: list[dict]) -> list[str]:
     return errors
 
 
-def coverage_report(draft: str, genre: str = "practical") -> dict:
-    """深度覆盖自检（警告级，不裁剪不报错）：解读研究型按九维度骨架输出三态覆盖清单。
+_DIM_HINTS = {
+    "税要素解剖": ("纳税义务发生时间", "课税对象", "计税依据", "纳税人", "税率"),
+    "条文解读": ("构成要件", "条文", "条款"),
+    "历史沿革": ("沿革", "前身", "历次", "过渡", "修订"),
+    "立法意图与设计原理": ("立法意图", "设计原理", "制度设计", "立法目的", "起草说明", "答记者问"),
+    "作用与影响": ("税负", "影响", "征管"),
+    "争议与疑难点": ("争议", "疑难", "口径分歧", "规定空白", "待核实", "未明确"),
+    "实务处理": ("申报", "发票", "账务", "分录", "台账"),
+    "案例分析": ("案例", "类案", "判例", "裁判"),
+    "推理过程": ("大前提", "三段论", "推演", "涵摄"),
+}
 
-    每维度按标题定位：段内有实质内容记 covered，仅如实标注「不适用/未取得证据」记
-    declared_absent，静默缺失记 missing；实务问询型不套维度下限。"""
+
+def coverage_report(draft: str, genre: str = "practical") -> dict:
+    """深度覆盖自检（警告级，不裁剪不报错）：解读研究型按九类素材清单输出三态覆盖清单。
+
+    按素材实质内容（正文关键词）判定，不认标题字面——章节名与组织方式由论证纲要自定；
+    命中词所在句子仅如实标注「不适用/未取得证据」记 declared_absent；实务问询型不套下限。"""
     rep: dict = {"genre": genre, "dimensions": {}, "missing": [], "analysis_gap": False}
     if genre != "interpretive":
         return rep
-    lines = [l.strip() for l in str(draft or "").splitlines()]
-    heads = [i for i, l in enumerate(lines) if l and _HEAD.match(l)]
-    ends = {h: heads[k + 1] if k + 1 < len(heads) else len(lines)
-            for k, h in enumerate(heads)}
-    for dim in _REPORT_DIMS:
-        sec = ""
-        for h in heads:
-            if dim in lines[h]:
-                sec = _HEAD.sub("", lines[h]).strip() + "".join(lines[h + 1:ends[h]])
-                break
-        state = ("missing" if not sec
-                 else "declared_absent" if _ABSENT_HINT.search(sec) else "covered")
-        rep["dimensions"][dim] = state
-        if state == "missing":
+    body = [l.strip() for l in str(draft or "").splitlines() if l.strip() and not _HEAD.match(l)]
+    for dim, hints in _DIM_HINTS.items():
+        hit = next((h for h in hints if any(h in l for l in body)), "")
+        if not hit:
+            rep["dimensions"][dim] = "missing"
             rep["missing"].append(dim)
+            continue
+        line = next(l for l in body if hit in l)
+        sent = next((s for s in re.split(r"[。！？；;]", line) if hit in s), line)
+        rep["dimensions"][dim] = "declared_absent" if _ABSENT_HINT.search(sent) else "covered"
     rep["analysis_gap"] = bool(rep["missing"])
     return rep
 

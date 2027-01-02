@@ -391,3 +391,38 @@ def test_review_state_allows_extra_round_for_interpretive_genre():
     capped = E.review_state({"round": 3}, genre="interpretive")
     assert capped["stop_reason"] == "round_limit"
     assert E.review_state({})["max_rounds"] == 2  # 实务问询型维持原预算
+
+
+def test_coverage_report_detects_dimensions_by_content_not_headings():
+    """覆盖判定按素材实质内容而非标题字面：章节名任意照样 covered，空标题不计数。"""
+    filled = (
+        "# 某决定解读\n\n"
+        "## 一、修改了什么\n本决定修订了两处条款，纳税人范围与税率适用的构成要件随之调整。\n\n"
+        "## 二、为什么改\n前身文件口径不一，立法意图在于统一执行；沿革上历经历次调整。\n\n"
+        "## 三、怎么执行\n申报与发票开具按新口径；对纳税人税负的影响如下；台账设置要求……\n\n"
+        "## 四、疑点\n存在争议与规定空白，待核实。\n\n"
+        "## 五、推演\n按大前提、小前提、结论三段论推演。\n\n"
+        "## 六、案例\n官方典型案例印证执行口径。\n"
+    )
+    rep = E.coverage_report(filled, genre="interpretive")
+    assert rep["missing"] == [] and rep["analysis_gap"] is False, rep
+    assert set(rep["dimensions"].values()) == {"covered"}
+
+    # 仅有维度名标题、无实质内容：一律 missing（旧实现按标题字面会误判 covered）
+    hollow = "# 报告\n\n## 税要素解剖\n\n## 条文解读\n\n## 推理过程\n"
+    rep2 = E.coverage_report(hollow, genre="interpretive")
+    assert rep2["dimensions"]["税要素解剖"] == "missing"
+    assert rep2["dimensions"]["条文解读"] == "missing"
+    assert rep2["dimensions"]["推理过程"] == "missing"
+
+
+def test_coverage_report_declared_absent_works_in_narrative_sections():
+    """如实标注（未检索到类案）出现在任意章节名下仍记 declared_absent，实质内容记 covered。"""
+    draft = (
+        "# 报告\n\n"
+        "## 一、规则\n条文构成要件如下，纳税人范围与税率明确。\n\n"
+        "## 二、类案\n经官方渠道检索，未检索到类案。\n"
+    )
+    rep = E.coverage_report(draft, genre="interpretive")
+    assert rep["dimensions"]["税要素解剖"] == "covered"
+    assert rep["dimensions"]["案例分析"] == "declared_absent"

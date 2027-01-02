@@ -71,3 +71,19 @@ def test_stage3_seventh_release_condition_depth_completeness():
     assert "十维度" not in s3
     seg = s3.split("九维度骨架（")[1].split("）")[0]
     assert "问题定性" not in seg, "问题定性属阶段一产出，不入九维度骨架"
+
+
+def test_report_skeleton_demotes_dimensions_to_material_checklist():
+    """九维降级为素材清单：论证纲要先行、禁止按维度名填空、篇章衔接规范在场。"""
+    text = (ROOT / "references" / "汇报骨架.md").read_text(encoding="utf-8")
+    for mark in ("论证纲要", "素材清单", "禁止", "填空", "承上启下", "主线", "叙事整合"):
+        assert mark in text, f"骨架缺写作范式要点 {mark!r}"
+
+
+def test_stage3_depth_condition_checks_content_not_headings():
+    """阶段三：深度完备性按素材内容判定（非标题字面），深化轮定义为叙事整合轮。"""
+    s3 = (ROOT / "references" / "阶段三-研究分析.md").read_text(encoding="utf-8")
+    assert "叙事整合" in s3, "深化轮未定义为叙事整合轮"
+    bullet = next(l for l in s3.splitlines() if "深度完备性" in l)
+    assert "素材" in bullet, "深度完备性未改为素材内容判定"
+    assert "标题" not in bullet, "深度完备性不应再按标题字面判定"

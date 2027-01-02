@@ -30,15 +30,24 @@ def test_webview_args_keep_cdp_origin_narrow_and_port_single_sourced():
 
 
 def test_sandbox_fallback_triggered_only_by_runtime_probe(monkeypatch):
-    """沙箱降级只由运行态判据决定：CDP 目标已建但 pid 全为空才判阻断。"""
+    """沙箱降级只由运行态判据决定：CDP 页面可求值时视为 renderer 正常。"""
+    monkeypatch.setattr(shell, "_eval_ok", lambda port, timeout=3.0: False)
+    assert shell._renderer_alive(9333) is False
+    monkeypatch.setattr(shell, "_eval_ok", lambda port, timeout=3.0: True)
+    assert shell._renderer_alive(9333) is True
+
+
+def test_webview2_159_targets_without_pid_are_not_blocked(monkeypatch, tmp_path):
+    """WebView2 159 CDP /json/list 的 page 目标不含 pid，不能据此误判沙箱阻断。"""
+    monkeypatch.setenv("TAX_WEBVIEW_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("TAX_WEBVIEW_NO_SANDBOX", raising=False)
+    shell.remember_sandbox_blocked(True)
     monkeypatch.setattr(shell, "_webview2_targets",
-                        lambda port, timeout=2.0: [{"type": "page", "pid": 0, "url": ""}])
-    assert shell._renderer_blocked(9333) is True
-    monkeypatch.setattr(shell, "_webview2_targets",
-                        lambda port, timeout=2.0: [{"type": "page", "pid": 123, "url": "http://x/"}])
-    assert shell._renderer_blocked(9333) is False
-    monkeypatch.setattr(shell, "_webview2_targets", lambda port, timeout=2.0: [])
-    assert shell._renderer_blocked(9333) is False, "无目标不构成阻断证据"
+                        lambda port, timeout=2.0: [{"type": "page", "url": "http://127.0.0.1:8765/"}])
+    monkeypatch.setattr(shell, "_eval_ok", lambda port, timeout=3.0: True)
+    monkeypatch.setattr(shell.os, "_exit", lambda code: (_ for _ in ()).throw(SystemExit(code)))
+    shell._watch_renderer(None, 9333, deadline=0, settle=0)
+    assert shell.sandbox_blocked_cached() is False
 
 
 def test_webview_env_no_sandbox_is_explicit_param_only():
@@ -66,7 +75,7 @@ def test_watch_renderer_records_verdict_and_exits_when_blocked(monkeypatch, tmp_
     monkeypatch.delenv("TAX_WEBVIEW_NO_SANDBOX", raising=False)
     monkeypatch.setattr(shell, "_webview2_targets",
                         lambda port, timeout=2.0: [{"type": "page", "pid": 0, "url": ""}])
-    monkeypatch.setattr(shell, "_renderer_blocked", lambda port=9333: True)
+    monkeypatch.setattr(shell, "_eval_ok", lambda port, timeout=3.0: False)
     monkeypatch.setattr(shell.os, "_exit", lambda code: (_ for _ in ()).throw(SystemExit(code)))
 
     with pytest.raises(SystemExit) as e:
@@ -81,9 +90,9 @@ def test_watch_renderer_records_verdict_and_exits_when_blocked(monkeypatch, tmp_
 
     # 判定正常：清除记忆且不退出
     monkeypatch.delenv("TAX_WEBVIEW_NO_SANDBOX", raising=False)
-    monkeypatch.setattr(shell, "_renderer_blocked", lambda port=9333: False)
+    monkeypatch.setattr(shell, "_eval_ok", lambda port, timeout=3.0: True)
     monkeypatch.setattr(shell, "_webview2_targets",
-                        lambda port, timeout=2.0: [{"type": "page", "pid": 123, "url": "http://x/"}])
+                        lambda port, timeout=2.0: [{"type": "page", "url": "http://x/"}])
     shell._watch_renderer(None, 9333, deadline=0, settle=0)
     assert shell.sandbox_blocked_cached() is False
 

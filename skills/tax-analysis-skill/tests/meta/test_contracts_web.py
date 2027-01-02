@@ -31,7 +31,7 @@ def test_mutation_adding_no_sandbox_is_caught():
     src = (ROOT / "scripts" / "shell.py").read_text(encoding="utf-8")
     assert K.check_shell_red_lines(src) == []
     assert K.check_shell_red_lines(
-        src.replace("_renderer_blocked", "_unused_probe").replace("--no-sandbox", "--no-sandbox"))
+        src.replace("_renderer_alive", "_unused_probe").replace("--no-sandbox", "--no-sandbox"))
     assert K.check_shell_red_lines(src.replace("TAX_WEBVIEW_NO_SANDBOX", "UNUSED_ENV"))
 
 

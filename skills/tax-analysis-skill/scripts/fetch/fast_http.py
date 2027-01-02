@@ -47,7 +47,7 @@ _HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit
 # 故放宽到 1.5 s/次、总预算 3.0 s（仍保持「总预算内最多 2 次尝试，不叠乘超时」）。
 _TIMEOUT = 3.0
 _TRY_TIMEOUT = 1.5
-_MOF_TIMEOUT = 10.0
+_MOF_TIMEOUT = 9.0
 # chinatax 标签级失败的重试预算（秒）：与首轮分离，失败标签以新预算并行重试一次
 _RETRY_BUDGET = 2.0
 # 母法保底补取预算（秒）：聚合结果缺失税种母法时，按母法标题定向补取 chinatax「法律」标签与 flk
@@ -183,16 +183,25 @@ def _ctaxnews(keyword: str, filters: dict | None = None) -> tuple[list[dict], st
     return rows, "ctaxnews"
 
 
+# 内存态短 TTL 结果复用（零磁盘）：同关键词重复检索不重复撞上游频控
+_wechat_cache: dict[tuple, tuple[float, list[dict]]] = {}
+_WECHAT_CACHE_TTL = 60.0
+
+
 def _wechat(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
     """微信公众号纯 HTTP 通道（元宝垂直档），零 CDP 壳、零子进程。
 
     复用 wechat/fetch.py 的正式入口 search_yuanbao_http 与 finalize_search，
-    保证 Web 进程内直取与 CLI 取数完全同口径；统一走内存态节流与冷却，不重复撞墙。
+    保证 Web 进程内直取与 CLI 取数完全同口径；统一走内存态节流、冷却与短 TTL 复用。
     """
     from search_source.wechat import fetch as WF
     f = filters or {}
     tf = str(f.get("time_filter") or "")
     sort = str(f.get("sort") or "relevance")
+    ckey = (keyword, tf, sort)
+    hit = _wechat_cache.get(ckey)
+    if hit and time.time() - hit[0] < _WECHAT_CACHE_TTL:
+        return hit[1], "wechat"
     if PC.cooldown_left("wechat") > 0:
         return [], "wechat"
     queries = WF.expand_queries(keyword, tf, 3 if tf and tf != "all" else 1)
@@ -200,6 +209,10 @@ def _wechat(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]
     short = False
     for q in queries:
         data = WF.search_yuanbao_http(q)
+        if data.get("shortCircuit"):
+            # 上游频控短接：等待内存态冷却后重发一次，吸收瞬时窗口，仍失败才标记冷却
+            time.sleep(WF.YB_COOLDOWN_SEC)
+            data = WF.search_yuanbao_http(q)
         if not data.get("rows"):
             short = short or bool(data.get("shortCircuit"))
             continue
@@ -218,6 +231,8 @@ def _wechat(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]
         if isinstance(row, dict):
             row["source"] = "wechat"
             rows.append(row)
+    if rows:
+        _wechat_cache[ckey] = (time.time(), rows)
     return rows, "wechat"
 
 
@@ -226,15 +241,22 @@ def _mof(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
     deadline = time.monotonic() + _MOF_TIMEOUT
 
     def one(cid: str) -> str:
-        try:
-            r = _request("GET", MOF_API,
-                         params={"channelid": cid, "searchword": keyword,
-                                 "perpage": "20", "page": "1"},
-                         headers=_HEADERS, deadline=deadline, accept_5xx=True,
-                         try_timeout=3.0)
-            return r.text
-        except (requests.RequestException, ValueError, RuntimeError, TimeoutError):
-            return ""
+        for _ in range(3):
+            try:
+                r = _request("GET", MOF_API,
+                             params={"channelid": cid, "searchword": keyword,
+                                     "perpage": "20", "page": "1"},
+                             headers=_HEADERS, deadline=deadline, accept_5xx=True,
+                             try_timeout=3.0)
+                # 财政部偶发 HTTP 200 的 TRS 占位页（无结果），不得当成真零命中
+                if "<title>TRS</title>" not in r.text and _MOF_LINK.search(r.text):
+                    return r.text
+            except (requests.RequestException, ValueError, RuntimeError, TimeoutError):
+                pass
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(0.4)
+        return ""
 
     rows, seen = [], set()
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(MOF_CHANNELS)) as pool:

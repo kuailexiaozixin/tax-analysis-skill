@@ -14,8 +14,8 @@ def check_shell_red_lines(src: str) -> list[str]:
     code = "\n".join(code_lines)
     # 沙箱降级只允许由运行态判据驱动：必须同时存在探测函数与一次性重启闸门，
     # 否则就是无条件关闭沙箱（安全面被无谓放大）。
-    if "--no-sandbox" in code and not ("_renderer_blocked" in code and "TAX_WEBVIEW_NO_SANDBOX" in code):
-        bad.append("shell.py 的 --no-sandbox 必须由运行态判据驱动（缺 _renderer_blocked / 重试闸门）")
+    if "--no-sandbox" in code and not ("_renderer_alive" in code and "TAX_WEBVIEW_NO_SANDBOX" in code):
+        bad.append("shell.py 的 --no-sandbox 必须由运行态判据驱动（缺 _renderer_alive / 重试闸门）")
     if not re.search(r"private_mode\s*=\s*False", src):
         bad.append("shell.py 缺少 private_mode=False（关闭窗口时 pywebview 会批量 rmtree 用户数据目录，"
                    "触发安全删除拦截并在 FormClosed 回调抛出 .NET PythonException）")

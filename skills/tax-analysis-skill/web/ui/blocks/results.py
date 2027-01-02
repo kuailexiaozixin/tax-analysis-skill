@@ -73,7 +73,8 @@ def _failed_sources(outcome: dict, job: str = ""):
 
 
 
-def _summary_block(outcome: dict, job: str = "", *, empty: bool = False):
+def _summary_block(outcome: dict, job: str = "", *, empty: bool = False,
+                   pending: list[str] | None = None):
     """计数与源标签独立容器：逐源增量到达时仅 OOB 更新此处，不重建结果列表。"""
     total = int(outcome.get("total") or len(outcome.get("rows") or []))
     message = str(outcome.get("message") or "")
@@ -86,6 +87,10 @@ def _summary_block(outcome: dict, job: str = "", *, empty: bool = False):
     fail_node = _failed_sources(outcome, job)
     if fail_node is not None:
         bits.append(fail_node)
+    pending_nodes = [Span(f"{C.ALL_LABELS.get(s, s)}：检索中…", cls="source-chip")
+                     for s in (pending or [])]
+    if pending_nodes:
+        bits.append(Div(Span("取数中：", cls="summary-label"), *pending_nodes, cls="failed-sources"))
     if message and not empty:
         bits.append(P(message, cls="notice"))
     if diagnosis:

@@ -33,7 +33,7 @@ SOURCE_CHAIN = ("mof", "shui5", "wechat")
 # 按源硬超时（秒）：shui5 源内 WAF/站点限流冷却为 60 s，另有导航/节拍开销，
 # 15 s 会在源内冷却结束前强杀子进程；此处用 120 s 覆盖一次冷却+一次重取。
 # wechat 为进程内纯 HTTP 元宝通道，短接频控后重发，给足 45 s 预算。
-SOURCE_TIMEOUTS = {"mof": 15.0, "shui5": 120.0, "wechat": 45.0}
+SOURCE_TIMEOUTS = {"mof": 20.0, "shui5": 120.0, "wechat": 45.0}
 # 「重试该源」可重取的源：后台链三源 + 纯 HTTP 快通道法律源（由 SOURCES 单一派生）
 RETRY_SOURCES = SOURCE_CHAIN + tuple(s for s in FAST_HTTP_SOURCES if s not in SOURCE_CHAIN)
 
@@ -181,7 +181,8 @@ def _delta_html(job: str, *, next_source: str = "") -> str:
     merged["source_summary"] = summary
     merged["message"] = ""
     merged["diagnosis"] = ""
-    html = to_xml(R._summary_block(merged, job)).replace(
+    pending = [s for s, (ev, _o) in events.items() if not ev.is_set()]
+    html = to_xml(R._summary_block(merged, job, pending=pending)).replace(
         '<div id="results-summary"', '<div id="results-summary" hx-swap-oob="true"', 1)
     for cid in removed_ids:
         html += f'<div id="{cid}" hx-swap-oob="delete"></div>'
@@ -231,10 +232,17 @@ def _search_response(request, form):
 
         def _bg():
             def run_mof():
+                o = None
                 try:
                     o = service.fast_background_from_form(form)
                 except Exception:
-                    o = None
+                    pass
+                if o is None:
+                    # 财政部 HTTP 偶发超时/TRS 占位页时，按统一路线交 CDP 兜底
+                    try:
+                        o = service.cdp_source_from_form(form, "mof", timeout=20)
+                    except Exception:
+                        o = None
                 _set_source_outcome(job, "mof", o)
 
             def run_cdp():
@@ -242,7 +250,10 @@ def _search_response(request, form):
                 for src in SOURCE_CHAIN[1:]:
                     if src == "wechat":
                         # 微信公众号走进程内纯 HTTP 直连（零 CDP 壳、零子进程），
-                        # 节流由 fast_http._run_http 统一负责；避免子进程偶发 rc=5 误判「未取到」。
+                        # 短接冷却窗口内有界等待后再取，避免连续检索误报未取到。
+                        left = PC.cooldown_left("wechat")
+                        if 0 < left <= 15.0:
+                            time.sleep(left + 0.05)
                         try:
                             o = service.fast_background_from_form(form, "wechat")
                         except Exception:
@@ -441,6 +452,8 @@ def create_app():
             return HTMLResponse("")
         try:
             outcome = service.fast_source_from_form(entry["form"], src, timeout=_source_timeout(src))
+            if outcome is None and src == "mof":
+                outcome = service.cdp_source_from_form(entry["form"], src, timeout=_source_timeout(src))
         except Exception:
             outcome = None
         _set_source_outcome(job, src, outcome)

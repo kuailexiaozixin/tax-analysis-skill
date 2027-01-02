@@ -409,6 +409,7 @@ def test_fetch_source_wechat_uses_inprocess_http(monkeypatch):
     from search_source.wechat import fetch as WF
     from scripts.fetch import pacing as PC
     PC.mark_ok("wechat")
+    FH._wechat_cache.clear()
     monkeypatch.setattr(WF, "search_yuanbao_http", lambda kw: {
         "mode": "search", "keyword": kw, "channel": "yuanbao", "total": 1,
         "rows": [{"title": "增值税法解读", "url": "https://mp.weixin.qq.com/s?x=1",
@@ -420,10 +421,11 @@ def test_fetch_source_wechat_uses_inprocess_http(monkeypatch):
 
 
 def test_fetch_source_wechat_retries_short_circuit(monkeypatch):
-    """元宝短接立即进入内存态冷却，不在冷却窗口内反复撞墙。"""
+    """元宝短接先进入内存态冷却并等待重发一次，仍失败才标记失败。"""
     from search_source.wechat import fetch as WF
     from scripts.fetch import pacing as PC
     PC.mark_ok("wechat")
+    FH._wechat_cache.clear()
     calls = {"n": 0}
     def flaky(kw):
         calls["n"] += 1
@@ -432,10 +434,55 @@ def test_fetch_source_wechat_retries_short_circuit(monkeypatch):
         return {"rows": [{"title": "增值税法解读", "url": "https://mp.weixin.qq.com/s?x=1",
                           "account": "中国税务报", "date": "2026-12-20", "summary": "要点"}]}
     monkeypatch.setattr(WF, "search_yuanbao_http", flaky)
+    monkeypatch.setattr(WF, "YB_COOLDOWN_SEC", 0.0)
     monkeypatch.setattr(FH.time, "sleep", lambda _s: None)
     out = FH.fetch_source("增值税", "wechat", {})
-    assert calls["n"] == 1 and "wechat" not in out and PC.cooldown_left("wechat") > 0
+    assert calls["n"] == 2 and len(out["wechat"]) == 1
+    FH._wechat_cache.clear()
     PC.mark_ok("wechat")
-    out2 = FH.fetch_source("增值税", "wechat", {})
-    assert calls["n"] == 2 and len(out2["wechat"]) == 1
+
+
+def test_mof_retries_trs_placeholder_and_timeout(monkeypatch):
+    """财政部 TRS 占位页（HTTP 200 无结果）与读超时须重试，不误报未取到。"""
+    responses = iter([
+        "<html><title>TRS</title></html>",
+        "<html><title>TRS</title></html>",
+        '<a href="https://szs.mof.gov.cn/zhengcefabu/202612/t20261214_4006479.htm">关于增值税的公告</a>',
+        '<a href="https://szs.mof.gov.cn/zhengcefabu/202612/t20261214_4006479.htm">关于增值税的公告</a>',
+    ])
+    monkeypatch.setattr(FH, "_request", lambda *a, **kw: type("R", (), {
+        "text": next(responses), "raise_for_status": lambda self: None})())
+    monkeypatch.setattr(FH.time, "sleep", lambda _s: None)
+    rows, src = FH._mof("增值税")
+    assert src == "mof" and len(rows) == 1 and "增值税" in rows[0]["title"]
+
+
+def test_wechat_query_budget_capped_to_two(monkeypatch):
+    """频率控制根因：每次检索上游请求数须有上限，禁止 3×3 展开。"""
+    from search_source.wechat import fetch as W
+    qs = W.expand_queries("增值税法 实施条例", "1w", slices=3)
+    assert len(qs) <= 2 and "增值税法" in qs[0]
+    assert len(W.expand_queries("增值税", "1w", slices=3)) <= 2
+
+
+def test_wechat_short_ttl_cache_avoids_repeat_hits(monkeypatch):
+    """同关键词短时重试直接复用内存结果，不重复撞上游频控。"""
+    from search_source.wechat import fetch as W
+    from scripts.fetch import pacing as PC
     PC.mark_ok("wechat")
+    calls = {"n": 0}
+    def fake(kw):
+        calls["n"] += 1
+        return {"rows": [{"title": "增值税法解读", "date": "2026-12-20",
+                          "url": "https://mp.weixin.qq.com/s?x=1", "account": "中国税务报"}]}
+    monkeypatch.setattr(W, "_search_yuanbao_http", fake)
+    FH._wechat_cache.clear()
+    FH._wechat("增值税", {})
+    FH._wechat("增值税", {})
+    assert calls["n"] == 1
+    FH._wechat_cache.clear()
+
+
+def test_mof_timeout_is_fail_fast():
+    """财政部源健康响应在 3 s 内，超时预算须收紧以便及时切 CDP 兜底。"""
+    assert FH._MOF_TIMEOUT <= 9.0

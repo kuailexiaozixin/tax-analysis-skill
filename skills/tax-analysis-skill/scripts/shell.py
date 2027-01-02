@@ -41,15 +41,29 @@ def _webview2_targets(port: int, timeout: float = 2.0) -> list[dict]:
         return []
 
 
-def _renderer_blocked(port: int = 9333) -> bool:
-    """运行态判据：WebView2 目标已建但 renderer 未起（target.pid 为空）即为沙箱阻断。
-
-    只看真实 CDP 目标状态，不读 Runtime 版本；无目标/端点不可达时返回 False（默认安全配置）。
-    """
-    targets = [t for t in _webview2_targets(port) if t.get("type") == "page"]
-    if not targets:
+def _eval_ok(port: int, timeout: float = 3.0) -> bool:
+    """在独立子进程经 CDP 对真实页面求值，证实 WebView2 renderer 已起。"""
+    root = str(Path(__file__).resolve().parents[1])
+    code = ("import sys; sys.path.insert(0, r'" + root + "'); "
+            "from scripts.fetch import _engine as e; "
+            "b = e._connect(timeout=" + str(timeout) + "); "
+            "assert b.contexts[0].pages[0].evaluate('() => 1 + 1') == 2")
+    env = dict(os.environ, TAX_CDP_ENDPOINT=f"http://127.0.0.1:{int(port)}")
+    try:
+        r = subprocess.run([sys.executable, "-c", code], cwd=root, env=env,
+                           capture_output=True, timeout=timeout + 4)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
         return False
-    return all(not t.get("pid") for t in targets)
+
+
+def _renderer_alive(port: int = 9333, timeout: float = 3.0) -> bool:
+    """运行态判据：CDP 页面能求值即为 renderer 正常。
+
+    WebView2 159 的 /json/list page 目标不含 pid 字段，不能以 pid 缺失判阻断；
+    只有真实页面求值失败才说明渲染进程未起。
+    """
+    return _eval_ok(port, timeout)
 
 
 def _cache_file() -> Path:
@@ -90,8 +104,8 @@ def _watch_renderer(window=None, port: int = 9333, deadline: float = 12.0,
                     settle: float = 3.0) -> None:
     """主窗起来后有界轮询 CDP 目标状态，按层判定，不再盲等固定时长。
 
-    目标出现且 renderer 已归属 → 正常，清除历史阻断记忆；
-    目标已建但 renderer 归属持续缺失超过 settle 秒 → 判沙箱阻断：记账并以
+    目标出现且页面 CDP 求值成功 → 正常，清除历史阻断记忆；
+    目标已建但页面求值持续失败超过 settle 秒 → 判沙箱阻断：记账并以
     退出码 77 结束，交启动器降级重跑（已显式降级的进程只记账不退出，防死循环）；
     截止时间内始终无目标 → 无证据不下结论，不改动既有记忆。
     """
@@ -100,7 +114,10 @@ def _watch_renderer(window=None, port: int = 9333, deadline: float = 12.0,
     blocked_since: float | None = None
     while True:
         targets = [t for t in _webview2_targets(port) if t.get("type") == "page"]
-        if targets and _renderer_blocked(port):
+        if targets and _renderer_alive(port):
+            remember_sandbox_blocked(False)  # renderer 已归属：正常，顺带清历史记忆
+            return
+        if targets:
             blocked_since = time.monotonic() if blocked_since is None else blocked_since
             if time.monotonic() - blocked_since >= settle:
                 remember_sandbox_blocked(True)
@@ -109,9 +126,6 @@ def _watch_renderer(window=None, port: int = 9333, deadline: float = 12.0,
                           file=sys.stderr)
                     os._exit(_BLOCKED_EXIT)  # 立即退出：主窗已白屏，留着也无用
                 return
-        elif targets:
-            remember_sandbox_blocked(False)  # renderer 已归属：正常，顺带清历史记忆
-            return
         if time.monotonic() >= end:
             print(f"[shell] {deadline:.0f}s 内未见 CDP 目标，跳过沙箱判定（保持既有配置）",
                   file=sys.stderr)

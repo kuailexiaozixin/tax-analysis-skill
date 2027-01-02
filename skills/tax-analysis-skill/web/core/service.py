@@ -331,6 +331,21 @@ def fast_background_from_form(form, source: str = "mof") -> dict | None:
     return _fast_outcome(req, groups)
 
 
+def cdp_source_from_form(form, source: str, timeout: int = 20) -> dict | None:
+    """HTTP 快通道失败时的 CDP 兜底：复用源 CLI 与统一行归一口径。"""
+    req, err = parse_search_form(form)
+    if err or req["mode"] != "aggregate":
+        return None
+    data = aggregator.fetch_group(req["keyword"], [source], timeout=timeout)
+    rows = common_filters.apply_filters(_normalize_rows(data.get("rows") or [], ""),
+                                        req.get("filters"), req["keyword"])
+    if not rows:
+        return None
+    return _outcome(req, rows=rows, total=len(rows), ok_sources=[source],
+                    source_summary={source: len(rows)},
+                    tax=classify.resolve_tax_type(req["keyword"]))
+
+
 def fast_source_from_form(form, source: str, timeout: float = 15.0) -> dict | None:
     """单源重取：纯 HTTP 源零壳直连；CDP 源按单源硬超时串行取数。"""
     req, err = parse_search_form(form)

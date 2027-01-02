@@ -239,21 +239,16 @@ def body_gate(html: str, min_chars: int = 800) -> dict:
 
 
 def expand_queries(kw: str, time_filter: str = "", slices: int = 3) -> list[str]:
-    """关键词分解 + 时间窗切片，扩大检索深度（不伪造分页）。"""
+    """关键词分解 + 时间窗切片，单次检索上游请求数硬上限 2（避免触发频率短接）。"""
     kw = str(kw or "").strip()
     if not kw:
         return [""]
-    base = [kw]
+    if time_filter and time_filter != "all" and slices > 0:
+        now = datetime.date.today()
+        d = now - datetime.timedelta(days=30)
+        return [kw, f"{kw} {d.year}年{d.month}月"]
     parts = [p for p in kw.split() if len(p) >= 2]
-    if 1 < len(parts) <= 4:
-        base = [kw] + parts
-    slices = int(slices)
-    if not time_filter or time_filter == "all" or slices <= 0:
-        return base
-    now = datetime.date.today()
-    return [f"{q} {(now - datetime.timedelta(days=30 * i)).year}年"
-            f"{(now - datetime.timedelta(days=30 * i)).month}月"
-            for i in range(slices) for q in base]
+    return [kw, parts[0]] if 1 < len(parts) <= 4 else [kw]
 
 
 def expand_time_slices(kw: str, time_filter: str = "", slices: int = 3) -> list[str]:
@@ -475,20 +470,22 @@ def _search(kw: str, n: int, channel: str, time_filter: str = "",
                 retry["fuse_cooldown_resend"] = True
                 data = retry
         if not data.get("rows"):
-            try:
-                fb = _search_yuanbao(q, 0)
-            except Exception as e:
-                fb = {"rows": [], "apiError": str(e)[:200]}
-            if not fb.get("rows") and (data.get("shortCircuit") or fb.get("shortCircuit")):
+            # 短接是 IP/会话级频控，CDP 同源只会再撞一次墙，直接跳过以节省请求预算
+            if not data.get("shortCircuit"):
+                try:
+                    fb = _search_yuanbao(q, 0)
+                except Exception as e:
+                    fb = {"rows": [], "apiError": str(e)[:200]}
+                if fb.get("rows"):
+                    fb["diagnosis"] = ("元宝 HTTP 本轮无有效卡片，已降真实界面 CDP 兜底；"
+                                       + (data.get("diagnosis") or ""))
+                    fb["fallback_from"] = "yuanbao_http"
+                    data = fb
+                elif fb.get("status"):
+                    data["status"] = fb["status"]
+                    data["diagnosis"] = fb.get("diagnosis") or data.get("diagnosis")
+            if data.get("shortCircuit"):
                 _PC.mark_blocked("wechat", "yuanbao_short_circuit", YB_COOLDOWN_SEC)
-            if fb.get("rows"):
-                fb["diagnosis"] = ("元宝 HTTP 本轮无有效卡片，已降真实界面 CDP 兜底；"
-                                   + (data.get("diagnosis") or ""))
-                fb["fallback_from"] = "yuanbao_http"
-                data = fb
-            elif fb.get("status"):
-                data["status"] = fb["status"]
-                data["diagnosis"] = fb.get("diagnosis") or data.get("diagnosis")
         for row in data.get("rows") or []:
             if isinstance(row, dict) and row.get("title"):
                 merged.setdefault((row["title"], row.get("date") or ""), row)

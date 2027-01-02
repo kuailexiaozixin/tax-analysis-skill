@@ -140,7 +140,7 @@ def test_yuanbao_ui_login_wall_needs_human(monkeypatch):
     monkeypatch.setattr(W.eng, "last_page", lambda: type("P", (), {
         "url": "https://so.qq.com/isearch?tab=weixin_article&query=x"})())
     monkeypatch.setattr(W, "classify_page", lambda *a, **kw: "login_wall")
-    data = W._search("增值税", 0, "auto")
+    data = W._search_yuanbao("增值税")
     assert data["status"] == "needs_human"
 
 
@@ -290,7 +290,7 @@ def test_read_http_first_four_layers_and_quality_gate(monkeypatch, tmp_path):
 
 def test_expand_queries_combines_terms_and_time_slices():
     qs = W.expand_queries("增值税法 实施条例", "1w", slices=3)
-    assert len(qs) >= 3 and all("增值税法" in q or "实施条例" in q for q in qs)
+    assert len(qs) <= 2 and all("增值税法" in q for q in qs)
     assert W.expand_queries("增值税", "", slices=3) == ["增值税"]
 
 

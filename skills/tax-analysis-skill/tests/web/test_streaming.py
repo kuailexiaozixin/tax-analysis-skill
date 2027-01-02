@@ -239,7 +239,7 @@ def test_source_timeouts_wechat_gets_wider_budget():
     """微信公众号走元宝纯 HTTP 通道（含短接冷却重发），须单独放宽到 30 s 以上，避免误判「未取到」。"""
     assert APP.SOURCE_TIMEOUTS["wechat"] >= 30.0
     assert APP.SOURCE_TIMEOUTS["shui5"] >= 60.0 + 3.0
-    assert APP.SOURCE_TIMEOUTS["mof"] == 15.0
+    assert APP.SOURCE_TIMEOUTS["mof"] >= 20.0
 
 
 def test_fast_law_failed_sources_rendered_on_first_screen(monkeypatch):

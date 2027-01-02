@@ -9,16 +9,11 @@ from fakes import make_client  # noqa: E402
 from web import app as APP, catalog as C  # noqa: E402
 
 
-def test_mof_budget_is_bounded_and_practice_slot_closes(monkeypatch):
-    """财政部 HTTP 失败后的 CDP 兜底须受总预算约束，/search/practice 不再长期显示「检索中…」。"""
-    seen = {}
+def test_mof_uses_http_only_and_closes_practice_slot(monkeypatch):
+    """财政部只走官网栏目页纯 HTTP，故障即收口，不再调用已失效的 was5 CDP 兜底。"""
     monkeypatch.setattr(APP.service, "fast_background_from_form", lambda form: None)
-
-    def slow_cdp(form, source, timeout=20):
-        seen["timeout"] = timeout
-        return None
-
-    monkeypatch.setattr(APP.service, "cdp_source_from_form", slow_cdp)
+    monkeypatch.setattr(APP.service, "cdp_source_from_form",
+                        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("不得回退 was5 CDP")))
     law = APP.service._outcome(
         {"mode": "aggregate", "keyword": "增值税", "source": "", "filters": {}},
         rows=[{"uid": "chinatax:1", "source": "chinatax", "title": "增值税法", "url": "https://a"}],
@@ -26,24 +21,10 @@ def test_mof_budget_is_bounded_and_practice_slot_closes(monkeypatch):
     )
     job = APP._new_job(law, {"keyword": "增值税", "mode": "aggregate"})
     APP._run_mof(job, {"keyword": "增值税", "mode": "aggregate"})
-    assert 0 < seen["timeout"] <= APP.SOURCE_TIMEOUTS["mof"] <= 12.0
     r = make_client().get("/search/practice", params={"job": job, "keyword": "增值税"})
     assert "财政部：检索中" not in r.text
     assert "财政部 · 重试该源" in r.text
     APP._JOBS.clear()
-
-
-def test_mof_cdp_fallback_gets_only_remaining_budget(monkeypatch):
-    """HTTP 用掉 9.5 s 后，CDP 兜底只拿剩余预算（≤ 3 s），总耗时不超 12 s。"""
-    clock = iter([0.0, 0.0, 9.5, 9.5, 9.5])
-    monkeypatch.setattr(APP.time, "monotonic", lambda: next(clock))
-    monkeypatch.setattr(APP.service, "fast_background_from_form", lambda form: None)
-    seen = {}
-    monkeypatch.setattr(APP.service, "cdp_source_from_form",
-                        lambda form, source, timeout=20: seen.setdefault("timeout", timeout))
-    APP._run_mof("fake-job", {"keyword": "增值税", "mode": "aggregate"})
-    assert 0 < seen["timeout"] <= 3
-    APP._JOBS.pop("fake-job", None)
 
 
 def test_guide_precedes_results_in_page_and_nav():

@@ -9,6 +9,8 @@ import urllib.parse
 
 import requests
 
+from scripts.fetch.query_terms import title_relevant
+
 _OFFICIAL_HOSTS = ("chinatax.gov.cn", "mof.gov.cn", "gov.cn")
 _HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
 _TAG = re.compile(r"<[^>]+>")
@@ -37,24 +39,45 @@ def _official_url(url: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in _OFFICIAL_HOSTS)
 
 
-def _chinatax(kw: str) -> list[dict]:
-    r = requests.get(
-        "https://www.chinatax.gov.cn/search5/search/s",
-        params={"siteCode": "bm29000002", "searchWord": kw, "pageNum": "0",
-                "pageSize": "10", "label": "", "column": "政策解读", "orderBy": "5"},
-        headers=_HEADERS, timeout=_TIMEOUT,
-    )
-    rows = (r.json().get("searchResultAll") or {}).get("searchTotal") or []
+# 政策解读栏 + 全库补充栏：执行口径/政策问答/典型案例散见新闻发布等栏目
+_CHINATAX_COLUMNS = ("政策解读", "")
+
+
+def _chinatax_col(kw: str, column: str) -> list[dict]:
+    try:
+        r = requests.get(
+            "https://www.chinatax.gov.cn/search5/search/s",
+            params={"siteCode": "bm29000002", "searchWord": kw, "pageNum": "0",
+                    "pageSize": "10", "label": "", "column": column, "orderBy": "5"},
+            headers=_HEADERS, timeout=_TIMEOUT,
+        )
+        rows = (r.json().get("searchResultAll") or {}).get("searchTotal") or []
+    except (requests.RequestException, ValueError, KeyError):
+        return []
     out = []
     for x in rows:
         url = str(x.get("url") or x.get("address") or "")
         title = html.unescape(_TAG.sub("", str(x.get("title") or ""))).strip()
         if not url or not title or not _official_url(url):
             continue
+        if column == "" and not title_relevant(title, kw):
+            continue
         out.append({
             "title": title, "url": url, "source": "国家税务总局",
             "date": str(x.get("pubDate") or x.get("cwrq") or "")[:10],
         })
+    return out
+
+
+def _chinatax(kw: str) -> list[dict]:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(_CHINATAX_COLUMNS)) as pool:
+        parts = list(pool.map(lambda column: _chinatax_col(kw, column), _CHINATAX_COLUMNS))
+    seen, out = set(), []
+    for row in (r for part in parts for r in part):
+        key = row["url"].split("?")[0]
+        if key not in seen:
+            seen.add(key)
+            out.append(row)
     return out
 
 
@@ -80,12 +103,15 @@ def _mof_channel(kw: str, page: str) -> list[dict]:
 
 
 def _mof(kw: str) -> list[dict]:
-    """并发抓取财政部各政策解读栏目页；标题命中核心词的条目排前。"""
+    """并发抓取财政部各政策解读栏目页，仅保留标题与核心词相关的解读。"""
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         parts = list(pool.map(lambda page: _mof_channel(kw, page), _MOF_COLUMNS))
-    rows = [r for part in parts for r in part]
-    rows.sort(key=lambda r: kw not in r["title"])
-    return rows
+    seen, out = set(), []
+    for r in (r for part in parts for r in part):
+        if r["url"] not in seen and title_relevant(r["title"], kw):
+            seen.add(r["url"])
+            out.append(r)
+    return out
 
 
 def fetch_official_interpretations(title: str, keyword: str = "") -> list[dict]:

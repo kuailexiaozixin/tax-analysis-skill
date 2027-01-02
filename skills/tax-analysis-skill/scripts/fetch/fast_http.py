@@ -24,6 +24,7 @@ from scripts.core.tax_types import resolve_tax_type
 FAST_HTTP_SOURCES = tuple(k for k, v in _SOURCES.items() if v.fast_http)
 from search_source.chinatax.rows import parse_chinatax_row
 from search_source.ctaxnews.rows import parse_ctaxnews_row
+from search_source.flk.docx import parse_docx
 from search_source.flk.rows import FLK_STATUS_CODE, parse_flk_row
 from search_source.mof.rows import parse_mof_row
 
@@ -128,7 +129,11 @@ def _chinatax_labels(keyword: str, labels, filters: dict | None = None,
                               params=_params_for_chinatax(keyword, label, f),
                               headers=_HEADERS, deadline=deadline)
             sa = j.get("searchResultAll") or {}
-            return [parse_chinatax_row(x, label) for x in (sa.get("searchTotal") or [])], True
+            rows = [parse_chinatax_row(x, label) for x in (sa.get("searchTotal") or [])]
+            # 上游 show=title 实测不生效，显式标题范围在本地按标题剔除全文命中的无关文章
+            if f.get("scope") == "title":
+                rows = [r for r in rows if QT.title_relevant(r.get("title", ""), keyword)]
+            return rows, True
         except (requests.RequestException, ValueError, RuntimeError, TimeoutError, KeyError):
             return [], False
 
@@ -152,8 +157,24 @@ def _chinatax_labels(keyword: str, labels, filters: dict | None = None,
     return rows
 
 
+def _chinatax_supplement(keyword: str, filters: dict | None = None) -> list[dict]:
+    """全库补充通道：七标签只收文件类，政策问答/典型案例/执行口径等散见新闻发布等栏目。"""
+    rows = _chinatax_labels(keyword, ("",), filters)
+    return [r for r in rows if QT.title_relevant(r.get("title", ""), keyword)]
+
+
 def _chinatax(keyword: str, filters: dict | None = None) -> tuple[list[dict], str]:
-    return _chinatax_labels(keyword, CHINATAX_LABELS, filters), "chinatax"
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        main = pool.submit(_chinatax_labels, keyword, CHINATAX_LABELS, filters)
+        extra = pool.submit(_chinatax_supplement, keyword, filters)
+        rows = main.result()
+        seen = {r.get("uid") or r.get("url") for r in rows}
+        for row in extra.result():
+            key = row.get("uid") or row.get("url")
+            if key and key not in seen:
+                seen.add(key)
+                rows.append(row)
+    return rows, "chinatax"
 
 
 def _flk_body(keyword: str, filters: dict | None = None) -> dict:
@@ -163,7 +184,7 @@ def _flk_body(keyword: str, filters: dict | None = None) -> dict:
         "sxx": [FLK_STATUS_CODE[f["expiry"]]] if f.get("expiry") in FLK_STATUS_CODE else [],
         "gbrq": [f.get("date_from") or "1900-01-01", f.get("date_to") or "2099-12-31"]
                 if (f.get("date_from") or f.get("date_to")) else [],
-        "searchType": 1 if f.get("match") == "exact" else 2,
+        "searchType": 2 if f.get("match") == "fuzzy" else 1,
         "gbrqYear": [], "flfgCodeId": [], "zdjgCodeId": [],
         "orderByParam": ({"order": "-1", "sort": "gbrq"} if f.get("sort") == "date"
                          else {"order": "", "sort": ""}),
@@ -300,24 +321,31 @@ def _run_http(fn, keyword: str, filters: dict | None = None,
 _HTTP_SEARCH_FNS = {k: "_" + k for k in FAST_HTTP_SOURCES}
 
 
+def fetch_source_confirmed(keyword: str, source: str,
+                           filters: dict | None = None) -> tuple[list[dict], bool]:
+    """纯 HTTP 单源取数并回报上游是否应答：answered=False 表示通道失败需回退子进程。"""
+    fn_name = _HTTP_SEARCH_FNS.get(source)
+    if fn_name is None or (source == "flk" and PC.cooldown_left("flk") > 0):
+        return [], False
+    try:
+        rows, _src = _run_http(globals()[fn_name], keyword, filters, site=source)
+        return rows or [], True
+    except (requests.RequestException, ValueError, KeyError, RuntimeError, TimeoutError):
+        return [], False
+
+
 def fetch_source(keyword: str, source: str, filters: dict | None = None) -> dict[str, list[dict]]:
     """纯 HTTP 单源统一入口，供首屏、后台与单源重试共用。"""
-    fn_name = _HTTP_SEARCH_FNS.get(source)
-    if fn_name is None:
-        return {}
-    fn = globals()[fn_name]
-    if source == "flk" and PC.cooldown_left("flk") > 0:
-        return {}
-    try:
-        rows, src = _run_http(fn, keyword, filters, site=source)
-        return {src: rows} if rows else {}
-    except (requests.RequestException, ValueError, KeyError, RuntimeError, TimeoutError):
-        return {}
+    rows, answered = fetch_source_confirmed(keyword, source, filters)
+    return {source: rows} if answered and rows else {}
 
 
 # 非 WAF 源详情页纯 HTTP 直读正文，不再为读一条公告起 CDP 壳。
 _HTTP_READ_SOURCES = tuple(k for k, v in _SOURCES.items() if v.http_read)
 _FLK_DETAIL_API = "https://flk.npc.gov.cn/law-search/search/flfgDetails"
+_FLK_DOWNLOAD_API = "https://flk.npc.gov.cn/law-search/download/pc"
+_FLK_SKELETON_THRESHOLD = 200
+_FLK_DOCX_BUDGET = 8.0
 
 
 def _body_from_html(html: str) -> str:
@@ -360,7 +388,23 @@ def fetch_read(source: str, url: str) -> str:
                             walk(v, out)
             parts: list[str] = []
             walk(node, parts)
-            return "\n".join(parts)
+            body = "\n".join(parts)
+            if len(body) >= _FLK_SKELETON_THRESHOLD:
+                return body
+            # content 节点树多为章条骨架（正文文字为空）：官方 docx 才是实质条文
+            flk_hdr = {**_HEADERS, "Referer": "https://flk.npc.gov.cn/"}
+            dl = _request_json("GET", _FLK_DOWNLOAD_API,
+                               params={"format": "docx", "bbbs": bbbs}, headers=flk_hdr,
+                               deadline=time.monotonic() + _FLK_DOCX_BUDGET, try_timeout=5.0)
+            signed = str((dl.get("data") or {}).get("url")
+                         or (dl.get("data") or {}).get("urlIn") or "")
+            if signed:
+                r = _request("GET", signed, headers=flk_hdr,
+                             deadline=time.monotonic() + _FLK_DOCX_BUDGET, try_timeout=5.0)
+                paras = parse_docx(getattr(r, "content", b"")) if getattr(r, "status_code", 200) == 200 else []
+                if paras:
+                    return "\n".join(paras)
+            return body
         r = _request("GET", url, headers=_HEADERS, try_timeout=3.0)
         if getattr(r, "status_code", 200) != 200:
             return ""

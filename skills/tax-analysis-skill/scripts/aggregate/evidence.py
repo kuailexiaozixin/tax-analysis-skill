@@ -25,7 +25,12 @@ _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DELIVERY_KEYS = ("结论", "依据", "限制条件", "来源", "取证时间", "待核实事项", "追问")
 _SECTION_RE = re.compile(r"^(?:#{2,3}\s*|\*\*)?(" + "|".join(_DELIVERY_KEYS) +
                          r")(?:\*\*)?\s*[：:]?\s*(.*)$")
-_ARTICLE_LOC = re.compile(r"第[一二三四五六七八九十百千零〇\d]+[条款项]|[一二三四五六七八九十]+、")
+_ARTICLE_LOC = re.compile(
+    r"第[一二三四五六七八九十百千零〇\d]+(?:[至到—\-][一二三四五六七八九十百千零〇\d]+)?\s*"
+    r"(?:条|款|项|部分|章|节|目)")
+_ITEM_PREFIX = re.compile(r"^\s*[一二三四五六七八九十]+[、.．]\s*")
+_OFFICIAL_HINT = re.compile(r"解读|问答|口径|案例|答记者问|答复|指引")
+_TITLE_NOISE = re.compile(r"[\s《》〈〉<>「」『』“”\"'‘’（）()【】\[\]，。；：、,.;:!?！？—\-]")
 NO_EVIDENCE = frozenset({"NO_DOCUMENTS", "NO_CONTENT", "NO_CHUNKS_SELECTED"})
 _META = ("uid", "source", "authority_tier", "title", "doc_no", "doc_no_norm",
          "doc_num", "status", "url", "date", "fetched_at")
@@ -81,8 +86,11 @@ def _chunks(sources: list[dict]) -> list[dict]:
 
 
 def select_evidence(question: str, sources: list[dict], *, limit: int = 10,
-                    relative_threshold: float = 0.5) -> dict:
-    """按争点问题从已核验法源中筛选条文块，附不含正文的选择回执。"""
+                    relative_threshold: float = 0.15) -> dict:
+    """按争点问题从已核验法源中筛选条文块，附不含正文的选择回执。
+
+    相对阈值只挡零分/极弱块；入选按法源（uid）轮转，先各法源最佳条文、再取次佳，
+    避免单一长篇法源（如条例全文）靠高频复现检索词占满名额、把其他法源的直接条文挤掉。"""
     rows = [r for r in sources or [] if isinstance(r, dict)]
     chunks = _chunks(rows)
     had_content = any(str(r.get("body") or r.get("text") or
@@ -92,7 +100,17 @@ def select_evidence(question: str, sources: list[dict], *, limit: int = 10,
     scores = _bm25_scores(question, [c["text"] for c in chunks])
     best = max(scores, default=0.0)
     ranked = sorted(range(len(chunks)), key=lambda i: (-scores[i], i))
-    keep = [i for i in ranked if scores[i] >= relative_threshold * best][:max(0, limit)] if best > 0 else []
+    eligible = [i for i in ranked if scores[i] > 0 and scores[i] >= relative_threshold * best] if best > 0 else []
+    groups: dict[str, list[int]] = {}
+    for i in eligible:
+        groups.setdefault(str(chunks[i].get("uid") or chunks[i].get("source") or i), []).append(i)
+    keep: list[int] = []
+    cap = max(0, limit)
+    while len(keep) < cap and any(groups.values()):
+        for grp in groups.values():
+            if grp and len(keep) < cap:
+                keep.append(grp.pop(0))
+    keep.sort(key=lambda i: (-scores[i], i))
     reason = reason or ("NO_CHUNKS_SELECTED" if not keep else None)
     selected = [{"uid": chunks[i]["uid"], "doc_no": chunks[i]["doc_no"], "no": chunks[i]["no"],
                  "anchor": chunks[i]["anchor"], "rank": rank, "start": chunks[i]["start"],
@@ -141,23 +159,47 @@ def _extract_citations(draft: str) -> tuple[list[str], list[str]]:
     return docs, urls
 
 
+def _doc_keys(row: dict) -> list[str]:
+    """单行可被引用的文件标识键：文号字段（含“令第N号（修订）”内嵌文号）与标题中的规则名。"""
+    keys: list[str] = []
+    for k in ("doc_no", "doc_no_norm", "doc_num"):
+        raw = str(row.get(k) or "")
+        if raw:
+            keys.append(norm_doc_num(raw))
+            keys.extend(norm_doc_num(m.group()) for m in DOC_NUM_RE.finditer(raw))
+    keys.extend(norm_doc_num(m.group()) for m in DOC_NUM_RE.finditer(str(row.get("title") or "")))
+    return list(dict.fromkeys(k for k in keys if k))
+
+
 def audit_citations(draft: str, sources: list[dict]) -> dict:
     """比对分析稿中的文号与 URL 是否均出自本次实时取证清单。"""
     rows = [r for r in sources or [] if isinstance(r, dict)]
     known_docs: dict[str, str] = {}
     known_urls: dict[str, str] = {}
     for r in rows:
-        for k in ("doc_no", "doc_no_norm", "doc_num"):
-            key = norm_doc_num(r.get(k))
-            if key:
-                known_docs.setdefault(key, str(r.get("doc_no") or r.get(k)).strip())
-        for m in DOC_NUM_RE.finditer(str(r.get("title") or "") + " " + str(r.get("snippet") or "")):
+        for key in _doc_keys(r):
+            known_docs.setdefault(key, str(r.get("doc_no") or key).strip())
+        for m in DOC_NUM_RE.finditer(str(r.get("snippet") or "")):
             known_docs.setdefault(norm_doc_num(m.group()), m.group())
         if r.get("url"):
             known_urls.setdefault(_canonical_url(r.get("url")), str(r["url"]).strip())
     cited_docs, cited_urls = _extract_citations(draft)
-    ver_docs = [d for d in cited_docs if norm_doc_num(d) in known_docs]
-    unv_docs = [d for d in cited_docs if norm_doc_num(d) not in known_docs]
+    clean = _blank_code(draft)
+    law_titles = [str(r.get("title") or "").strip() for r in rows if str(r.get("title") or "").strip()]
+
+    def _order_alias(doc: str) -> bool:
+        # 已取证法规标题后括号注明的国务院令号（如《实施条例》（国务院令第826号））按主文件校验
+        if not doc.startswith("国务院令"):
+            return False
+        for title in law_titles:
+            for t in {title, title.strip("《》")}:
+                if re.search(re.escape(t) + r"[》\s]*[（(][^（）()]{0,40}?" + re.escape(doc) + r"[）)]", clean):
+                    return True
+        return False
+
+    ver_docs = [d for d in cited_docs
+                if norm_doc_num(d) in known_docs or _order_alias(d)]
+    unv_docs = [d for d in cited_docs if d not in ver_docs]
     ver_urls = [u for u in cited_urls if _canonical_url(u) in known_urls]
     unv_urls = [u for u in cited_urls if _canonical_url(u) not in known_urls]
     used_docs = {norm_doc_num(d) for d in cited_docs}
@@ -165,7 +207,7 @@ def audit_citations(draft: str, sources: list[dict]) -> dict:
     uncited = list(dict.fromkeys(
         str(r.get("doc_no") or r.get("url") or "").strip() for r in rows
         if str(r.get("doc_no") or r.get("url") or "").strip()
-        and not any(norm_doc_num(r.get(k)) in used_docs for k in ("doc_no", "doc_no_norm", "doc_num"))
+        and not any(k in used_docs for k in _doc_keys(r))
         and _canonical_url(r.get("url")) not in used_urls))
     total = len(cited_docs) + len(cited_urls)
     return {"cited_doc_nos": cited_docs, "verified_doc_nos": ver_docs, "unverified_doc_nos": unv_docs,
@@ -203,32 +245,70 @@ def assemble_delivery(parts: dict) -> str:
                       if str(parts.get(k) or "").strip())
 
 
+def _basis_items(text: str) -> list[str]:
+    """拆分依据条目：有「一、二、」编号时只在下一编号前断句，条目内分号属同一依据。"""
+    raw = str(text or "")
+    if re.match(r"^\s*[一二三四五六七八九十]+、", raw):
+        return re.split(r"[；;]\s*(?=[一二三四五六七八九十]+、)", raw)
+    return re.split(r"[；;]", raw)
+
+
+def _title_key(value: str) -> str:
+    return _TITLE_NOISE.sub("", str(value or ""))
+
+
+def _official_row(row: dict | None) -> bool:
+    if not row:
+        return False
+    level = str(row.get("effect_level") or row.get("source_type") or "")
+    column = str(row.get("column") or "")
+    return bool(_OFFICIAL_HINT.search(level) or _OFFICIAL_HINT.search(column))
+
+
 def publication_errors(draft: str, sources: list[dict]) -> list[str]:
-    """确定性门禁：要件齐备、逐项依据落到实取文号与条文、引用不越界、不误用失效依据。"""
+    """确定性门禁：要件齐备、逐项依据落到实取文号/文件标识与条文、引用不越界、不误用失效依据。
+
+    依据项先剥离列表序号（一、二、…）再判条款定位；无文号官方口径/解读/案例可按标题或
+    主文件文号溯源，不要求条文定位；规范性文件仍须落到条文（或部分/章/节）位置。"""
     sections = delivery_sections(draft)
     text = str(draft or "")
     errors = [f"缺少交付要件「{label}」" for label in ("结论", "依据", "限制条件", "来源")
               if not sections.get(label)]
     if not _DATE_RE.search(text):
         errors.append("缺少取证时间（YYYY-MM-DD）")
-    aud = audit_citations(text, sources)
+    rows = [r for r in sources or [] if isinstance(r, dict)]
+    aud = audit_citations(text, rows)
     bad = aud["unverified_doc_nos"] + aud["unverified_urls"]
     if bad:
         errors.append("存在未取证引用：" + "、".join(bad[:10]))
-    by_doc = {norm_doc_num(r.get("doc_no") or r.get("doc_no_norm") or r.get("doc_num")): r
-              for r in sources or [] if isinstance(r, dict)}
+    by_doc: dict[str, dict] = {}
+    for r in rows:
+        for key in _doc_keys(r):
+            by_doc.setdefault(key, r)
     for d in aud["verified_doc_nos"]:
         row = by_doc.get(norm_doc_num(d)) or {}
         if row.get("status") in ("repealed", "not_yet_effective"):
             errors.append(f"不得将已废止/尚未生效文件作为现行依据：{d}")
-    for item in re.split(r"[；;]", sections.get("依据", "")):
-        if not item.strip():
+    titles = [(_title_key(r.get("title")), r) for r in rows]
+    titles = [(t, r) for t, r in titles if len(t) >= 6]
+    for raw_item in _basis_items(sections.get("依据", "")):
+        item = _ITEM_PREFIX.sub("", raw_item.strip())
+        if not item:
             continue
-        m = DOC_NUM_RE.search(item)
-        if m and not _ARTICLE_LOC.search(item):
-            errors.append(f"依据未落到条文定位：{m.group()}")
-        elif _ARTICLE_LOC.search(item) and not m:
-            errors.append(f"依据未落到已取证文号：{item.strip()[:40]}")
+        docs = [m.group() for m in DOC_NUM_RE.finditer(item)]
+        verified = [d for d in docs if norm_doc_num(d) in by_doc]
+        row = by_doc.get(norm_doc_num(verified[0])) if verified else None
+        if row is None:
+            item_key = _title_key(item)
+            hits = [(t, r) for t, r in titles if t in item_key]
+            if hits:
+                row = max(hits, key=lambda pair: len(pair[0]))[1]
+        if row is None:
+            errors.append(f"依据未落到已取证文号：{raw_item.strip()[:40]}")
+            continue
+        official = bool(_OFFICIAL_HINT.search(item)) or _official_row(row)
+        if docs and not _ARTICLE_LOC.search(item) and not official:
+            errors.append(f"依据未落到条文定位：{docs[0]}")
     return errors
 
 

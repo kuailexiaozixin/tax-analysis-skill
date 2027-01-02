@@ -191,7 +191,7 @@ def test_official_interpretations_core_and_sources(monkeypatch):
 
     def fake_get(url, **kw):
         if "chinatax.gov.cn/search5" in url:
-            assert kw["params"]["column"] == "政策解读"
+            assert kw["params"]["column"] in ("政策解读", "")
             return FakeOIResp({"searchResultAll": {"searchTotal": [
                 {"title": "<em>解读</em>增值税法", "url": "https://www.chinatax.gov.cn/a.html", "pubDate": "2025-01-02"},
                 {"title": "外站", "url": "https://evil.com/b.html"},
@@ -219,7 +219,7 @@ def test_official_interpretations_core_and_sources(monkeypatch):
     monkeypatch.setattr(oi.requests, "get", bad_get)
     assert oi_mof_channel("增值税", "231440") == []
 
-    monkeypatch.setattr(oi, "_mof_channel", lambda kw, cid: [{"title": cid, "url": f"https://www.mof.gov.cn/{cid}.htm"}])
+    monkeypatch.setattr(oi, "_mof_channel", lambda kw, cid: [{"title": kw + cid, "url": f"https://www.mof.gov.cn/{cid}.htm"}])
     assert len(oi_mof("kw")) == 2
 
 

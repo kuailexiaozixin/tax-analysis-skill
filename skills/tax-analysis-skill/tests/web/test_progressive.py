@@ -28,6 +28,7 @@ def test_fetch_group_only_calls_assigned_sources(monkeypatch):
         Path(out).write_text('{"rows":[{"source":"%s","title":"T"}]}' % src, encoding="utf-8")
         return None
     monkeypatch.setattr(A, "fetch", fake_fetch)
+    monkeypatch.setattr(A.FH, "fetch_source_confirmed", lambda kw, src, f=None: ([], False))
     r = A.fetch_group("测试", list(A.LAW_SOURCES))
     assert set(seen) == set(A.LAW_SOURCES)
     assert set(r["source_summary"]) == set(A.LAW_SOURCES)

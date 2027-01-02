@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.core.config import Config, SOURCES # noqa: E402
 from scripts.core.normalize import canonical_status, norm_doc_num # noqa: E402
 from scripts.core.ranking import relevance_band, strip_html_tags # noqa: E402
+from scripts.fetch import fast_http as FH # noqa: E402
 from scripts.fetch.web_bridge import fetch # noqa: E402
 
 _PRIVATE_RE = re.compile(r"[\ue400-\ue4ff]")
@@ -292,45 +293,59 @@ PRACTICE_SOURCES = tuple(k for k, v in SOURCES.items() if v.group == "practice")
 CDP_BACKGROUND_SOURCES = tuple(k for k, v in SOURCES.items() if v.cdp_background)
 
 
+def _shell_rows(src: str, keyword: str, timeout: int) -> tuple[list[dict], bool]:
+    """子进程通道取单源：返回 (rows, answered)，answered=False 表示通道不可用/失败。"""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
+        tmp = f.name
+    try:
+        extra = ["--sort", "relevance"] if src == "flk" else []
+        fetch(src, "search", keyword, *extra, out=tmp, timeout=timeout)
+        if not Path(tmp).exists():
+            return [], False
+        data = json.loads(Path(tmp).read_text(encoding="utf-8"))
+        rows = data.get("rows")
+        if isinstance(rows, list) and rows:
+            return rows, True
+        # 上游已应答确认 0 条：记入 ok 与 0 计数占位，来源标签不再静默消失
+        return [], data.get("status") in ("empty_confirmed", "empty_confirm")
+    except (OSError, ValueError, TimeoutError):
+        return [], False
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
 def fetch_group(keyword: str, sources: list[str] | tuple[str, ...],
-                timeout: int = 120) -> dict:
-    """按给定源集合逐源串行取数、合并去重、单源失败不阻塞。"""
+                timeout: int = 120, filters: dict | None = None) -> dict:
+    """按给定源集合逐源取数、合并去重、单源失败不阻塞。
+
+    有纯 HTTP 快通道的源优先进程内直取（零壳零子进程），通道不可用才回退子进程。"""
     sources = list(sources)
     all_rows: list[dict] = []
     ok_sources: list[str] = []
     failed_sources: list[str] = []
     source_summary: dict[str, int] = {}
     for src in sources:
-        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as f:
-            tmp = f.name
-        try:
-            extra = ["--sort", "relevance"] if src == "flk" else []
-            fetch(src, "search", keyword, *extra, out=tmp, timeout=timeout)
-            if Path(tmp).exists():
-                data = json.loads(Path(tmp).read_text(encoding="utf-8"))
-                status = data.get("status")
-                rows = data.get("rows")
-                if isinstance(rows, list) and rows:
-                    for idx, row in enumerate(rows):
-                        if isinstance(row, dict):
-                            row["source"] = row.get("source") or src
-                            row["authority_tier"] = row.get("authority_tier") or authority_for(src)
-                            strip_html_tags_in_row(row)
-                            row["provenance"] = {"sources": [src], "ranks": {src: idx + 1}}
-                            all_rows.append(row)
-                    ok_sources.append(src)
-                    source_summary[src] = len(rows)
-                    continue
-                # 上游已应答确认 0 条：记入 ok 与 0 计数占位，来源标签不再静默消失
-                if status in ("empty_confirmed", "empty_confirm"):
-                    ok_sources.append(src)
-                    source_summary[src] = 0
-                    continue
+        rows: list[dict] = []
+        answered = False
+        if src in FH.FAST_HTTP_SOURCES:
+            rows, answered = FH.fetch_source_confirmed(keyword, src, filters)
+        if not answered:
+            rows, answered = _shell_rows(src, keyword, timeout)
+        if rows:
+            for idx, row in enumerate(rows):
+                if isinstance(row, dict):
+                    row["source"] = row.get("source") or src
+                    row["authority_tier"] = row.get("authority_tier") or authority_for(src)
+                    strip_html_tags_in_row(row)
+                    row["provenance"] = {"sources": [src], "ranks": {src: idx + 1}}
+                    all_rows.append(row)
+            ok_sources.append(src)
+            source_summary[src] = len(rows)
+        elif answered:
+            ok_sources.append(src)
+            source_summary[src] = 0
+        else:
             failed_sources.append(src)
-        except (OSError, ValueError, TimeoutError):
-            failed_sources.append(src)
-        finally:
-            Path(tmp).unlink(missing_ok=True)
     rows = sort_rows(merge_rows(all_rows), keyword)
     return {"mode": "aggregate", "keyword": keyword, "rows": rows,
             "ok_sources": ok_sources, "failed_sources": failed_sources,
@@ -338,10 +353,12 @@ def fetch_group(keyword: str, sources: list[str] | tuple[str, ...],
 
 
 def fetch_all(keyword: str, sources: list[str] | None = None,
-              timeout: int = 120) -> dict:
+              timeout: int = 120, filters: dict | None = None) -> dict:
     """默认聚合六源（不含 default_aggregate=False 的备用源）；逐源串行、合并去重、单源失败不阻塞。"""
-    return fetch_group(keyword, sources or [s for s, v in SOURCES.items() if v.default_aggregate],
-                       timeout=timeout)
+    chosen = sources or [s for s, v in SOURCES.items() if v.default_aggregate]
+    if filters is None:
+        return fetch_group(keyword, chosen, timeout=timeout)
+    return fetch_group(keyword, chosen, timeout=timeout, filters=filters)
 
 
 def normalize_rows(rows, source: str = "") -> list[dict]:

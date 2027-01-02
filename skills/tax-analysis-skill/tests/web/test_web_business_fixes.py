@@ -61,6 +61,7 @@ def test_fetch_all_uses_flk_size_flag_and_stamps_rows(monkeypatch):
         return FetchResult(src, mode, 0, {"status": "ok"})
 
     monkeypatch.setattr(W, "fetch", fake_fetch)
+    monkeypatch.setattr(W.FH, "fetch_source_confirmed", lambda kw, src, f=None: ([], False))
     out = W.fetch_all("增值税", sources=["flk"])
     assert calls[0][0] == "flk" and calls[0][1] == "search"
     assert "--size" not in calls[0][2] and "-n" not in calls[0][2]

@@ -65,6 +65,20 @@ def _keep_fragment(parts: list[str], frag: str) -> None:
         parts.append(frag)
 
 
+def title_relevant(title: str, keyword: str, threshold: float = 0.5) -> bool:
+    """标题是否代表该检索词：整串命中，或去空白后二元字组覆盖率 ≥ 阈值（容忍省略/换序）。"""
+    t = re.sub(r"\s+", "", str(title or ""))
+    kw = re.sub(r"\s+", "", str(keyword or ""))
+    if not t or not kw:
+        return False
+    if kw in t:
+        return True
+    grams = {kw[i:i + 2] for i in range(len(kw) - 1)}
+    if not grams:
+        return False
+    return sum(g in t for g in grams) / len(grams) >= threshold
+
+
 def _row_text(row: dict) -> str:
     return " ".join(str(row.get(k) or "") for k in _TEXT_KEYS).lower()
 

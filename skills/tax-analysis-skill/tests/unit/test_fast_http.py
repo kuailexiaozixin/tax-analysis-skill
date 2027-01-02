@@ -486,3 +486,135 @@ def test_wechat_short_ttl_cache_avoids_repeat_hits(monkeypatch):
 def test_mof_timeout_is_fail_fast():
     """财政部源健康响应在 3 s 内，超时预算须收紧以便及时切 CDP 兜底。"""
     assert FH._MOF_TIMEOUT <= 9.0
+
+
+def _docx_bytes(paras):
+    import io
+    import zipfile
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.'
+           'openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+           + "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paras)
+           + "</w:body></w:document>")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", xml)
+    return buf.getvalue()
+
+
+def test_chinatax_default_supplements_policy_qa_and_cases(monkeypatch):
+    """默认检索除七标签文件外，补充全库官方口径/政策问答/典型案例，并按标题剔除无关噪声。"""
+    rows_by_label = {
+        "": [
+            {"id": "c5238227_1", "title": "关于碳排放权交易等适用增值税政策的执行口径",
+             "url": "https://www.chinatax.gov.cn/chinatax/c102414/c5238227/content.html",
+             "column": "新闻发布", "xxgk_aging": "全文有效"},
+            {"id": "c5245218_1", "title": "碳排放权交易、核证自愿减排量交易适用什么增值税税目？",
+             "url": "http://fgk.chinatax.gov.cn/zcfgk/c100024/c5245218/content.html",
+             "column": "政策问答", "xxgk_aging": "全文有效"},
+            {"id": "c5209910_1", "title": "破解碳排放交易“开票难” 助推绿色低碳发展——税务总局指导重庆税务探索解决碳排放配额交易开票难案例",
+             "url": "http://www.chinatax.gov.cn/chinatax/c102421/c5209910/content.html",
+             "column": "新闻发布", "xxgk_aging": "全文有效"},
+            {"id": "c5221818_1", "title": "四川：借力税费优惠激活城市“无废细胞”",
+             "url": "http://www.chinatax.gov.cn/chinatax/n810219/c5221818/content.html",
+             "column": "新闻发布", "xxgk_aging": "全文有效"},
+        ],
+    }
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        class R:
+            status_code = 200
+            def json(self):
+                return {"searchResultAll": {"total": 1,
+                                            "searchTotal": rows_by_label.get(params.get("label"), [])}}
+        return R()
+
+    monkeypatch.setattr(FH.requests, "get", fake_get)
+    rows, src = FH._chinatax("碳排放权交易")
+    titles = [r["title"] for r in rows]
+    assert src == "chinatax"
+    assert any("执行口径" in t for t in titles) and any("开票难" in t for t in titles)
+    assert not any("无废细胞" in t for t in titles), titles
+
+
+def test_flk_default_search_is_exact_match(monkeypatch):
+    """flk 默认精确检索（标题整串），显式 fuzzy 才用模糊，避免 50 条同名噪声。"""
+    bodies = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        bodies.append(dict(json or {}))
+        class R:
+            status_code = 200
+            def json(self):
+                return {"rows": []}
+        return R()
+
+    monkeypatch.setattr(FH.requests, "post", fake_post)
+    FH._flk("碳排放权交易管理暂行条例")
+    FH._flk("碳排放权交易管理暂行条例", {"match": "fuzzy"})
+    FH._flk("碳排放权交易管理暂行条例", {"match": "exact"})
+    assert [b["searchType"] for b in bodies] == [1, 2, 1]
+
+
+def test_chinatax_scope_title_filters_rows_by_title(monkeypatch):
+    """显式 scope=title 时本地按标题过滤（上游 show=title 实测不生效），剔除全文命中的无关文章。"""
+    noise = {"id": "c5221818_1", "title": "四川：借力税费优惠激活城市“无废细胞”",
+             "url": "http://www.chinatax.gov.cn/chinatax/n810219/c5221818/content.html",
+             "column": "新闻发布", "xxgk_aging": "全文有效"}
+
+    def fake_get(url, params=None, headers=None, timeout=None):
+        class R:
+            status_code = 200
+            def json(self):
+                return {"searchResultAll": {"total": 1, "searchTotal": [noise]}}
+        return R()
+
+    monkeypatch.setattr(FH.requests, "get", fake_get)
+    rows, _ = FH._chinatax("碳排放权交易", {"scope": "title"})
+    assert rows == []
+    rows_all, _ = FH._chinatax("碳排放权交易")
+    assert len(rows_all) == 1
+
+
+def test_fetch_source_confirmed_distinguishes_channel_failure_and_empty(monkeypatch):
+    """纯 HTTP 取数回报上游是否应答：明确 0 条算已应答，异常/节流算通道失败需回退。"""
+    monkeypatch.setattr(FH, "_chinatax", lambda kw, f=None: ([], "chinatax"))
+    assert FH.fetch_source_confirmed("测试", "chinatax", {}) == ([], True)
+
+    def boom(kw, f=None):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(FH, "_chinatax", boom)
+    assert FH.fetch_source_confirmed("测试", "chinatax", {}) == ([], False)
+    assert FH.fetch_source_confirmed("测试", "unknown_source", {}) == ([], False)
+
+
+def test_flk_read_uses_official_docx_when_content_tree_skeleton(monkeypatch):
+    """flk 详情 content 节点树仅骨架时，纯 HTTP 下载官方 docx 并解出正文。"""
+    from scripts.fetch import pacing as PC
+    PC.mark_ok("flk")
+    detail = {"data": {"content": {"title": "第一章 总则", "content": "总则"}, "ossFile": {}}}
+    docx = _docx_bytes(["第一条 为了规范碳排放权交易", "第二条 本条例适用于全国碳排放权交易市场"])
+
+    def fake_json(method, url, **kw):
+        if "flfgDetails" in url:
+            return detail
+        if "download/pc" in url:
+            return {"data": {"url": "https://flkoss.example/doc.docx"}}
+        raise AssertionError(url)
+
+    class Bin:
+        status_code = 200
+        content = docx
+
+    monkeypatch.setattr(FH, "_request_json", fake_json)
+    monkeypatch.setattr(FH, "_request", lambda method, url, **kw: Bin())
+    body = FH.fetch_read("flk", "https://flk.npc.gov.cn/detail.html?id=abc123")
+    assert "第一条 为了规范碳排放权交易" in body and "第二条" in body
+
+    class Empty:
+        status_code = 200
+        content = b""
+
+    monkeypatch.setattr(FH, "_request", lambda method, url, **kw: Empty())
+    assert FH.fetch_read("flk", "https://flk.npc.gov.cn/detail.html?id=abc123") == "总则"
+    PC.mark_ok("flk")

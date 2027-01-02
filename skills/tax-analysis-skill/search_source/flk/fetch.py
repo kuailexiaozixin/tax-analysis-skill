@@ -194,26 +194,7 @@ async cfg => {
 """
 
 import urllib.request
-import zipfile
-from io import BytesIO
-from xml.etree import ElementTree as ET
-
-_NS_W = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-
-
-def _parse_docx(data: bytes) -> list:
-    """解 docx 段落文本（纯标准库：ZIP + XML，不装依赖）。"""
-    try:
-        with zipfile.ZipFile(BytesIO(data)) as z:
-            tree = ET.parse(z.open("word/document.xml"))
-        out = []
-        for p in tree.findall(".//w:p", _NS_W):
-            t = "".join(x.text or "" for x in p.findall(".//w:t", _NS_W)).strip()
-            if t:
-                out.append(t)
-        return out
-    except (zipfile.BadZipFile, ET.ParseError, OSError, ValueError, KeyError):
-        return []
+from search_source.flk.docx import parse_docx as _parse_docx
 
 
 def _download_docx(signed_url: str, timeout: int = 60) -> bytes:

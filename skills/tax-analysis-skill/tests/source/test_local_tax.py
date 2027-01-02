@@ -97,6 +97,7 @@ def test_aggregate_default_six_sources_excludes_local_tax(monkeypatch):
         return None
 
     monkeypatch.setattr(AGG, "fetch", fake_fetch)
+    monkeypatch.setattr(AGG.FH, "fetch_source_confirmed", lambda kw, src, f=None: ([], False))
     AGG.fetch_all("企业所得税")
     assert "local_tax" not in requested, requested
     assert len(requested) == 6, requested

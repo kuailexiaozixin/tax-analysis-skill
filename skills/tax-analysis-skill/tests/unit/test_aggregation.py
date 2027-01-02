@@ -62,8 +62,9 @@ def test_merge_keeps_distinct():
     assert len(W.merge_rows([a, b])) == 2
 
 
-def test_fetch_all_isolation():
+def test_fetch_all_isolation(monkeypatch):
     """单源失败不阻塞其余源：mock fetch 返回一失败一成功。"""
+    _force_shell(monkeypatch)
     calls = []
     import json as _json
     def fake_fetch(src, mode, *args, out=None, **kw):
@@ -323,6 +324,7 @@ def test_strip_highlight_tags_from_row_fields():
 
 def test_fetch_all_strips_tags_before_sort_and_merge(monkeypatch):
     """聚合取数后、排序与合并前必须清洗行字段：被标签夹碎的母法标题须能命中关键词并压过派生件。"""
+    _force_shell(monkeypatch)
     import json as _json
     def fake_fetch(src, mode, *args, out=None, **kw):
         rows = {
@@ -383,7 +385,8 @@ def test_top_level_law_merges_across_sources_ignore_date():
 
 
 def test_fetch_all_passes_relevance_sort_to_flk(monkeypatch):
-    """聚合调 flk 时显式要相关度排序（flk CLI 支持 --sort relevance）。"""
+    """聚合回退子进程调 flk 时显式要相关度排序（flk CLI 支持 --sort relevance）。"""
+    _force_shell(monkeypatch)
     import json as _json
     calls = []
 
@@ -404,6 +407,7 @@ def test_fetch_all_ranks_related_law_before_unrelated_high_level_law(monkeypatch
     病根：fetch_all 调 sort_rows 时漏传 keyword，terms 为空致相关度全部退化，排序退成纯层级+日期。
     修复后：标题命中的增值税法(rel=2) 须排到无关的环保税法(rel=0) 之前。
     """
+    _force_shell(monkeypatch)
     import json as _json
     rows_by_src = {
         "chinatax": [
@@ -503,8 +507,9 @@ def test_law_precedes_practice_within_same_relevance_band():
     assert set(out[2:]) == {"增值税实务解读", "增值税实务问答"}
 
 
-def test_fetch_all_zero_confirmed_counts_as_ok():
+def test_fetch_all_zero_confirmed_counts_as_ok(monkeypatch):
     """上游应答 0 条（empty_confirmed）：记入 ok_sources 与 0 计数，不进未取到。"""
+    _force_shell(monkeypatch)
     import json as _json
 
     def fake(src, mode, *args, out=None, **kw):
@@ -527,3 +532,60 @@ def test_fetch_all_zero_confirmed_counts_as_ok():
         assert r["source_summary"] == {"flk": 1, "ctaxnews": 0}
     finally:
         W.fetch = old
+
+
+def _force_shell(monkeypatch):
+    """令纯 HTTP 快通道报告不可用，使既有子进程路径用例保持隔离可测。"""
+    monkeypatch.setattr(W.FH, "fetch_source_confirmed", lambda kw, src, f=None: ([], False))
+
+
+def test_fetch_all_prefers_pure_http_over_shell(monkeypatch):
+    """默认聚合优先走零壳纯 HTTP：子进程不得被调用，行仍带来源/权威层/秩次。"""
+    seen = []
+
+    def fake_http(kw, src, f=None):
+        seen.append((kw, src, f))
+        title = "关于碳排放权交易等适用增值税政策的执行口径" if src == "chinatax" else "碳排放权交易管理暂行条例"
+        return [{"source": src, "title": title, "url": "https://x/" + src}], True
+
+    def boom(*a, **k):
+        raise AssertionError("HTTP 已应答时不应回退子进程")
+
+    monkeypatch.setattr(W.FH, "fetch_source_confirmed", fake_http)
+    monkeypatch.setattr(W, "fetch", boom)
+    res = W.fetch_all("碳排放权交易", sources=["chinatax", "flk"], filters={"scope": "title"})
+    assert res["ok_sources"] == ["chinatax", "flk"] and res["failed_sources"] == []
+    assert res["source_summary"] == {"chinatax": 1, "flk": 1}
+    assert {(r["source"], r["authority_tier"]) for r in res["rows"]} == {("chinatax", "T1"), ("flk", "T1")}
+    assert all(r["provenance"]["ranks"][r["source"]] == 1 for r in res["rows"])
+    assert [s[2] for s in seen] == [{"scope": "title"}] * 2
+
+
+def test_fetch_all_http_empty_confirmed_skips_shell(monkeypatch):
+    """纯 HTTP 上游明确 0 条：记 ok 与 0 计数占位，不再回退子进程。"""
+    monkeypatch.setattr(W.FH, "fetch_source_confirmed", lambda kw, src, f=None: ([], True))
+    monkeypatch.setattr(W, "fetch", lambda *a, **k: (_ for _ in ()).throw(AssertionError("不应回退")))
+    res = W.fetch_all("碳排放权交易", sources=["ctaxnews"])
+    assert res["ok_sources"] == ["ctaxnews"] and res["source_summary"] == {"ctaxnews": 0}
+    assert res["failed_sources"] == []
+
+
+def test_fetch_all_falls_back_to_shell_when_http_channel_unavailable(monkeypatch):
+    """纯 HTTP 通道不可用（无壳/请求异常/节流）时单源回退子进程，不拖累其余源。"""
+    import json as _json
+
+    def fake_http(kw, src, f=None):
+        return ([], src == "chinatax")
+
+    def fake_shell(src, mode, *args, out=None, **kw):
+        row = {"source": src, "title": "碳排放权交易管理暂行条例", "url": "https://x/" + src}
+        if out:
+            Path(out).write_text(_json.dumps({"status": "ok", "rows": [row]}), encoding="utf-8")
+        return FetchResult(src, mode, 0, {"status": "ok"})
+
+    monkeypatch.setattr(W.FH, "fetch_source_confirmed", fake_http)
+    monkeypatch.setattr(W, "fetch", fake_shell)
+    res = W.fetch_all("碳排放权交易", sources=["chinatax", "flk"])
+    assert res["ok_sources"] == ["chinatax", "flk"]
+    assert res["source_summary"] == {"chinatax": 0, "flk": 1}
+    assert res["rows"][0]["source"] == "flk"
